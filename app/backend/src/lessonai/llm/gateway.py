@@ -3,8 +3,8 @@ Mô-đun LLM Gateway Đa Nhà Cung Cấp & Tự Động Chuyển Mạch Dự Ph�
 
 Kiến trúc & Tối ưu hóa:
 - Đảm bảo tính sẵn sàng cao (High Availability), triệt tiêu điểm nghẽn đơn lẻ (Zero SPOF).
-- Hỗ trợ đa nhà cung cấp: Google Gemini, Groq Cloud LPU, OpenRouter API.
-- Chuẩn hóa Model Google: gemini-2.0-flash (Ưu tiên 1) -> gemini-1.5-flash -> gemini-1.5-pro.
+- Hỗ trợ đa nhà cung cấp: Google Gemini, Groq Cloud LPU.
+- Model cố định theo nhà cung cấp (không dò động): Google `gemini-3.8-flash` (dự phòng `gemini-4-hydrogen`), Groq `openai/gpt-oss-120b`.
 - Cơ chế Exponential Backoff khi chạm trần 429 / RESOURCE_EXHAUSTED (nghỉ 4s -> 8s).
 - Tương thích Pydantic V2 BaseModel, tự động làm sạch Markdown và sửa lỗi escape LaTeX.
 """
@@ -12,7 +12,9 @@ Kiến trúc & Tối ưu hóa:
 import os
 import re
 import json
+import logging
 import time
+from dataclasses import dataclass, field
 from typing import Type, TypeVar, Optional, List, Dict, Any
 from pydantic import BaseModel
 from dotenv import load_dotenv
@@ -21,7 +23,7 @@ from pathlib import Path
 from lessonai.core.config import BACKEND_DIR
 from lessonai.llm import tracing
 
-# Nạp OpenAI Client cho Groq và OpenRouter
+# Nạp OpenAI Client cho Groq
 try:
     from openai import OpenAI
 except ImportError:
@@ -37,6 +39,30 @@ except ImportError:
 
 T = TypeVar("T", bound=BaseModel)
 
+logger = logging.getLogger("lessonai.llm")
+
+# Model cố định theo nhà cung cấp. Groq chỉ 1 model duy nhất.
+# Đo thật ngày 2026-11-28: gemini-3.8-flash trả 503 "high demand" / 429 quota không ổn định trên
+# free-tier (khớp phép đo cũ 2026-11-24, xem GRAPHIFY/memory demo-free-tier-only); gemini-4-hydrogen ổn
+# định hơn trong các lượt đo đó. Theo quyết định của chủ dự án: cả hai bước liên tiếp của luồng bài
+# giảng (ADR 0014) — làm giàu nội dung (GEMINI_DEEPEN_MODEL) và dựng sản phẩm cuối (GEMINI_BUILD_MODEL)
+# — tạm thời dùng CHUNG gemini-4-hydrogen, CHẤP NHẬN ngoại lệ với luật "khác Model" của ADR 0010 để ưu
+# tiên độ ổn định trên free-tier; xem ghi chú ngoại lệ trong ADR 0014.
+GEMINI_DEEPEN_MODEL = "gemini-4-hydrogen"
+GEMINI_BUILD_MODEL = "gemini-4-hydrogen"
+_FIXED_GOOGLE_MODELS: List[str] = ["gemini-4-hydrogen", "gemini-3.8-flash"]
+_FIXED_GROQ_MODELS: List[str] = ["openai/gpt-oss-120b"]
+
+# Hệ thống chỉ dẫn cho lượt gọi nghiên cứu nguồn ngoài qua Grounding with Google Search (ADR 0013).
+# Tách khỏi mọi system_prompt sinh nội dung có response_schema: Gemini không nhận đồng thời
+# tool Google Search và response_schema ép JSON trong cùng một lệnh gọi.
+_WEB_RESEARCH_SYSTEM_PROMPT = (
+    "Bạn là trợ lý nghiên cứu cho giáo viên Toán THPT Việt Nam. Dùng Google Search để tìm thông tin "
+    "chính xác, đúng chuẩn SGK/Chương trình GDPT 2018 liên quan trực tiếp đến yêu cầu. Trả lời ngắn gọn "
+    "bằng tiếng Việt, có thể nêu định nghĩa/công thức/số liệu xác thực tìm được. Không bịa đặt khi không "
+    "tìm thấy; cứ nói rõ là không tìm thấy."
+)
+
 # Regex tìm và sửa lỗi thiếu escape cho các lệnh LaTeX phổ biến trong toán THPT
 _LATEX_CMDS = r'(?:sqrt|frac|vec|mathbf|perp|alpha|beta|gamma|Delta|pi|approx|le|ge|neq|in|subset|cap|cup|times)'
 _FIX_PATTERN = re.compile(r'(?<!\\)\\(?=' + _LATEX_CMDS + r'\b)')
@@ -47,6 +73,17 @@ def fix_latex_backslashes(raw_text: str) -> str:
     trong chuỗi JSON để bảo vệ trình phân tích cú pháp json.loads không bị ném ngoại lệ.
     """
     return _FIX_PATTERN.sub(r'\\\\', raw_text)
+
+
+def format_research_block(research_text: str) -> str:
+    """
+    Bọc văn bản nghiên cứu nguồn ngoài (từ `LLMGateway.research_sources`) vào khối đánh dấu
+    mà các RolePromptSpec trong `prompts/roles.py` được chỉ dẫn nhận biết. Trả về chuỗi rỗng
+    khi không có nghiên cứu (không tạo khối rỗng gây nhiễu prompt).
+    """
+    if not research_text:
+        return ""
+    return f"\n\n[NGHIÊN CỨU NGUỒN NGOÀI] (tự động qua Google Search, giáo viên tự kiểm chứng trước khi dùng):\n{research_text}"
 
 
 def strip_markdown_json_fence(text: str) -> str:
@@ -139,6 +176,9 @@ def classify_generation_error(error: BaseException, target: str) -> Dict[str, st
     """
     from pydantic import ValidationError
 
+    # Ghi nguyên loại exception, thông điệp và traceback phía server; giáo viên chỉ thấy thông báo tiếng Việt.
+    logger.error("Sinh %s thất bại: %s: %s", target, type(error).__name__, error, exc_info=error)
+
     chain = _collect_exception_chain(error)
 
     # Bước 1: Kiểm tra ValidationError hoặc JSONDecodeError trên toàn chuỗi trước tiên
@@ -190,6 +230,48 @@ def classify_generation_error(error: BaseException, target: str) -> Dict[str, st
 
 
 
+@dataclass(frozen=True)
+class GroundedClaim:
+    """Một đoạn văn trong câu trả lời tìm kiếm cùng các nguồn web mà Google nói đã đỡ đoạn đó (`grounding_supports`)."""
+    text: str
+    sources: tuple[tuple[str, str], ...]  # (url, title)
+
+
+@dataclass(frozen=True)
+class GroundedResearch:
+    text: str
+    sources: list[Dict[str, str]] = field(default_factory=list)
+    claims: list[GroundedClaim] = field(default_factory=list)
+
+
+def _segment_text(segment: Any, full_text: str) -> str:
+    text = (getattr(segment, "text", None) or "").strip()
+    if text:
+        return text
+    start, end = getattr(segment, "start_index", None), getattr(segment, "end_index", None)
+    if start is None or end is None:
+        return ""
+    return full_text.encode("utf-8")[start:end].decode("utf-8", errors="ignore").strip()
+
+
+def _grounded_claims(grounding: Any, full_text: str) -> List[GroundedClaim]:
+    chunks = getattr(grounding, "grounding_chunks", None) or []
+    claims: List[GroundedClaim] = []
+    seen: set[str] = set()
+    for support in (getattr(grounding, "grounding_supports", None) or []):
+        text = _segment_text(getattr(support, "segment", None), full_text)
+        sources: List[tuple[str, str]] = []
+        for index in (getattr(support, "grounding_chunk_indices", None) or []):
+            web = getattr(chunks[index], "web", None) if 0 <= index < len(chunks) else None
+            uri = getattr(web, "uri", None) if web else None
+            if uri and all(uri != known for known, _ in sources):
+                sources.append((uri, getattr(web, "title", None) or uri))
+        if text and sources and text not in seen:
+            seen.add(text)
+            claims.append(GroundedClaim(text=text, sources=tuple(sources)))
+    return claims
+
+
 class ProviderRoute:
     """
     Đại diện cho một tuyến gọi LLM cụ thể (Provider + Model + Endpoint).
@@ -201,7 +283,7 @@ class ProviderRoute:
         base_url: Optional[str] = None,
         api_key: Optional[str] = None
     ):
-        self.provider_id = provider_id      # "google", "groq", "openrouter"
+        self.provider_id = provider_id      # "google", "groq"
         self.model_name = model_name        # Tên model cụ thể
         self.base_url = base_url            # Endpoint OpenAI-compatible nếu dùng
         self.api_key = api_key              # API Key tương ứng
@@ -216,17 +298,13 @@ class LLMGateway:
     """
     google_client: Any = None
     groq_client: Any = None
-    openrouter_client: Any = None
 
     def __init__(self):
         self.gemini_key = os.getenv("GEMINI_API_KEY")
         self.groq_key = os.getenv("GROQ_API_KEY")
-        self.openrouter_key = os.getenv("OPENROUTER_API_KEY")
 
         # Lưu lại lịch sử chuyển mạch để phục vụ log và kiểm thử Chaos Testing
         self.transition_history = __import__("collections").deque(maxlen=256)
-        self._cached_groq_models: Optional[List[str]] = None
-        self._cached_google_models: Optional[List[str]] = None
         # Danh sách đen (Blacklist) chứa các model đã bị ngừng hỗ trợ (404) hoặc không tương thích trong phiên chạy
         self._dead_models: set[str] = set()
 
@@ -250,23 +328,10 @@ class LLMGateway:
             except Exception as e:
                 print(f"[LLM Gateway] Cảnh báo khởi tạo Groq Client: {e}")
 
-        # Khởi tạo OpenRouter Client
-        self.openrouter_client: Any = None
-        if self.openrouter_key and OpenAI is not None:
-            try:
-                self.openrouter_client = OpenAI(
-                    base_url="https://openrouter.ai/api/v1",
-                    api_key=self.openrouter_key,
-                    timeout=25.0, max_retries=0
-                )
-            except Exception as e:
-                print(f"[LLM Gateway] Cảnh báo khởi tạo OpenRouter Client: {e}")
-
     def refresh_keys(self):
         """Cập nhật lại các API Key từ biến môi trường nếu có sự thay đổi trong lúc chạy."""
         self.gemini_key = os.getenv("GEMINI_API_KEY")
         self.groq_key = os.getenv("GROQ_API_KEY")
-        self.openrouter_key = os.getenv("OPENROUTER_API_KEY")
 
         if self.gemini_key and genai is not None and not self.google_client:
             try:
@@ -280,151 +345,38 @@ class LLMGateway:
             except Exception:
                 pass
 
-        if self.openrouter_key and OpenAI is not None and not self.openrouter_client:
-            try:
-                self.openrouter_client = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=self.openrouter_key, timeout=25.0, max_retries=0)
-            except Exception:
-                pass
-
-    def get_available_groq_models(self) -> List[str]:
-        """Tự động truy vấn và lọc các Text-Generation LLM thực tế từ Groq API, loại bỏ Audio/Guardrails."""
-        if self._cached_groq_models is not None:
-            return [m for m in self._cached_groq_models if f"groq:{m}" not in self._dead_models]
-        if not self.groq_client:
-            return []
-        try:
-            res = self.groq_client.models.list()
-            excluded_keywords = (
-                "guard", "whisper", "orpheus", "tts", "audio",
-                "vision", "embed", "moderation", "safeguard", "playai", "allam"
-            )
-            models = []
-            for m in getattr(res, "data", []):
-                mid = getattr(m, "id", "")
-                if mid and not any(kw in mid.lower() for kw in excluded_keywords):
-                    models.append(mid)
-
-            def _groq_priority(model_id: str) -> int:
-                ml = model_id.lower()
-                if "llama-3.3" in ml or "llama-4" in ml or "llama-3.1-70b" in ml:
-                    return 0
-                if "qwen" in ml:
-                    return 1
-                if "deepseek" in ml:
-                    return 2
-                if "llama" in ml:
-                    return 3
-                if "gemma" in ml or "mixtral" in ml:
-                    return 4
-                return 5
-
-            models.sort(key=_groq_priority)
-            if models:
-                print(f"[LLM Gateway] Đã lọc {len(models)} model sinh văn bản Groq khả dụng: {models[:5]}")
-                self._cached_groq_models = models
-                return [m for m in models if f"groq:{m}" not in self._dead_models]
-        except Exception:
-            pass
-        return []
-
-    def get_available_google_models(self) -> List[str]:
-        """Tự động truy vấn và lọc các model Gemini sinh văn bản đang hoạt động, loại bỏ model ngừng hỗ trợ (2.5) và TTS/Image."""
-        if self._cached_google_models is not None:
-            return [m for m in self._cached_google_models if f"google:{m}" not in self._dead_models]
-        if not self.google_client:
-            return []
-        try:
-            excluded_keywords = (
-                "embedding", "aqa", "tts", "image", "imagen", "veo",
-                "vision", "audio", "live", "robotics", "computer-use",
-                "learnlm", "2.0-flash", "2.5-flash", "2.5-pro", "2.0-flash-exp", "1.5-", "1.0-"
-            )
-            models = []
-            for m in self.google_client.models.list():
-                raw = getattr(m, "name", "")
-                clean = raw.replace("models/", "")
-                if ("gemini" in clean.lower()
-                        and "generateContent" in (getattr(m, "supported_actions", None) or [])
-                        and not any(kw in clean.lower() for kw in excluded_keywords)):
-                    models.append(clean)
-
-            def _google_priority(model_id: str) -> int:
-                ml = model_id.lower()
-                if "3.8-flash" in ml:
-                    return 0
-                if "3.5-flash" in ml:
-                    return 1
-                if ml == "gemini-flash-latest":
-                    return 2
-                if "flash" in ml and "lite" not in ml:
-                    return 3
-                if "pro" in ml and "preview" not in ml:
-                    return 4
-                return 5
-
-            models.sort(key=_google_priority)
-            if models:
-                print(f"[LLM Gateway] Đã lọc {len(models)} model sinh văn bản Google khả dụng: {models[:5]}")
-                self._cached_google_models = models
-                return [m for m in models if f"google:{m}" not in self._dead_models]
-        except Exception:
-            pass
-        return []
-
     def get_active_routes(self, task_type: str = "lesson_plan") -> List[ProviderRoute]:
         """
-        Xác định danh sách các tuyến ưu tiên (Routing Matrix) dựa theo task_type
+        Xác định danh sách các tuyến ưu tiên (Routing Matrix) dựa theo task_type,
+        model cố định của từng nhà cung cấp (`_FIXED_GOOGLE_MODELS` / `_FIXED_GROQ_MODELS`)
         và các API Key thực tế đang có sẵn trong môi trường.
         """
         self.refresh_keys()
         routes: List[ProviderRoute] = []
 
-        # Lấy danh sách model Google thực tế hoặc fallback
-        google_models = self.get_available_google_models()
-        if not google_models:
-            google_models = [
-                m for m in ["gemini-flash-latest"]
-                if f"google:{m}" not in self._dead_models
-            ]
-
-        # Lấy danh sách model Groq thực tế hoặc fallback
-        groq_models = self.get_available_groq_models()
-        if not groq_models:
-            groq_models = [
-                m for m in ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "mixtral-8x7b-32768"]
-                if f"groq:{m}" not in self._dead_models
-            ]
+        google_models = [m for m in _FIXED_GOOGLE_MODELS if f"google:{m}" not in self._dead_models]
+        groq_models = [m for m in _FIXED_GROQ_MODELS if f"groq:{m}" not in self._dead_models]
 
         if task_type in ("lesson_plan", "lesson_architect", "lesson_author", "lesson_repair"):
-            # 1. Soạn Kế hoạch bài dạy 5512 (Ưu tiên OpenRouter nếu có, sau đó Google, Groq)
-            if self.openrouter_key and "openrouter:deepseek/deepseek-chat" not in self._dead_models:
-                routes.append(ProviderRoute("openrouter", "deepseek/deepseek-chat", "https://openrouter.ai/api/v1", self.openrouter_key))
+            # 1. Soạn Kế hoạch bài dạy 5512 (Ưu tiên Google, sau đó Groq)
             if self.gemini_key:
                 for m in google_models[:3]:
                     routes.append(ProviderRoute("google", m, api_key=self.gemini_key))
             if self.groq_key:
                 for m in groq_models[:2]:
                     routes.append(ProviderRoute("groq", m, "https://api.groq.com/openai/v1", self.groq_key))
-            if self.openrouter_key and "openrouter:meta-llama/llama-3.3-70b-instruct" not in self._dead_models:
-                routes.append(ProviderRoute("openrouter", "meta-llama/llama-3.3-70b-instruct", "https://openrouter.ai/api/v1", self.openrouter_key))
 
         elif task_type in ("slide", "slide_narrative", "slide_visual_quiz", "slide_repair", "outline"):
-            # 2. Sinh cấu trúc Slide bài giảng (Ưu tiên OpenRouter nếu có, sau đó Groq LPU, Google)
-            if self.openrouter_key and "openrouter:deepseek/deepseek-chat" not in self._dead_models:
-                routes.append(ProviderRoute("openrouter", "deepseek/deepseek-chat", "https://openrouter.ai/api/v1", self.openrouter_key))
+            # 2. Sinh cấu trúc Slide bài giảng (Ưu tiên Groq LPU, sau đó Google)
             if self.groq_key:
                 for m in groq_models[:2]:
                     routes.append(ProviderRoute("groq", m, "https://api.groq.com/openai/v1", self.groq_key))
             if self.gemini_key:
                 for m in google_models[:3]:
                     routes.append(ProviderRoute("google", m, api_key=self.gemini_key))
-            if self.openrouter_key and "openrouter:meta-llama/llama-3.3-70b-instruct" not in self._dead_models:
-                routes.append(ProviderRoute("openrouter", "meta-llama/llama-3.3-70b-instruct", "https://openrouter.ai/api/v1", self.openrouter_key))
 
         elif task_type == "chat":
             # 3. Chat Trợ giảng Co-pilot
-            if self.openrouter_key and "openrouter:deepseek/deepseek-chat" not in self._dead_models:
-                routes.append(ProviderRoute("openrouter", "deepseek/deepseek-chat", "https://openrouter.ai/api/v1", self.openrouter_key))
             if self.groq_key:
                 for m in groq_models[:2]:
                     routes.append(ProviderRoute("groq", m, "https://api.groq.com/openai/v1", self.groq_key))
@@ -432,10 +384,14 @@ class LLMGateway:
                 for m in google_models[:2]:
                     routes.append(ProviderRoute("google", m, api_key=self.gemini_key))
 
+        elif task_type == "content_deepen":
+            # Làm giàu nội dung giữa Dàn ý và Bộ slide/Kế hoạch bài dạy (ADR 0014): chỉ Gemini, chỉ model
+            # đầu tiên, để bước dựng sản phẩm cuối dùng model khác (ADR 0010).
+            if self.gemini_key and GEMINI_DEEPEN_MODEL in google_models:
+                routes.append(ProviderRoute("google", GEMINI_DEEPEN_MODEL, api_key=self.gemini_key))
+
         elif task_type == "math_code":
             # 4. Sinh mã nguồn hình học / đồ thị
-            if self.openrouter_key and "openrouter:qwen/qwen-2.5-coder-32b-instruct" not in self._dead_models:
-                routes.append(ProviderRoute("openrouter", "qwen/qwen-2.5-coder-32b-instruct", "https://openrouter.ai/api/v1", self.openrouter_key))
             if self.groq_key and groq_models:
                 routes.append(ProviderRoute("groq", groq_models[0], "https://api.groq.com/openai/v1", self.groq_key))
             if self.gemini_key and google_models:
@@ -449,6 +405,123 @@ class LLMGateway:
                 routes.append(ProviderRoute("groq", groq_models[0], "https://api.groq.com/openai/v1", self.groq_key))
 
         return [r for r in routes if f"{r.provider_id}:{r.model_name}" not in self._dead_models]
+
+    def research_grounded(
+        self,
+        query: str,
+        *,
+        role_name: Optional[str] = None,
+    ) -> GroundedResearch:
+        """
+        Gọi Gemini kèm Grounding with Google Search và trả văn bản nghiên cứu, danh sách nguồn web thật và
+        các "tuyên bố có nguồn" (`grounding_supports`: đoạn văn nào do nguồn nào đỡ) — ADR 0013, ADR 0014.
+        Độc lập hoàn toàn với RAG nội bộ (`source_refs` vẫn luôn `[]`).
+        Không ép `response_schema`: Gemini không nhận đồng thời tool Google Search và JSON mode ép schema.
+
+        Ném lỗi khi KHÔNG gọi được (thiếu khóa/client, hết model khả dụng, lỗi mạng, quota, timeout...).
+        Chỉ trả kết quả rỗng khi gọi THÀNH CÔNG nhưng Google Search không tìm thấy gì — đó không phải lỗi.
+
+        Tự thử lại tối đa 2 lần (chờ 4 giây) khi gặp lỗi tạm thời (429 quota tức thời, 503/504 quá tải) —
+        đo thật ngày 2026-11-28 cho thấy cùng request có lúc lỗi có lúc qua chỉ sau vài giây. Không giúp
+        được khi free-tier quá tải kéo dài; chỉ tăng cơ hội qua được lỗi thoáng qua.
+        """
+        self.refresh_keys()
+        if not self.gemini_key or self.google_client is None or genai_types is None:
+            raise RuntimeError(
+                "Không tìm thấy tuyến LLM khả dụng để nghiên cứu nguồn ngoài (thiếu GEMINI_API_KEY hoặc client Gemini chưa khởi tạo)."
+            )
+        model_name = next((m for m in _FIXED_GOOGLE_MODELS if f"google:{m}" not in self._dead_models), None)
+        if not model_name:
+            raise RuntimeError(
+                "Không tìm thấy tuyến LLM khả dụng để nghiên cứu nguồn ngoài (mọi model Gemini đã bị loại trong phiên chạy)."
+            )
+
+        last_error: Optional[Exception] = None
+        for attempt in range(2):
+            gen = tracing.start_generation(
+                name=role_name or "web_research",
+                provider="google",
+                model=model_name,
+                system_prompt=_WEB_RESEARCH_SYSTEM_PROMPT,
+                prompt=query,
+                temperature=0.3,
+                role_name=role_name,
+                prompt_name="web_research",
+                prompt_version="v1.0",
+            )
+            try:
+                config = genai_types.GenerateContentConfig(
+                    system_instruction=_WEB_RESEARCH_SYSTEM_PROMPT,
+                    tools=[genai_types.Tool(google_search=genai_types.GoogleSearch())],
+                    temperature=0.3,
+                    http_options={"timeout": 15000},
+                )
+                res = self.google_client.models.generate_content(
+                    model=model_name,
+                    contents=query,
+                    config=config,
+                )
+                text = (res.text or "").strip()
+                sources: List[Dict[str, str]] = []
+                candidates = getattr(res, "candidates", None) or []
+                grounding = getattr(candidates[0], "grounding_metadata", None) if candidates else None
+                for chunk in (getattr(grounding, "grounding_chunks", None) or []):
+                    web = getattr(chunk, "web", None)
+                    uri = getattr(web, "uri", None) if web else None
+                    if uri:
+                        sources.append({"url": uri, "title": getattr(web, "title", None) or uri})
+                claims = _grounded_claims(grounding, text)
+                usage = tracing.extract_usage_details(res, "google")
+                gen.finish(output=text, usage_details=usage)
+                return GroundedResearch(text=text, sources=sources, claims=claims)
+            except Exception as e:
+                last_error = e
+                gen.fail(e)
+                err_lower = str(e).lower()
+                is_transient = any(
+                    marker in err_lower
+                    for marker in ("429", "resource_exhausted", "503", "504", "unavailable", "overloaded")
+                )
+                if is_transient and attempt == 0:
+                    print(f"[LLM Gateway] Nghiên cứu nguồn ngoài gặp lỗi tạm thời, đang chờ 4s để thử lại: {type(e).__name__}: {e}")
+                    time.sleep(4.0)
+                    continue
+                print(f"[LLM Gateway] Nghiên cứu nguồn ngoài thất bại: {type(e).__name__}: {e}")
+                raise
+        raise last_error  # pragma: no cover - vòng for luôn return hoặc raise trước khi tới đây
+
+    def research_sources(
+        self,
+        query: str,
+        *,
+        role_name: Optional[str] = None,
+    ) -> tuple[str, List[Dict[str, str]]]:
+        """
+        Dạng rút gọn của `research_grounded()` (văn bản + danh sách nguồn), cùng quy tắc lỗi: ném khi không
+        gọi được, chỉ trả `("", [])` khi gọi thành công mà không có kết quả. Muốn nuốt lỗi (ADR 0013) thì
+        gọi `research_sources_best_effort()`.
+        """
+        result = self.research_grounded(query, role_name=role_name)
+        return result.text, result.sources
+
+    def research_sources_best_effort(
+        self,
+        query: str,
+        *,
+        role_name: Optional[str] = None,
+    ) -> tuple[str, List[Dict[str, str]]]:
+        """
+        Bọc best-effort quanh `research_sources()` cho các chuỗi sinh nội dung không bắt buộc có nguồn
+        ngoài (ADR 0013, dùng ở outline/lesson_plan/slides hiện có): nuốt mọi lỗi, trả `("", [])` nếu
+        thất bại, không chặn luồng sinh nội dung chính (không áp dụng ADR 0001 Zero-Fallback cho lớp bổ
+        sung này). Bước content_deepen (ADR 0014) gọi thẳng `research_sources()` vì ở đó lỗi tìm nguồn
+        phải chặn luồng.
+        """
+        try:
+            return self.research_sources(query, role_name=role_name)
+        except Exception as e:
+            print(f"[LLM Gateway] Nghiên cứu nguồn ngoài (best-effort) bỏ qua do lỗi: {type(e).__name__}: {e}")
+            return "", []
 
     def generate_structured(
         self,
@@ -468,7 +541,7 @@ class LLMGateway:
         """
         Thực thi sinh dữ liệu có cấu trúc Pydantic Schema qua chuỗi Fallback thông minh.
         Tích hợp Exponential Backoff 4s -> 8s khi gặp lỗi 429/RESOURCE_EXHAUSTED.
-        Tự động chuyển mạch tức thời sang Provider tiếp theo (Google -> Groq -> OpenRouter).
+        Tự động chuyển mạch tức thời sang Provider tiếp theo (Google -> Groq).
         Ghi nhận Langfuse Generation & Token Usage (input/output/total).
         """
         deadline = time.monotonic() + 45
@@ -477,8 +550,7 @@ class LLMGateway:
         if provider:
             routes = [route for route in routes if route.provider_id == provider]
         if model_id:
-            key = {"google": self.gemini_key, "groq": self.groq_key,
-                   "openrouter": self.openrouter_key}.get(provider)
+            key = {"google": self.gemini_key, "groq": self.groq_key}.get(provider)
             if key and f"{provider}:{model_id}" not in self._dead_models:
                 routes = [ProviderRoute(provider, model_id, api_key=key)] + [
                     route for route in routes if route.model_name != model_id
@@ -634,58 +706,6 @@ class LLMGateway:
                                 result.generation_metadata = metadata
                         return result
 
-                    # ================= 3. XỬ LÝ QUA OPENROUTER =================
-                    elif route.provider_id == "openrouter" and self.openrouter_client is not None:
-                        schema_json = json.dumps(response_schema.model_json_schema(), ensure_ascii=False)
-                        messages = [
-                            {
-                                "role": "system",
-                                "content": (
-                                    f"{system_prompt}\n\nQUY TẮC:\n"
-                                    f"Chỉ trả về JSON thuần túy theo Schema:\n{schema_json}"
-                                )
-                            },
-                            {
-                                "role": "user",
-                                "content": prompt
-                            }
-                        ]
-                        completion = self.openrouter_client.with_options(timeout=min(20,remaining),max_retries=0).chat.completions.create(
-                            model=route.model_name,
-                            messages=messages,
-                            response_format={"type": "json_object"},
-                            temperature=temperature
-                        )
-                        raw_text = completion.choices[0].message.content or "{}"
-                        clean_text = strip_markdown_json_fence(fix_latex_backslashes(raw_text))
-                        result = response_schema.model_validate_json(clean_text)
-                        usage = tracing.extract_usage_details(completion, route.provider_id)
-                        gen.finish(output=raw_text, usage_details=usage)
-
-                        latency = round(time.time() - attempt_start, 2)
-                        self.transition_history.append({
-                            "provider": route.provider_id,
-                            "model": route.model_name,
-                            "status": "success",
-                            "latency_sec": latency
-                        })
-                        print(f"[LLM Gateway] Thành công với [{route.provider_id.upper()}]: '{route.model_name}' trong {latency}s")
-                        # Bind provenance to this result, never to shared transition_history.
-                        if result.model_config.get("extra") == "allow":
-                            import hashlib
-                            metadata = {
-                                "provider": route.provider_id, "model": route.model_name,
-                                "task": task_type, "generated_at": int(time.time()),
-                                "prompt_sha256": hashlib.sha256((system_prompt + "\n" + prompt).encode()).hexdigest(),
-                                "status": "unverified_draft",
-                            }
-                            if "generation_metadata" in type(result).model_fields:
-                                from lessonai.schemas.provenance import GenerationMetadata
-                                result.generation_metadata = GenerationMetadata.model_validate(metadata)
-                            else:
-                                result.generation_metadata = metadata
-                        return result
-
                 except Exception as e:
                     last_error = e
                     err_str = str(e)
@@ -745,7 +765,7 @@ class LLMGateway:
     ) -> str:
         """
         Thực thi sinh văn bản tự do (Conversational / Co-pilot) qua chuỗi Fallback đa nhà cung cấp.
-        Ưu tiên tốc độ phản hồi cực nhanh của Groq LPU, sau đó đến Gemini và OpenRouter.
+        Ưu tiên tốc độ phản hồi cực nhanh của Groq LPU, sau đó đến Gemini.
         """
         routes = self.get_active_routes(task_type)
         if not routes:
@@ -793,29 +813,6 @@ class LLMGateway:
 
                     elif route.provider_id == "groq" and self.groq_client is not None:
                         completion = self.groq_client.chat.completions.create(
-                            model=route.model_name,
-                            messages=[
-                                {"role": "system", "content": system_prompt},
-                                {"role": "user", "content": prompt}
-                            ],
-                            temperature=temperature,
-                            max_tokens=1000
-                        )
-                        text = completion.choices[0].message.content
-                        if text:
-                            latency = round(time.time() - attempt_start, 2)
-                            self.transition_history.append({
-                                "provider": route.provider_id,
-                                "model": route.model_name,
-                                "status": "success",
-                                "latency_sec": latency
-                            })
-                            usage = tracing.extract_usage_details(completion, route.provider_id)
-                            gen.finish(output=text, usage_details=usage)
-                            return text.strip()
-
-                    elif route.provider_id == "openrouter" and self.openrouter_client is not None:
-                        completion = self.openrouter_client.chat.completions.create(
                             model=route.model_name,
                             messages=[
                                 {"role": "system", "content": system_prompt},

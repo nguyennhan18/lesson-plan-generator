@@ -1,8 +1,10 @@
-"""Build validated Bàn làm việc slides from an approved Dàn ý in a single AI call (#40, #43)."""
+"""Build validated Bàn làm việc slides from an approved Dàn ý: bước làm giàu có nguồn (ADR 0014), rồi một lượt dựng slide (#40, #43)."""
 import json
 from uuid import uuid4
 
 from lessonai.llm.gateway import llm_gateway
+from lessonai.prompts.roles import EXTERNAL_RESEARCH_NOTE, MATH_CONCEPT_CLARITY_NOTE
+from lessonai.services.generation.content_deepen import deepen_outline, final_build_model
 from lessonai.schemas.workbench_slides import (
     GeneratedSlideContent,
     GeneratedSlideDeck,
@@ -269,32 +271,46 @@ def generate_workbench_slides(
     *,
     budget: int = DEFAULT_SLIDE_PROMPT_BUDGET,
 ) -> WorkbenchSlidesResponse:
+    # Bước 2 (ADR 0014): tìm nguồn web thật và làm giàu Dàn ý trước khi dựng slide; lỗi thì dừng hẳn.
+    deepened = deepen_outline(title=request.title, sgk=request.sgk, items=request.outline.items)
+    build_provider, build_model = final_build_model(request.model_provider, request.model_id)
     prompt = build_bounded_slide_prompt(
         title=request.title,
         sgk=request.sgk,
         level=request.level.value,
-        items=request.outline.items,
+        items=deepened.items,
         budget=budget,
     )
     prompt_chars = len(prompt)
     PROMPT_SIZE_LOG.append(prompt_chars)
+
     generated = GeneratedSlideDeck.model_validate(llm_gateway.generate_structured(
         prompt=prompt,
         system_prompt=(
-            "Dựng Bộ slide Toán 12 bằng tiếng Việt từ Dàn ý đã duyệt. "
-            "Mỗi slide thuộc đúng một Mục (item_id) và tổng số slide của mỗi Mục phải bằng đúng slide_count của Mục đó. "
-            "Chọn Bố cục mẫu (layout) phù hợp với Loại mục trong danh mục được cung cấp, "
-            "điền nội dung vào các ô (title, paragraph, items, formula, caption, table, quiz, visual_id), "
-            "không tự sinh tọa độ. Mọi Yêu cầu trực quan của Mục phải xuất hiện trên ít nhất một slide của đúng Mục đó."
+            "Dựng Bộ slide Toán 12 bằng tiếng Việt từ Dàn ý đã duyệt: mỗi slide thuộc đúng một Mục "
+            "(item_id) và tổng số slide của mỗi Mục bằng đúng slide_count của Mục đó; chọn Bố cục mẫu "
+            "(layout) phù hợp với Loại mục trong danh mục được cung cấp và điền nội dung vào các ô "
+            "(title, paragraph, items, formula, caption, table, quiz, visual_id), không tự sinh tọa độ. "
+            "Mọi Yêu cầu trực quan của Mục phải xuất hiện trên ít nhất một slide của đúng Mục đó. "
+            "Mỗi points của Mục chỉ là ý/câu hỏi gợi mở cho giáo viên, không phải nội dung trình chiếu — "
+            "phải diễn giải và triển khai đầy đủ thành nội dung thật (định nghĩa, công thức, lời giải, "
+            "ví dụ cụ thể...), không chép lại nguyên văn points vào title/paragraph/items/caption. Ví "
+            "dụ: nếu points là 'Định nghĩa đạo hàm tại một điểm', formula/paragraph nên viết đầy đủ như "
+            r"'f'(x_0) = \lim_{x \to x_0} \frac{f(x)-f(x_0)}{x-x_0}', không chỉ chép lại tên khái niệm. "
+            + MATH_CONCEPT_CLARITY_NOTE + " " + EXTERNAL_RESEARCH_NOTE
         ),
         response_schema=GeneratedSlideDeck,
         task_type="slide",
-        model_provider=request.model_provider,
-        model_id=request.model_id,
+        model_provider=build_provider,
+        model_id=build_model,
         single_attempt=True,
     ))
     slides = _validate_and_assemble_slides(generated.slides, request.outline.items)
-    return WorkbenchSlidesResponse(slides=slides, prompt_chars=prompt_chars)
+    return WorkbenchSlidesResponse(
+        slides=slides,
+        prompt_chars=prompt_chars,
+        web_sources=deepened.web_sources,
+    )
 
 
 def regenerate_workbench_item_slides(
@@ -305,26 +321,36 @@ def regenerate_workbench_item_slides(
     target = next((item for item in request.outline.items if item.item_id == request.item_id), None)
     if target is None:
         raise KeyError(f"Không tìm thấy Mục «{request.item_id}» trong Dàn ý.")
+    deepened = deepen_outline(title=request.title, sgk=request.sgk, items=[target])
+    build_provider, build_model = final_build_model(request.model_provider, request.model_id)
     prompt = build_bounded_slide_prompt(
         title=request.title,
         sgk=request.sgk,
         level=request.level.value,
-        items=[target],
+        items=deepened.items,
         budget=budget,
     )
     prompt_chars = len(prompt)
     PROMPT_SIZE_LOG.append(prompt_chars)
+
     generated = GeneratedSlideDeck.model_validate(llm_gateway.generate_structured(
         prompt=prompt,
         system_prompt=(
-            "Sinh lại các slide của đúng Mục dàn ý được yêu cầu. "
-            "Chỉ trả về đúng slide_count slide cho item_id này, chọn Bố cục mẫu trong danh mục và điền nội dung, không sinh tọa độ."
+            "Sinh lại các slide của đúng Mục dàn ý được yêu cầu: chỉ trả về đúng slide_count slide cho "
+            "item_id này, chọn Bố cục mẫu trong danh mục và điền nội dung, không sinh tọa độ. Mỗi "
+            "points của Mục chỉ là ý/câu hỏi gợi mở cho giáo viên, không phải nội dung trình chiếu — "
+            "phải diễn giải và triển khai đầy đủ thành nội dung thật, không chép lại nguyên văn points. "
+            + MATH_CONCEPT_CLARITY_NOTE + " " + EXTERNAL_RESEARCH_NOTE
         ),
         response_schema=GeneratedSlideDeck,
         task_type="slide",
-        model_provider=request.model_provider,
-        model_id=request.model_id,
+        model_provider=build_provider,
+        model_id=build_model,
         single_attempt=True,
     ))
     slides = _validate_and_assemble_slides(generated.slides, [target])
-    return WorkbenchSlidesResponse(slides=slides, prompt_chars=prompt_chars)
+    return WorkbenchSlidesResponse(
+        slides=slides,
+        prompt_chars=prompt_chars,
+        web_sources=deepened.web_sources,
+    )

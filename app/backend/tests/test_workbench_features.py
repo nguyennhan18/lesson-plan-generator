@@ -18,7 +18,6 @@ def api(tmp_path, monkeypatch):
     monkeypatch.setenv("LESSONAI_CONFIG_DIR", str(tmp_path / "signing-config"))
     monkeypatch.setenv("GEMINI_API_KEY", "")
     monkeypatch.setenv("GROQ_API_KEY", "")
-    monkeypatch.setenv("OPENROUTER_API_KEY", "")
     with TestClient(create_app()) as client:
         assert client.post("/api/v1/session").status_code == 200
         yield client

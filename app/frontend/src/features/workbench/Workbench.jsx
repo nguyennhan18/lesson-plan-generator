@@ -1347,11 +1347,10 @@ export default function Workbench({ session, actions }) {
                 <option value="">Tự động theo hệ thống</option>
                 <option value="google">Google Gemini</option>
                 <option value="groq">Groq</option>
-                <option value="openrouter">OpenRouter</option>
               </select>
             </label>
             <label>Model AI
-              <input name="model_id" defaultValue={session.settings?.model_id || ''} placeholder="Ví dụ: llama-3.3-70b-versatile" />
+              <input name="model_id" defaultValue={session.settings?.model_id || ''} placeholder="Ví dụ: openai/gpt-oss-120b" />
             </label>
             <div className="wb-form-row">
               <button type="submit" className="wb-btn wb-btn--primary">Lưu cài đặt</button>

@@ -18,7 +18,7 @@ frontend:
 
 # Không gọi API LLM thật và ký bằng khoá tạm (AGENTS.md, Code Conventions).
 test-backend:
-	GEMINI_API_KEY= GROQ_API_KEY= OPENROUTER_API_KEY= LESSONAI_CONFIG_DIR="$$(mktemp -d)" PYTHONPATH=app/backend/src $(PYTHON) -m pytest -c app/backend/pyproject.toml app/backend/tests $(PYTEST_ARGS)
+	GEMINI_API_KEY= GROQ_API_KEY= LESSONAI_CONFIG_DIR="$$(mktemp -d)" PYTHONPATH=app/backend/src $(PYTHON) -m pytest -c app/backend/pyproject.toml app/backend/tests $(PYTEST_ARGS)
 
 test-frontend:
 	$(NPM) --prefix app/frontend test

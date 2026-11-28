@@ -16,7 +16,7 @@ from lessonai.schemas.slide_schema import SlideDeckSchema
 pytestmark = pytest.mark.critical_regressions
 
 SOURCE_ROOT = Path(lessonai.__file__).resolve().parents[1]
-NO_LLM = {"GEMINI_API_KEY": "", "GROQ_API_KEY": "", "OPENROUTER_API_KEY": ""}
+NO_LLM = {"GEMINI_API_KEY": "", "GROQ_API_KEY": ""}
 RESTARTED_BACKEND = """
 import json, sys
 from fastapi.testclient import TestClient

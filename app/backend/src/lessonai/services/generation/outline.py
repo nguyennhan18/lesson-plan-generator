@@ -2,8 +2,9 @@ from typing import Optional
 from uuid import uuid4
 
 from lessonai.llm import tracing
-from lessonai.llm.gateway import llm_gateway
+from lessonai.llm.gateway import format_research_block, llm_gateway
 from lessonai.prompts.roles import OUTLINE_PLANNER_PROMPT
+from lessonai.schemas.provenance import WebSourceRef
 from lessonai.schemas.schemas import OutlineResponse, OutlineSlideItem
 
 
@@ -56,6 +57,12 @@ def generate_presentation_outline(
             f"- Nếu chủ đề là hình học không gian, ghi rõ has_3d=True và polyhedron_type (cube, square_pyramid_regular, square_pyramid_at_a; trường hợp khác ghi chưa hỗ trợ)."
         )
 
+        research_text, web_sources_raw = llm_gateway.research_sources_best_effort(
+            f"{topic} (Toán {grade})",
+            role_name="web_research.outline",
+        )
+        prompt += format_research_block(research_text)
+
         with tracing.observe_role(
             OUTLINE_PLANNER_PROMPT.name,
             prompt_name=OUTLINE_PLANNER_PROMPT.name,
@@ -92,6 +99,7 @@ def generate_presentation_outline(
             slide.slide_index = slide.slide_number = idx
         outline_obj.topic = topic
         outline_obj.session_id = session_id
+        outline_obj.web_sources = [WebSourceRef(**s) for s in web_sources_raw]
         tracing.record_trace_score("outline_valid", 1.0)
         chain_obs.set_output({"title": outline_obj.title, "num_slides": len(outline_obj.outline_slides)})
         return outline_obj

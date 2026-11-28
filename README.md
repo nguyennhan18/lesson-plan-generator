@@ -72,7 +72,7 @@ Hệ thống được tổ chức thành các nhóm tính năng phục vụ tr�
 
 | Nhóm tính năng | Khả năng thực tế trong mã nguồn |
 |---|---|
-| **AI-Assisted Lesson Planning** | Sinh kế hoạch bài dạy chuẩn CV 5512 (Mục tiêu, Thiết bị, 4 hoạt động sư phạm). Tích hợp multi-provider LLM gateway hỗ trợ Google Gemini, Groq và OpenRouter với cơ chế tự động chuyển đổi tuyến (auto-fallback) khi gặp lỗi. |
+| **AI-Assisted Lesson Planning** | Sinh kế hoạch bài dạy chuẩn CV 5512 (Mục tiêu, Thiết bị, 4 hoạt động sư phạm). Tích hợp multi-provider LLM gateway hỗ trợ Google Gemini và Groq với cơ chế tự động chuyển đổi tuyến (auto-fallback) khi gặp lỗi. |
 | **Outline Generation & Approval** | Sinh dàn ý phân bổ slide theo cấu trúc sư phạm; cho phép giáo viên chỉnh sửa, thêm/xóa/sắp xếp lại slide. Khóa dàn ý đã duyệt (`Approved Outline Contract`), buộc backend kiểm tra đối chiếu số trang, ID, thứ tự và tiêu đề slide. |
 | **Slide Editing & MathLive** | Trình soạn thảo WYSIWYG hỗ trợ hệ thống khối dữ liệu (`SlideSchema.blocks`: văn bản, công thức, hình ảnh, bảng). Tích hợp bàn phím toán học ảo MathLive và hiển thị công thức thời gian thực bằng KaTeX. Khóa form đang sửa (`isDirty`) chặn đổi trang hoặc xuất bài khi chưa lưu. |
 | **Project Management & Persistence** | Lưu trữ toàn bộ dự án trong IndexedDB (`lessonai-projects`, `schema_version: 2`) với cơ chế phát hiện xung đột ghi đè giữa các tab (`_storage_revision`). Hỗ trợ xuất/phục hồi tệp JSON dự phòng độc lập. |
@@ -123,7 +123,6 @@ flowchart TD
     subgraph External["External AI Providers (Optional)"]
         Gemini["Google Gemini (Developer API)"]
         Groq["Groq API"]
-        OpenRouter["OpenRouter API"]
     end
 
     UI <--> IDB
@@ -144,7 +143,6 @@ flowchart TD
     Routes --> LLMGateway
     LLMGateway -- "Auto-Fallback" --> Gemini
     LLMGateway -- "Auto-Fallback" --> Groq
-    LLMGateway -- "Auto-Fallback" --> OpenRouter
 
     Routes --> QualityService
     Routes --> VisualService
@@ -223,7 +221,7 @@ Dự án chỉ sử dụng các công nghệ và thư viện thực tế có tro
 | | Uvicorn | `>=0.20.0` | ASGI Web Server đơn tiến trình |
 | | Pydantic | `>=2.0.0` | Xác thực dữ liệu và ràng buộc JSON Schema v2 |
 | **AI / LLM Routing** | google-genai | `>=0.1.0` | Kết nối Google Gemini Developer API |
-| | openai | `>=1.50.0` | Kết nối các endpoint tương thích (Groq, OpenRouter) |
+| | openai | `>=1.50.0` | Kết nối endpoint tương thích OpenAI (Groq) |
 | | httpx | `>=0.27.0` | Thư viện HTTP client bất đồng bộ |
 | **Math & Graphics** | SymPy | `>=1.13.0` | Đánh giá tính đúng đắn đại số số học |
 | | NumPy | `>=2.0.0` | Tính toán số học ma trận và tọa độ 3D |
@@ -368,7 +366,6 @@ Cấu hình runtime được quản lý qua tệp **`app/backend/.env`**.
 |---|---|:---:|---|
 | `GEMINI_API_KEY` | Khóa xác thực Google Gemini Developer API (AI Studio) | Không | *(Trống)* |
 | `GROQ_API_KEY` | Khóa xác thực Groq Cloud API | Không | *(Trống)* |
-| `OPENROUTER_API_KEY` | Khóa xác thực OpenRouter API | Không | *(Trống)* |
 | `LESSONAI_DATA_DIR` | Đường dẫn thư mục dữ liệu RAG và khung chương trình | Không | `app/backend/data` |
 | `LESSONAI_OUTPUT_DIR` | Thư mục lưu trữ tạm thời các tệp xuất DOCX/PPTX/ZIP | Không | `app/backend/output` |
 | `LESSONAI_LOG_LEVEL` | Cấp độ ghi nhật ký hệ thống (`DEBUG`, `INFO`, `WARNING`, `ERROR`) | Không | `INFO` |
@@ -381,7 +378,6 @@ Cấu hình runtime được quản lý qua tệp **`app/backend/.env`**.
 # Cấu hình khóa nhà cung cấp AI (Cần ít nhất một khóa để bật tính năng sinh AI)
 GEMINI_API_KEY=AIzaSyYourGeminiApiKeyHere
 GROQ_API_KEY=gsk_YourGroqApiKeyHere
-OPENROUTER_API_KEY=sk-or-YourOpenRouterKeyHere
 
 # Cấu hình đường dẫn lưu trữ cục bộ (Tùy chọn)
 # LESSONAI_DATA_DIR=/Users/username/data

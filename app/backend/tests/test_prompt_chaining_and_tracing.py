@@ -449,7 +449,7 @@ def test_langfuse_full_observability_tree_and_token_usage(monkeypatch):
       - `agent` (kèm prompt_name & prompt_version)
       - `evaluator`
       - `scores` (outline_valid, blueprint_5512_valid, cv5512_valid, repair_triggered), không có `fallback_used`
-    và hàm `extract_usage_details` đọc đúng token usage từ Google GenAI & Groq/OpenRouter.
+    và hàm `extract_usage_details` đọc đúng token usage từ Google GenAI & Groq.
     """
     fake_client = FakeLangfuseClient()
     tracing.set_client_for_testing(fake_client)
@@ -533,7 +533,7 @@ def test_langfuse_full_observability_tree_and_token_usage(monkeypatch):
         assert {"outline_valid", "blueprint_5512_valid", "cv5512_valid", "repair_triggered"}.issubset(score_names)
         assert "fallback_used" not in score_names  # ADR 0001: không còn nhánh dự phòng
 
-        # Kiểm tra thêm extract_usage_details cho chuẩn OpenAI/Groq/OpenRouter
+        # Kiểm tra thêm extract_usage_details cho chuẩn OpenAI/Groq
         fake_openai_res = SimpleNamespace(
             usage=SimpleNamespace(prompt_tokens=150, completion_tokens=250, total_tokens=400)
         )

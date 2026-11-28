@@ -21,11 +21,10 @@ def fake_ai(monkeypatch):
         for activity, kind in zip(ACTIVITIES, ["Mở đầu", "Ví dụ", "Bài luyện tập", "Tổng kết"])
     ]
     calls = []
-    claimed_sources = []
 
     def generate(**kwargs):
         calls.append(kwargs)
-        return dict(title="Tích phân", items=items, used_sources=claimed_sources)
+        return dict(title="Tích phân", items=items)
 
     monkeypatch.setattr(workbench_outline.llm_gateway, "generate_structured", generate)
     monkeypatch.setattr(presentation, "resolve_lesson", lambda *_: ("M12-C4-B2", "Tích phân"))
@@ -33,11 +32,11 @@ def fake_ai(monkeypatch):
         PedagogicalContextBuilder, "build_slide_deck_context",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("RAG must not run")),
     )
-    return items, calls, claimed_sources
+    return items, calls
 
 
 def test_outline_uses_one_call_without_rag_and_returns_duration_warning(fake_ai):
-    _, calls, _ = fake_ai
+    _, calls = fake_ai
     response = TestClient(app).post(URL, json=REQUEST)
     assert response.status_code == 200, response.json()
     result = response.json()
@@ -50,15 +49,13 @@ def test_outline_uses_one_call_without_rag_and_returns_duration_warning(fake_ai)
     assert len({item["item_id"] for item in result["outline"]["items"]}) == 4
 
 
-@pytest.mark.parametrize("problem", ["order", "missing", "slide_count", "kind", "placement", "source"])
+@pytest.mark.parametrize("problem", ["order", "missing", "slide_count", "kind", "placement"])
 def test_invalid_ai_response_is_rejected_without_another_call(fake_ai, problem):
-    items, calls, _ = fake_ai
+    items, calls = fake_ai
     if problem == "order":
         items[1], items[2] = items[2], items[1]
     elif problem == "missing":
         items.pop()
-    elif problem == "source":
-        fake_ai[2].append(1)
     else:
         field, value = {
             "slide_count": ("slide_count", 5), "kind": ("kind", "Lạ"), "placement": ("kind", "Tổng kết"),

@@ -147,7 +147,7 @@ class Generation:
 def extract_usage_details(response: Any, provider_id: str) -> Optional[Dict[str, int]]:
     """
     Trích xuất số lượng token thực tế (input, output, total) từ đối tượng phản hồi của
-    Google GenAI (`usage_metadata`) hoặc Groq / OpenRouter (`usage`).
+    Google GenAI (`usage_metadata`) hoặc Groq (`usage`).
     """
     if response is None:
         return None
