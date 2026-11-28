@@ -21,8 +21,7 @@ Runtime configuration is loaded from `app/backend/.env` using `python-dotenv` in
 | Variable | Description | Default |
 |---|---|---|
 | `GEMINI_API_KEY` | Google Gemini API key for structured generation & chat | *(empty)* |
-| `GROQ_API_KEY` | Groq API key for low-latency Llama fallback | *(empty)* |
-| `OPENROUTER_API_KEY` | OpenRouter API key for multi-provider routing | *(empty)* |
+| `GROQ_API_KEY` | Groq API key for low-latency generation | *(empty)* |
 | `LESSONAI_DATA_DIR` | Absolute path to the canonical runtime data directory | `app/backend/data` |
 | `LESSONAI_OUTPUT_DIR` | Absolute path to generated output directory | `app/backend/output` |
 | `LESSONAI_LOG_LEVEL` | Python standard logging level (`DEBUG`, `INFO`, `WARNING`, `ERROR`) | `INFO` |

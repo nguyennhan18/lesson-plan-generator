@@ -3,7 +3,7 @@ import json
 from typing import Any, List, Optional
 
 from lessonai.llm import tracing
-from lessonai.llm.gateway import llm_gateway
+from lessonai.llm.gateway import format_research_block, llm_gateway
 from lessonai.prompts.lesson_plan import SYSTEM_PROMPT  # Giữ tương thích ngược cho các import cũ
 from lessonai.prompts.roles import (
     LESSON_ACTIVITY_AUTHOR_PROMPT,
@@ -16,6 +16,7 @@ from lessonai.schemas.chain_schemas import (
     LessonBlueprintSchema,
     LessonRepairPayload,
 )
+from lessonai.schemas.provenance import WebSourceRef
 from lessonai.schemas.schemas import LessonActivity, LessonPlanSchema
 from lessonai.services.quality.validation import ValidationResult, validate_5512_lesson_plan
 
@@ -238,6 +239,14 @@ def generate_lesson_plan(
         last_successful_plan: Optional[LessonPlanSchema] = None
         last_validation_result: Optional[ValidationResult] = None
 
+        # Nghiên cứu nguồn ngoài qua Google Search (ADR 0013), độc lập với RAG nội bộ tạm ngừng.
+        # Một lượt nghiên cứu cho cả chuỗi 3 vai trò, tránh tốn thêm quota mỗi vai trò.
+        research_text, web_sources_raw = llm_gateway.research_sources_best_effort(
+            f"{topic} (Môn {subject}, Lớp {grade})",
+            role_name="web_research.lesson_plan",
+        )
+        research_block = format_research_block(research_text)
+
         try:
             # ================= STEP 1: VAI TRÒ 1 - KIẾN TRÚC SƯ SƯ PHẠM =================
             architect_prompt = (
@@ -248,7 +257,7 @@ def generate_lesson_plan(
                 "2. Mảng `activity_blueprints` phải có ĐÚNG 4 phần tử tương ứng 4 hoạt động "
                 "(activity_number = 1, 2, 3, 4: Khởi động, Hình thành kiến thức, Luyện tập, Vận dụng) "
                 "với tổng time_minutes đúng bằng 45 phút."
-                f"{outline_instruction}"
+                f"{outline_instruction}{research_block}"
             )
             with tracing.observe_role(
                 PEDAGOGICAL_ARCHITECT_PROMPT.name,
@@ -296,7 +305,7 @@ def generate_lesson_plan(
                     "YÊU CẦU BẮT BUỘC:\n"
                     "1. Mảng `activities` phải có ĐÚNG 4 phần tử (`activity_number` = 1, 2, 3, 4) với tổng `time_minutes` đúng bằng 45 phút.\n"
                     "2. Mỗi hoạt động có `goal` mở đầu bằng tên hoạt động chuẩn 5512 (Khởi động / Hình thành kiến thức / Luyện tập / Vận dụng), `expected_product` và 4 bước `execution` chi tiết."
-                    f"{outline_instruction}"
+                    f"{outline_instruction}{research_block}"
                 )
                 with tracing.observe_role(
                     LESSON_ACTIVITY_AUTHOR_PROMPT.name,
@@ -330,6 +339,7 @@ def generate_lesson_plan(
             plan.approved_outline = copy.deepcopy(approved_outline)
             plan.review_token = None
             plan.quality_report = None
+            plan.web_sources = [WebSourceRef(**s) for s in web_sources_raw]
 
             # ================= GATE 2: KIỂM ĐỊNH 5512 & ĐỘ TRUNG THÀNH DÀN Ý =================
             with tracing.observe_evaluator(
@@ -392,6 +402,7 @@ def generate_lesson_plan(
                     plan.approved_outline = copy.deepcopy(approved_outline)
                     plan.review_token = None
                     plan.quality_report = None
+                    plan.web_sources = [WebSourceRef(**s) for s in web_sources_raw]
                     repair_obs.set_output({"patched_activities_count": len(plan.activities)})
 
                 with tracing.observe_evaluator(

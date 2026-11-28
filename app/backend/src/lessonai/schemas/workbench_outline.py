@@ -4,6 +4,7 @@ from typing import Annotated, Any, Literal, get_args
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
+from lessonai.schemas.provenance import WebSourceRef
 from lessonai.schemas.slide_schema import ClassProficiency
 
 Activity = Literal["Khởi động", "Hình thành kiến thức", "Luyện tập", "Vận dụng"]
@@ -78,7 +79,6 @@ class GeneratedOutline(BaseModel):
 
     title: Text
     items: list[GeneratedOutlineItem]
-    used_sources: list[Annotated[int, Field(strict=True, ge=1)]]
 
     @model_validator(mode="after")
     def check_activities(self):
@@ -109,4 +109,7 @@ class WorkbenchOutlineResponse(BaseModel):
     lesson_id: str | None
     outline: WorkbenchOutline
     source_refs: list[WorkbenchSourceRef]
+    # Trích dẫn web thật từ Grounding with Google Search (ADR 0013), độc lập với source_refs
+    # (RAG nội bộ, tạm ngừng). Giáo viên tự kiểm chứng trước khi dùng.
+    web_sources: list[WebSourceRef] = Field(default_factory=list)
     warnings: list[str]

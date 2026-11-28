@@ -2292,6 +2292,13 @@
             ],
             "title": "Quality Report"
           },
+          "web_sources": {
+            "items": {
+              "$ref": "#/components/schemas/WebSourceRef"
+            },
+            "type": "array",
+            "title": "Web Sources"
+          },
           "lesson_title": {
             "type": "string",
             "title": "Lesson Title",
@@ -2791,6 +2798,13 @@
                 "type": "null"
               }
             ]
+          },
+          "web_sources": {
+            "items": {
+              "$ref": "#/components/schemas/WebSourceRef"
+            },
+            "type": "array",
+            "title": "Web Sources"
           },
           "schema_version": {
             "type": "integer",
@@ -3512,6 +3526,28 @@
         ],
         "title": "VerificationRecord"
       },
+      "WebSourceRef": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Url"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Title"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "url",
+          "title"
+        ],
+        "title": "WebSourceRef",
+        "description": "One citation returned by Gemini Google Search grounding (ADR 0013); never a human-reviewed RAG source."
+      },
       "WorkbenchApprovedOutline": {
         "properties": {
           "items": {
@@ -4080,6 +4116,13 @@
             "type": "array",
             "title": "Source Refs"
           },
+          "web_sources": {
+            "items": {
+              "$ref": "#/components/schemas/WebSourceRef"
+            },
+            "type": "array",
+            "title": "Web Sources"
+          },
           "warnings": {
             "items": {
               "type": "string"
@@ -4520,6 +4563,13 @@
           "prompt_chars": {
             "type": "integer",
             "title": "Prompt Chars"
+          },
+          "web_sources": {
+            "items": {
+              "$ref": "#/components/schemas/WebSourceRef"
+            },
+            "type": "array",
+            "title": "Web Sources"
           }
         },
         "type": "object",

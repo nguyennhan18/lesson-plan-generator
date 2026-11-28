@@ -4,7 +4,7 @@ from typing import List, Optional
 from pydantic import BaseModel, Field, ConfigDict
 from uuid import uuid4
 from lessonai.schemas.content_blocks import ContentBlock
-from lessonai.schemas.provenance import GenerationMetadata
+from lessonai.schemas.provenance import GenerationMetadata, WebSourceRef
 ##
 class ChartType(str, Enum):
     FUNCTION_PLOT = "function_plot"                # TỔNG QUÁT — áp dụng mọi hàm số 1 biến
@@ -198,6 +198,8 @@ class SlideDeckSchema(BaseModel):
     """
     model_config = ConfigDict(extra="allow")
     generation_metadata: Optional[GenerationMetadata] = None
+    # Trích dẫn web thật từ Grounding with Google Search (ADR 0013); giáo viên tự kiểm chứng trước khi dùng.
+    web_sources: List[WebSourceRef] = Field(default_factory=list)
     schema_version: int = Field(default=2, ge=1, le=2)
     project_id: str = Field(default_factory=lambda: str(uuid4()))
     deck_id: str = Field(default_factory=lambda: str(uuid4()))
