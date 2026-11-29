@@ -9,6 +9,7 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import OutlineRequest from './OutlineRequest.jsx';
+import WorkbenchHome from './WorkbenchHome.jsx';
 import SlideCanvas, { ELEMENT_TYPE_LABELS, findSlideVisual } from './SlideCanvas.jsx';
 import WorkbenchPresenter from './WorkbenchPresenter.jsx';
 import { AddVisualForm, VisualConfirmCard } from './WorkbenchVisuals.jsx';
@@ -1117,16 +1118,17 @@ export default function Workbench({ session, actions }) {
       )}
 
       <header className="wb-top">
-        <Logo brand="LessonAI" />
-        <nav className="wb-crumbs" aria-label="Đường dẫn">
-          {lesson ? (
-            <>
+        {/* Màn mở đầu đã có hero mang nhận diện, nên thanh đỉnh chỉ còn các nút. */}
+        {lesson && (
+          <>
+            <Logo brand="LessonAI" />
+            <nav className="wb-crumbs" aria-label="Đường dẫn">
               <button type="button" className="wb-link" onClick={actions.closeLesson}>Bài giảng</button>
               <span className="wb-crumb-sep" aria-hidden="true">/</span>
               <span className="wb-crumb-title" aria-current="page"><MathText text={lesson.title || UNTITLED} /></span>
-            </>
-          ) : <span aria-current="page">Bài giảng</span>}
-        </nav>
+            </nav>
+          </>
+        )}
         {lesson && <StatusTag confirmed={isExpertConfirmed(lesson)} />}
         {session.saveState === 'unsaved' && <span className="wb-unsaved">Chưa lưu</span>}
 
@@ -1364,7 +1366,7 @@ export default function Workbench({ session, actions }) {
       </dialog>
 
       {notice && <Notice key={notice.message} notice={notice} actions={actions} />}
-      <div className="wb-body">
+      <div className={`wb-body${lesson ? '' : ' wb-body--home'}`}>
         <aside className="wb-left" aria-label={lesson ? 'Dàn ý' : 'Bài giảng đã lưu'}>
           <h2 className="wb-column-title">{lesson ? 'Dàn ý' : 'Bài giảng đã lưu'}</h2>
           {lesson
@@ -1406,16 +1408,14 @@ export default function Workbench({ session, actions }) {
             </div>
           )}
           {!lesson && (
-            <div className="wb-empty wb-fade">
-              <h1 className="wb-sheet-title">Soạn bài mới</h1>
-              <OutlineRequest
-                actions={actions}
-                onCreated={created}
-                onBusyChange={setGenerating}
-                disabled={disabled || modalOpen}
-                defaultLevel={session.preferredLevel}
-              />
-            </div>
+            <WorkbenchHome
+              actions={actions}
+              onCreated={created}
+              onBusyChange={setGenerating}
+              disabled={disabled || modalOpen}
+              generating={generating}
+              defaultLevel={session.preferredLevel}
+            />
           )}
           {lesson && centreTab === 'plan' && (
             <LessonPlanWorkbench lesson={lesson} actions={actions} disabled={disabled} />

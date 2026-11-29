@@ -112,6 +112,72 @@
 .wb-crumb-title { overflow: hidden; min-width: 0; font: 600 16px/1.3 var(--font-content); white-space: nowrap; text-overflow: ellipsis; }
 .wb-unsaved { flex-shrink: 0; font: 600 12px/1 var(--font-tool); white-space: nowrap; }
 .wb-top-end { display: flex; align-items: center; gap: 14px; margin-left: auto; }
+/* Màn mở đầu: hero, ô nhập kiểu trò chuyện, dải công thức, thẻ gợi ý. */
+/* Chưa mở Bài giảng thì bỏ hẳn cột bên phải: ẩn phần tử thôi vẫn chừa lại rãnh 300px. */
+/* Hai lớp: .wb-body khai báo sau trong tệp này, cùng độ ưu tiên thì nó sẽ thắng. */
+.wb-body.wb-body--home { grid-template-columns: 320px minmax(0, 1fr); }
+.wb-body--home .wb-right { display: none; }
+.wb-home { width: 100%; max-width: 1040px; margin: 0 auto; padding: 24px 24px 48px; }
+.wb-home-ask { max-width: 760px; margin: 40px auto 0; }
+.wb-home-title { margin: 0; font: 500 30px/1.15 var(--font-content); letter-spacing: -0.015em; text-align: center; }
+.wb-home-sub { margin: 8px auto 20px; max-width: 540px; color: var(--pencil); font-size: 14px; line-height: 1.6; text-align: center; }
+
+.wb-compose { display: flex; flex-direction: column; gap: 10px; }
+.wb-compose-card {
+  border: 1px solid var(--studio-border); border-radius: var(--studio-radius-2xl); background: var(--paper);
+  box-shadow: 0 12px 32px -12px oklch(0.44 0.17 268 / 0.18); transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.wb-compose-card:focus-within { border-color: oklch(0.44 0.17 268 / 0.4); box-shadow: 0 12px 40px -12px oklch(0.44 0.17 268 / 0.3); }
+.wb-compose-field { display: block; }
+.wb-compose-input {
+  display: block; width: 100%; padding: 18px 20px 8px; border: none; border-radius: var(--studio-radius-2xl) var(--studio-radius-2xl) 0 0;
+  background: transparent; color: var(--ink); font: 400 16px/1.6 var(--font-tool); resize: none; outline: none;
+}
+.wb-compose-input::placeholder { color: var(--pencil); opacity: 0.75; }
+.wb-compose-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 12px 12px; }
+.wb-compose-pill { position: relative; display: inline-flex; align-items: center; }
+.wb-compose-pill select {
+  height: 32px; padding: 0 28px 0 12px; border: 1px solid var(--studio-border); border-radius: 999px;
+  background: var(--paper); color: var(--ink); font: 500 13px/1 var(--font-tool); appearance: none; cursor: pointer;
+}
+.wb-compose-pill select:hover:not(:disabled) { background: var(--studio-muted); }
+.wb-compose-chevron { position: absolute; right: 9px; width: 14px; height: 14px; color: var(--pencil); pointer-events: none; }
+.wb-compose-swap { height: 32px; padding: 0 12px; font-size: 13px; }
+.wb-compose-send { height: 36px; margin-left: auto; padding: 0 16px; border-radius: 999px; }
+.wb-compose-status { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0; color: var(--pencil); font-size: 12px; }
+.wb-compose-alert { margin: 0; color: var(--studio-destructive); font-size: 13px; text-align: center; }
+
+.wb-home-examples { margin-top: 28px; }
+.wb-home-examples-title {
+  margin: 0 0 12px; color: var(--pencil); font: 500 11px/1 var(--font-tool);
+  letter-spacing: 0.08em; text-align: center; text-transform: uppercase;
+}
+.wb-home-grid { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.wb-home-card {
+  display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; padding: 0;
+  border: 1px solid var(--studio-border); border-radius: var(--studio-radius-2xl); background: var(--paper);
+  text-align: left; cursor: pointer; transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+.wb-home-card:hover:not(:disabled) {
+  transform: translateY(-4px); border-color: oklch(0.44 0.17 268 / 0.3);
+  box-shadow: 0 16px 32px -16px oklch(0.44 0.17 268 / 0.35);
+}
+.wb-home-card:disabled { opacity: 0.5; cursor: not-allowed; }
+.wb-home-card-art {
+  display: block; aspect-ratio: 16 / 9; padding: 10px; background: var(--studio-secondary); color: var(--studio-primary);
+}
+.wb-home-card-body { display: block; padding: 14px; }
+.wb-home-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.wb-home-card-label { font: 500 16px/1.3 var(--font-content); }
+.wb-home-card-chip {
+  flex-shrink: 0; padding: 2px 8px; border-radius: 999px; background: var(--studio-secondary);
+  color: var(--studio-secondary-foreground); font-size: 11px; white-space: nowrap;
+}
+.wb-home-card-text {
+  display: -webkit-box; overflow: hidden; margin-top: 6px; color: var(--pencil); font-size: 13px; line-height: 1.55;
+  -webkit-box-orient: vertical; -webkit-line-clamp: 3;
+}
+
 /* Wizard progress: its own slim row, so the top bar cannot overflow at 1280px. */
 .wb-wizard-bar {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
