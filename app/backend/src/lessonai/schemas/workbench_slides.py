@@ -3,7 +3,6 @@ from typing import Annotated, Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from lessonai.schemas.provenance import WebSourceRef
 from lessonai.schemas.slide_schema import ClassProficiency
 from lessonai.schemas.workbench_outline import Activity, Kind, LESSON_MINUTES, Text
 
@@ -164,8 +163,15 @@ class WorkbenchSlide(BaseModel):
     elements: list[WorkbenchSlideElement]
 
 
+class WorkbenchBuildModel(BaseModel):
+    """Model đã dựng Bộ slide (ADR 0014). fallback = True khi model chính lỗi và bài do model dự phòng dựng."""
+
+    provider: str
+    model: str
+    fallback: bool
+
+
 class WorkbenchSlidesResponse(BaseModel):
     slides: list[WorkbenchSlide]
     prompt_chars: int
-    # Trích dẫn web thật từ Grounding with Google Search (ADR 0013); giáo viên tự kiểm chứng trước khi dùng.
-    web_sources: list[WebSourceRef] = Field(default_factory=list)
+    built_with: WorkbenchBuildModel | None = None

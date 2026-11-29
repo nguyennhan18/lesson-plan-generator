@@ -2,7 +2,7 @@ import json
 from typing import Any, Dict, List, Optional
 
 from lessonai.llm import tracing
-from lessonai.llm.gateway import format_research_block, llm_gateway
+from lessonai.llm.gateway import llm_gateway
 from lessonai.prompts.roles import (
     SLIDE_NARRATIVE_DESIGNER_PROMPT,
     SLIDE_REPAIR_REVIEWER_PROMPT,
@@ -16,7 +16,6 @@ from lessonai.schemas.chain_schemas import (
     SlideVisualQuizBatchSchema,
     SlideVisualQuizItem,
 )
-from lessonai.schemas.provenance import WebSourceRef
 from lessonai.schemas.schemas import LessonPlanSchema
 from lessonai.schemas.slide_schema import (
     ChartType,
@@ -298,14 +297,6 @@ def generate_slide_deck(
                 + json.dumps(approved_outline, ensure_ascii=False)
             )
 
-        # Nghiên cứu nguồn ngoài qua Google Search (ADR 0013), độc lập với RAG nội bộ tạm ngừng.
-        # Một lượt nghiên cứu cho cả chuỗi 3 vai trò slide, tránh tốn thêm quota mỗi vai trò.
-        research_text, web_sources_raw = llm_gateway.research_sources_best_effort(
-            f"{topic} (Môn {subject}, Lớp {grade})",
-            role_name="web_research.slide_deck",
-        )
-        research_block = format_research_block(research_text)
-
         if plan:
             plan_json_str = plan.model_dump_json(indent=2)
             narrative_prompt = (
@@ -313,14 +304,14 @@ def generate_slide_deck(
                 f"Hãy soạn kịch bản cấu trúc Slide bài giảng (`SlideNarrativeDeckSchema`) cho bài dạy: "
                 f"'{topic}', Môn {subject}, Lớp {grade}.\n"
                 f"Trình độ học lực lớp mục tiêu: '{proficiency_str}'.{target_str}"
-                f"{outline_instruction}{research_block}"
+                f"{outline_instruction}"
             )
         else:
             narrative_prompt = (
                 f"Hãy soạn kịch bản cấu trúc Slide bài giảng (`SlideNarrativeDeckSchema`) cho bài dạy: "
                 f"'{topic}', Môn {subject}, Lớp {grade}.\n"
                 f"Trình độ học lực lớp mục tiêu: '{proficiency_str}'.{target_str}"
-                f"{outline_instruction}{research_block}"
+                f"{outline_instruction}"
             )
 
         # ================= STEP 1: VAI TRÒ 1 - THIẾT KẾ KỊCH BẢN & NỘI DUNG SLIDE =================
@@ -371,7 +362,7 @@ def generate_slide_deck(
                 "Hãy thiết kế cấu hình kỹ thuật Đồ thị SymPy (`chart_spec`), Hình học 3D (`has_3d`, `polyhedron_type` thuộc "
                 "{'cube', 'square_pyramid_regular', 'square_pyramid_at_a'}) và Câu hỏi trắc nghiệm (`quiz_options`) "
                 "trong `SlideVisualQuizBatchSchema`."
-                f"{outline_instruction}{research_block}"
+                f"{outline_instruction}"
             )
             with tracing.observe_role(
                 VISUAL_AND_QUIZ_SPECIALIST_PROMPT.name,
@@ -414,7 +405,6 @@ def generate_slide_deck(
                 gate3_obs.set_output({"is_clean": True, "outline_warnings_count": len(outline_warnings)})
             tracing.record_trace_score("repair_triggered", 0.0)
             tracing.record_trace_score("slide_contract_valid", 1.0)
-            slide_deck.web_sources = [WebSourceRef(**s) for s in web_sources_raw]
             chain_obs.set_output({
                 "presentation_title": slide_deck.presentation_title,
                 "slides_count": len(slide_deck.slides),
@@ -436,7 +426,6 @@ def generate_slide_deck(
                 f"- Dữ liệu các slide hiện tại:\n{slide_deck.model_dump_json(indent=2)}\n"
                 f"{outline_instruction}\n"
                 "Hãy sửa chính xác các trang slide bị lỗi trong `SlideRepairBatchSchema`."
-                f"{research_block}"
             )
             with tracing.observe_role(
                 SLIDE_REPAIR_REVIEWER_PROMPT.name,
@@ -470,7 +459,6 @@ def generate_slide_deck(
                 gate3_re_obs.set_output({"is_clean": True, "outline_warnings_count": len(outline_warnings)})
 
             tracing.record_trace_score("slide_contract_valid", 1.0)
-            slide_deck.web_sources = [WebSourceRef(**s) for s in web_sources_raw]
             chain_obs.set_output({
                 "presentation_title": slide_deck.presentation_title,
                 "slides_count": len(slide_deck.slides),

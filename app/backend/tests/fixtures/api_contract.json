@@ -2292,13 +2292,6 @@
             ],
             "title": "Quality Report"
           },
-          "web_sources": {
-            "items": {
-              "$ref": "#/components/schemas/WebSourceRef"
-            },
-            "type": "array",
-            "title": "Web Sources"
-          },
           "lesson_title": {
             "type": "string",
             "title": "Lesson Title",
@@ -2798,13 +2791,6 @@
                 "type": "null"
               }
             ]
-          },
-          "web_sources": {
-            "items": {
-              "$ref": "#/components/schemas/WebSourceRef"
-            },
-            "type": "array",
-            "title": "Web Sources"
           },
           "schema_version": {
             "type": "integer",
@@ -3526,28 +3512,6 @@
         ],
         "title": "VerificationRecord"
       },
-      "WebSourceRef": {
-        "properties": {
-          "url": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Url"
-          },
-          "title": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Title"
-          }
-        },
-        "additionalProperties": true,
-        "type": "object",
-        "required": [
-          "url",
-          "title"
-        ],
-        "title": "WebSourceRef",
-        "description": "One citation returned by Gemini Google Search grounding (ADR 0013); never a human-reviewed RAG source."
-      },
       "WorkbenchApprovedOutline": {
         "properties": {
           "items": {
@@ -3728,6 +3692,30 @@
           "patched_slide"
         ],
         "title": "WorkbenchAssistantResponse"
+      },
+      "WorkbenchBuildModel": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "fallback": {
+            "type": "boolean",
+            "title": "Fallback"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "model",
+          "fallback"
+        ],
+        "title": "WorkbenchBuildModel",
+        "description": "Model đã dựng Bộ slide (ADR 0014). fallback = True khi model chính lỗi và bài do model dự phòng dựng."
       },
       "WorkbenchDeckPayload": {
         "properties": {
@@ -4115,13 +4103,6 @@
             },
             "type": "array",
             "title": "Source Refs"
-          },
-          "web_sources": {
-            "items": {
-              "$ref": "#/components/schemas/WebSourceRef"
-            },
-            "type": "array",
-            "title": "Web Sources"
           },
           "warnings": {
             "items": {
@@ -4564,12 +4545,15 @@
             "type": "integer",
             "title": "Prompt Chars"
           },
-          "web_sources": {
-            "items": {
-              "$ref": "#/components/schemas/WebSourceRef"
-            },
-            "type": "array",
-            "title": "Web Sources"
+          "built_with": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkbenchBuildModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",

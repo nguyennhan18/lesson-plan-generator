@@ -21,17 +21,6 @@ class RolePromptSpec:
     system_prompt: str
 
 
-# ADR 0013: nghiên cứu nguồn ngoài qua Grounding with Google Search là một lớp bổ sung độc lập,
-# không phải RAG nội bộ. Khi ngữ cảnh có khối "[NGHIÊN CỨU NGUỒN NGOÀI]" (do
-# `LLMGateway.research_sources` gắn vào trước khi gọi vai trò), được phép dùng để làm nội dung
-# chuyên môn chính xác hơn; hệ thống tự gắn trích dẫn web vào `web_sources`, không yêu cầu vai trò
-# tự ghi nguồn. Không có khối đó thì không suy diễn hay tự bịa nguồn.
-EXTERNAL_RESEARCH_NOTE = (
-    "Nếu ngữ cảnh có khối \"[NGHIÊN CỨU NGUỒN NGOÀI]\", được phép dùng nội dung đó để bổ sung hoặc "
-    "kiểm chứng chuyên môn chính xác hơn (định nghĩa, công thức, số liệu...). Hệ thống tự gắn các "
-    "nguồn đã tìm vào web_sources; không tự bịa thêm nguồn ngoài khối đó."
-)
-
 # Theo yêu cầu chủ dự án (2026-11-27): khái niệm/định nghĩa/định lý/công thức Toán học nền tảng phải
 # luôn được trình bày tường minh. Đây là ràng buộc duy nhất về chất lượng NỘI DUNG chuyên môn, tách
 # khỏi các ràng buộc CẤU TRÚC khác (số hoạt động, thời lượng, bố cục...) vốn đã có gate/validator riêng.
@@ -57,7 +46,7 @@ WORKBENCH_OUTLINE_PLANNER_PROMPT = RolePromptSpec(
         "không mô tả mơ hồ — ví dụ nên ghi 'Định nghĩa đạo hàm tại một điểm qua giới hạn của tỉ số "
         "Δy/Δx' chứ không chỉ 'Nói về đạo hàm', vì Vai trò dựng nội dung sau sẽ triển khai đúng theo "
         "những gì points ghi. " + MATH_CONCEPT_CLARITY_NOTE + " "
-        "Chỉ đề xuất Yêu cầu trực quan khi đề bài có dữ kiện cụ thể cho hình đó. " + EXTERNAL_RESEARCH_NOTE
+        "Chỉ đề xuất Yêu cầu trực quan khi đề bài có dữ kiện cụ thể cho hình đó. "
     ),
 )
 
@@ -74,7 +63,7 @@ OUTLINE_PLANNER_PROMPT = RolePromptSpec(
         "học trọng tâm của từng slide thay vì mô tả mơ hồ. Chỉ đề xuất hình khi đề bài có dữ kiện cụ "
         "thể, không tự chọn khối mẫu; nếu chủ đề là hình học không gian, chỉ chọn polyhedron_type trong "
         "('cube', 'square_pyramid_regular', 'square_pyramid_at_a'), trường hợp khác để trống. "
-        + MATH_CONCEPT_CLARITY_NOTE + " " + EXTERNAL_RESEARCH_NOTE
+        + MATH_CONCEPT_CLARITY_NOTE
     ),
 )
 
@@ -94,7 +83,7 @@ Bạn là "Kiến trúc sư Chương trình Sư phạm" (Pedagogical Architect),
 - Thiết bị dạy học và học liệu (`teaching_equipment`).
 - Khung 4 hoạt động (`activity_blueprints`): đúng 4 phần tử với `activity_number` lần lượt là 1 (Khởi động), 2 (Hình thành kiến thức mới), 3 (Luyện tập), 4 (Vận dụng), tổng `time_minutes` đúng 45 phút (gợi ý: 5 + 15 + 15 + 10). Nếu có `approved_outline`, phân bổ `core_task_outline` theo đúng thứ tự các mục trong dàn ý đã duyệt.
 
-""".strip() + "\n" + MATH_CONCEPT_CLARITY_NOTE + "\n" + EXTERNAL_RESEARCH_NOTE,
+""".strip() + "\n" + MATH_CONCEPT_CLARITY_NOTE,
 )
 
 
@@ -116,7 +105,7 @@ Bạn nhận `LessonBlueprintSchema` từ Kiến trúc sư Sư phạm cùng Dàn
 
 VÍ DỤ NGẮN: nếu `math_focus` là "Công thức tính đạo hàm của hàm hợp", `expected_product` nên viết đầy đủ như: "Nếu y = f(u) và u = g(x) thì y' = f'(u)·g'(x). Áp dụng với y = (3x+1)^2: y' = 2(3x+1)·3 = 6(3x+1)." — không chỉ ghi "Học sinh tính đạo hàm hàm hợp".
 
-""".strip() + "\n" + MATH_CONCEPT_CLARITY_NOTE + "\n" + EXTERNAL_RESEARCH_NOTE,
+""".strip() + "\n" + MATH_CONCEPT_CLARITY_NOTE,
 )
 
 
@@ -135,7 +124,7 @@ Bạn nhận bản giáo án và danh sách lỗi từ `validate_5512_lesson_pla
 - Mọi tiêu đề, ý chính và `math_focus` của `approved_outline` xuất hiện đúng thứ tự trong hoạt động tương ứng.
 - Khi viết lại nội dung bị lỗi, vẫn phải trình bày khái niệm Toán học tường minh như yêu cầu ban đầu, không rút gọn thành câu chung chung để né lỗi.
 
-""".strip() + "\n" + MATH_CONCEPT_CLARITY_NOTE + "\n" + EXTERNAL_RESEARCH_NOTE,
+""".strip() + "\n" + MATH_CONCEPT_CLARITY_NOTE,
 )
 
 
@@ -155,7 +144,7 @@ Bạn chuyển hóa Dàn ý đã duyệt (`approved_outline`) và Kế hoạch b
 - Không gắn `source_refs` và không tự nhận đã đối chiếu SGK — trường này chỉ dành cho RAG nội bộ, hiện tạm ngừng.
 - Không dùng môi trường bảng/nhiều dòng trong LaTeX (`\begin{array}`, `\begin{matrix}`, `\begin{align}`, `\begin{cases}`, `\hline`), vì bộ hiển thị công thức của slide chưa dựng được các môi trường này — hãy viết mỗi trường hợp hoặc mỗi dòng thành một công thức riêng.
 
-""".strip() + "\n" + MATH_CONCEPT_CLARITY_NOTE + "\n" + EXTERNAL_RESEARCH_NOTE,
+""".strip() + "\n" + MATH_CONCEPT_CLARITY_NOTE,
 )
 
 
@@ -175,7 +164,7 @@ Bạn nhận kịch bản slide từ Vai trò 1 và Dàn ý đã duyệt để s
 - Slide trắc nghiệm (`needs_quiz=True` hoặc `visual_type == "Interactive Quiz"`): 4 phương án A, B, C, D, đúng 1 phương án `is_correct=True`, và `distractor_rationale` giải thích rõ từng phương án sai ở lỗi tính toán hay khái niệm cụ thể nào — ví dụ "Sai vì quên dấu trừ khi áp dụng công thức nghiệm", không chỉ ghi "sai".
 - Nếu mục dàn ý có `math_focus`, đưa vào `math_formulas` dưới dạng công thức đầy đủ để đối chiếu đúng trọng tâm Toán học.
 
-""".strip() + "\n" + MATH_CONCEPT_CLARITY_NOTE + "\n" + EXTERNAL_RESEARCH_NOTE,
+""".strip() + "\n" + MATH_CONCEPT_CLARITY_NOTE,
 )
 
 
@@ -195,7 +184,7 @@ Bạn nhận danh sách các trang slide bị lỗi và thông báo lỗi từ C
 - Xóa mọi `source_refs` — trường này chỉ dành cho RAG nội bộ, hiện tạm ngừng.
 - Khi sửa lại công thức hay khái niệm, vẫn phải trình bày tường minh như yêu cầu ban đầu, không rút gọn để né lỗi.
 
-""".strip() + "\n" + MATH_CONCEPT_CLARITY_NOTE + "\n" + EXTERNAL_RESEARCH_NOTE,
+""".strip() + "\n" + MATH_CONCEPT_CLARITY_NOTE,
 )
 
 
@@ -205,15 +194,13 @@ Bạn nhận danh sách các trang slide bị lỗi và thông báo lỗi từ C
 
 CONTENT_DEEPENER_PROMPT = RolePromptSpec(
     name="role.content_deepener",
-    version="v2.0",
+    version="v3.0",
     system_prompt=(
-        "Bạn chọn ý bổ sung cho Dàn ý Toán 12 đã được giáo viên duyệt. Với mỗi Mục (item_id), ngữ cảnh có "
-        "danh sách \"tuyên bố có nguồn\" đánh số (claims): mỗi tuyên bố là một đoạn văn mà Google Search đã "
-        "gắn nguồn thật. Trả về claim_ids là số thứ tự của các tuyên bố thật sự đúng chủ đề của Mục đó và "
-        "giúp dạy đúng nội dung toán của Mục (định nghĩa, định lý, công thức, ví dụ). Bỏ các tuyên bố lạc "
-        "đề, thuộc khái niệm khác hoặc chỉ nhắc chung chung; một Mục không có tuyên bố phù hợp thì trả "
-        "claim_ids rỗng. Chỉ trả số thứ tự đã có trong danh sách của đúng Mục đó; không viết lại nội dung, "
-        "không tự thêm ý, không ghi URL, không thêm, bớt hay đổi các Mục. "
-        + MATH_CONCEPT_CLARITY_NOTE
+        "Bạn bổ sung ý lý thuyết cho Dàn ý Toán 12 đã được giáo viên duyệt. Với mỗi Mục (item_id) được gửi, "
+        "viết tối đa 3 ý bổ sung ngắn gọn trong new_points: định nghĩa, định lý, công thức hoặc điều kiện áp "
+        "dụng còn thiếu của đúng khái niệm mà Mục đó nêu, theo chuẩn SGK Toán 12 và Chương trình GDPT 2018. "
+        "Chỉ viết điều bạn chắc chắn đúng; không bịa số liệu, không nhắc nguồn hay đường dẫn, không lặp lại "
+        "ý đã có trong points. Mục không cần bổ sung thì trả new_points rỗng. Không thêm, bớt hay đổi các "
+        "Mục. " + MATH_CONCEPT_CLARITY_NOTE
     ),
 )

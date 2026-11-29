@@ -3,10 +3,10 @@ import json
 from pydantic import BaseModel
 
 from lessonai.llm.gateway import llm_gateway
-from lessonai.prompts.roles import EXTERNAL_RESEARCH_NOTE, MATH_CONCEPT_CLARITY_NOTE
+from lessonai.prompts.roles import MATH_CONCEPT_CLARITY_NOTE
 from lessonai.schemas.schemas import LessonPlanSchema
 from lessonai.schemas.workbench_slides import WorkbenchApprovedOutlineItem, WorkbenchSlidesRequest
-from lessonai.services.generation.content_deepen import deepen_outline, final_build_model
+from lessonai.services.generation.content_deepen import build_call_options, deepen_outline
 from lessonai.services.generation.outline_contract import normalize_outline_text
 from lessonai.services.quality.validation import validate_5512_lesson_plan
 
@@ -85,10 +85,9 @@ def validate_workbench_plan_outline(
 
 
 def generate_workbench_lesson_plan(request: WorkbenchSlidesRequest) -> WorkbenchLessonPlanResponse:
-    """Generate a validated 5512 LessonPlanSchema from the v3 Dàn ý: bước làm giàu có nguồn (ADR 0014), rồi một lượt dựng (#50)."""
-    # Bước 2 (ADR 0014): tìm nguồn web thật và làm giàu Dàn ý trước khi soạn; lỗi thì dừng hẳn.
+    """Generate a validated 5512 LessonPlanSchema from the v3 Dàn ý: bước làm giàu (ADR 0014), rồi bước dựng (#50)."""
+    # Bước 2 (ADR 0014): làm giàu Dàn ý trước khi soạn; lỗi thì dừng hẳn.
     deepened = deepen_outline(title=request.title, sgk=request.sgk, items=request.outline.items)
-    build_provider, build_model = final_build_model(request.model_provider, request.model_id)
     prompt = json.dumps({
         "tiêu đề": request.title,
         "bài SGK": request.sgk,
@@ -117,16 +116,12 @@ def generate_workbench_lesson_plan(request: WorkbenchSlidesRequest) -> Workbench
             "Hoạt động tương ứng, và triển khai points thành nội dung dạy học thật — không chép nguyên "
             "văn points vào goal/expected_product. Ví dụ: nếu points là 'Công thức nghiệm phương trình "
             "bậc hai', expected_product nên viết đầy đủ như 'x = (-b ± √(b²-4ac)) / (2a), áp dụng với "
-            "phương trình cụ thể để ra nghiệm số.' " + MATH_CONCEPT_CLARITY_NOTE + " " + EXTERNAL_RESEARCH_NOTE
+            "phương trình cụ thể để ra nghiệm số.' " + MATH_CONCEPT_CLARITY_NOTE
         ),
         response_schema=LessonPlanSchema,
-        task_type="lesson_plan",
-        model_provider=build_provider,
-        model_id=build_model,
-        single_attempt=True,
+        **build_call_options(request.model_provider, request.model_id, task_type="lesson_plan"),
     )
     plan = LessonPlanSchema.model_validate(raw_plan)
-    plan.web_sources = deepened.web_sources
     val_5512 = validate_5512_lesson_plan(plan)
     if not val_5512.is_valid:
         raise ValueError("; ".join(val_5512.errors))

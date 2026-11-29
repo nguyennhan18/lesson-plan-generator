@@ -3,10 +3,9 @@ import json
 from lessonai.services.visuals.workbench_visuals import filter_grounded_outline_visuals
 
 from lessonai.llm import tracing
-from lessonai.llm.gateway import format_research_block, llm_gateway
+from lessonai.llm.gateway import llm_gateway
 from lessonai.prompts.roles import WORKBENCH_OUTLINE_PLANNER_PROMPT
 from lessonai.rag.curriculum_registry import CurriculumRegistry
-from lessonai.schemas.provenance import WebSourceRef
 from lessonai.schemas.workbench_outline import (
     LESSON_MINUTES,
     GeneratedOutline,
@@ -46,14 +45,6 @@ def generate_outline(request: WorkbenchOutlineRequest, lesson_id: str | None, ti
             "bài SGK": title,
             "trình độ lớp": request.level.value,
         }, ensure_ascii=False)
-
-        # Nghiên cứu nguồn ngoài qua Google Search (ADR 0013), độc lập với RAG nội bộ tạm ngừng.
-        # Best-effort: thất bại thì research_text rỗng, prompt không đổi.
-        research_text, web_sources_raw = llm_gateway.research_sources_best_effort(
-            f"{request.request} (Toán 12, {title or ''})".strip(),
-            role_name="web_research.workbench_outline",
-        )
-        prompt += format_research_block(research_text)
 
         with tracing.observe_role(
             WORKBENCH_OUTLINE_PLANNER_PROMPT.name,
@@ -101,7 +92,6 @@ def generate_outline(request: WorkbenchOutlineRequest, lesson_id: str | None, ti
             title=generated.title, lesson_id=lesson_id, sgk=title,
             outline={"items": assembled_items},
             source_refs=[],
-            web_sources=[WebSourceRef(**s) for s in web_sources_raw],
             warnings=warnings,
         )
         chain_obs.set_output({"title": response.title, "items_count": len(response.outline.items), "minutes": minutes})
