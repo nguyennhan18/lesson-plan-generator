@@ -207,6 +207,109 @@ body {
   50% { transform: scale(0.6) rotate(45deg); opacity: 0.7; }
 }
 
+/* Hero banner and formula marquee (ported from the reference UI). */
+.studio-hero-draw { stroke-dasharray: 1; animation: studio-draw-loop 7s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+.studio-hero-pop { transform-box: fill-box; transform-origin: center; animation: studio-pop 7s ease-out infinite; }
+.studio-hero-glow { animation: studio-glow 9s ease-in-out infinite; }
+.studio-hero-underline { stroke-dasharray: 1; animation: studio-draw-once 1s 0.4s cubic-bezier(0.65, 0, 0.35, 1) both; }
+.studio-hero-orbit { perspective: 900px; isolation: isolate; }
+.studio-hero-scene { position: absolute; inset: 8% 12% 15%; transform-origin: center; }
+.studio-hero-scene[data-position='front'] {
+  z-index: 3; opacity: 1; filter: brightness(1);
+  transform: translate3d(0, 11%, 80px) rotateY(0) scale(0.94);
+}
+.studio-hero-scene[data-position='back-left'] {
+  z-index: 1; opacity: 0.3; filter: brightness(0.8);
+  transform: translate3d(-68%, -13%, -90px) rotateY(24deg) scale(0.72);
+}
+.studio-hero-scene[data-position='back-right'] {
+  z-index: 1; opacity: 0.3; filter: brightness(0.8);
+  transform: translate3d(68%, -13%, -90px) rotateY(-24deg) scale(0.72);
+}
+.studio-hero-scene.is-moving[data-position='front'] { animation: studio-orbit-front 1100ms cubic-bezier(0.45, 0, 0.2, 1) both; }
+.studio-hero-scene.is-moving[data-position='back-left'] { animation: studio-orbit-back-left 1100ms cubic-bezier(0.45, 0, 0.2, 1) both; }
+.studio-hero-scene.is-moving[data-position='back-right'] { animation: studio-orbit-across 1100ms cubic-bezier(0.45, 0, 0.2, 1) both; }
+.studio-hero-projection { transform-box: fill-box; transform-origin: center; animation: studio-projection-turn 5.6s ease-in-out infinite; }
+/* Thầy mèo viết bảng: nét phấn hiện dần, tay viết nhúc nhích, đuôi phe phẩy. */
+.studio-chalk-draw { stroke-dasharray: 1; animation: studio-chalk-write 9s ease-in-out infinite; }
+.studio-chalk-fade { animation: studio-chalk-appear 9s ease-in-out infinite; }
+.studio-teacher-arm { transform-box: fill-box; transform-origin: 12% 88%; animation: studio-teacher-write 2.6s ease-in-out infinite; }
+.studio-teacher-tail { transform-box: fill-box; transform-origin: 0% 50%; animation: studio-teacher-tail 4.2s ease-in-out infinite; }
+.studio-marquee-track { animation: studio-marquee 40s linear infinite; }
+.studio-marquee-track:hover { animation-play-state: paused; }
+
+@keyframes studio-draw-loop {
+  0% { stroke-dashoffset: 1; }
+  30%, 85% { stroke-dashoffset: 0; }
+  100% { stroke-dashoffset: -1; }
+}
+@keyframes studio-pop {
+  0%, 20% { transform: scale(0); }
+  26%, 85% { transform: scale(1); }
+  92%, 100% { transform: scale(0); }
+}
+@keyframes studio-glow {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(30px, 20px) scale(1.15); }
+}
+@keyframes studio-projection-turn {
+  0%, 100% { transform: perspective(600px) rotateY(-7deg); }
+  50% { transform: perspective(600px) rotateY(7deg); }
+}
+@keyframes studio-orbit-front {
+  from { opacity: 0.3; filter: brightness(0.8); transform: translate3d(68%, -13%, -90px) rotateY(-24deg) scale(0.72); }
+  55% { opacity: 0.8; filter: brightness(0.9); transform: translate3d(35%, 12%, 5px) rotateY(-12deg) scale(0.82); }
+  to { opacity: 1; filter: brightness(1); transform: translate3d(0, 11%, 80px) rotateY(0) scale(0.94); }
+}
+@keyframes studio-orbit-back-left {
+  from { opacity: 1; filter: brightness(1); transform: translate3d(0, 11%, 80px) rotateY(0) scale(0.94); }
+  45% { opacity: 0.8; filter: brightness(0.9); transform: translate3d(-35%, 12%, 5px) rotateY(12deg) scale(0.82); }
+  to { opacity: 0.3; filter: brightness(0.8); transform: translate3d(-68%, -13%, -90px) rotateY(24deg) scale(0.72); }
+}
+@keyframes studio-orbit-across {
+  from { opacity: 0.3; filter: brightness(0.8); transform: translate3d(-68%, -13%, -90px) rotateY(24deg) scale(0.72); }
+  50% { opacity: 0.12; filter: brightness(0.6); transform: translate3d(0, -31%, -150px) rotateY(0) scale(0.58); }
+  to { opacity: 0.3; filter: brightness(0.8); transform: translate3d(68%, -13%, -90px) rotateY(-24deg) scale(0.72); }
+}
+@keyframes studio-chalk-write {
+  0% { stroke-dashoffset: 1; }
+  22%, 88% { stroke-dashoffset: 0; }
+  96%, 100% { stroke-dashoffset: 1; }
+}
+@keyframes studio-chalk-appear {
+  0%, 8% { opacity: 0; }
+  20%, 88% { opacity: 1; }
+  96%, 100% { opacity: 0; }
+}
+@keyframes studio-teacher-write {
+  0%, 100% { transform: rotate(0deg) translateY(0); }
+  35% { transform: rotate(-5deg) translateY(3px); }
+  70% { transform: rotate(4deg) translateY(-2px); }
+}
+@keyframes studio-teacher-tail {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-7deg); }
+}
+@keyframes studio-marquee { to { transform: translateX(-50%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-logo-curve,
+  .studio-logo-spark,
+  .studio-hero-draw,
+  .studio-hero-pop,
+  .studio-hero-glow,
+  .studio-hero-underline,
+  .studio-hero-projection,
+  .studio-chalk-draw,
+  .studio-chalk-fade,
+  .studio-teacher-arm,
+  .studio-teacher-tail,
+  .studio-marquee-track {
+    animation: none;
+  }
+  .studio-hero-motion { display: none; }
+}
+
 /* KaTeX light theme */
 .katex {
   color: inherit;

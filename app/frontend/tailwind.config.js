@@ -1,3 +1,8 @@
+const studioColors = names => Object.fromEntries(names.map(name => [
+  name,
+  `color-mix(in oklch, var(--studio-${name}) calc(<alpha-value> * 100%), transparent)`,
+]));
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: [
@@ -41,38 +46,40 @@ export default {
         // "Studio" design tokens, namespaced so they never collide with the
         // tokens above. Components opt in with `bg-studio-primary`,
         // `rounded-studio-lg` and friends; the values live in styles/index.css.
-        studio: {
-          background: 'var(--studio-background)',
-          foreground: 'var(--studio-foreground)',
-          card: 'var(--studio-card)',
-          'card-foreground': 'var(--studio-card-foreground)',
-          popover: 'var(--studio-popover)',
-          'popover-foreground': 'var(--studio-popover-foreground)',
-          primary: 'var(--studio-primary)',
-          'primary-foreground': 'var(--studio-primary-foreground)',
-          secondary: 'var(--studio-secondary)',
-          'secondary-foreground': 'var(--studio-secondary-foreground)',
-          muted: 'var(--studio-muted)',
-          'muted-foreground': 'var(--studio-muted-foreground)',
-          accent: 'var(--studio-accent)',
-          'accent-foreground': 'var(--studio-accent-foreground)',
-          destructive: 'var(--studio-destructive)',
-          border: 'var(--studio-border)',
-          input: 'var(--studio-input)',
-          ring: 'var(--studio-ring)',
-          highlight: 'var(--studio-highlight)',
-          'highlight-foreground': 'var(--studio-highlight-foreground)',
-          success: 'var(--studio-success)',
-          'success-foreground': 'var(--studio-success-foreground)',
-          sidebar: 'var(--studio-sidebar)',
-          'sidebar-foreground': 'var(--studio-sidebar-foreground)',
-          'sidebar-primary': 'var(--studio-sidebar-primary)',
-          'sidebar-primary-foreground': 'var(--studio-sidebar-primary-foreground)',
-          'sidebar-accent': 'var(--studio-sidebar-accent)',
-          'sidebar-accent-foreground': 'var(--studio-sidebar-accent-foreground)',
-          'sidebar-border': 'var(--studio-sidebar-border)',
-          'sidebar-ring': 'var(--studio-sidebar-ring)',
-        }
+        // Built through color-mix so opacity modifiers such as `bg-studio-success/60`
+        // work: a bare var() color gives Tailwind 3 no channels to apply them to.
+        studio: studioColors([
+          'background',
+          'foreground',
+          'card',
+          'card-foreground',
+          'popover',
+          'popover-foreground',
+          'primary',
+          'primary-foreground',
+          'secondary',
+          'secondary-foreground',
+          'muted',
+          'muted-foreground',
+          'accent',
+          'accent-foreground',
+          'destructive',
+          'border',
+          'input',
+          'ring',
+          'highlight',
+          'highlight-foreground',
+          'success',
+          'success-foreground',
+          'sidebar',
+          'sidebar-foreground',
+          'sidebar-primary',
+          'sidebar-primary-foreground',
+          'sidebar-accent',
+          'sidebar-accent-foreground',
+          'sidebar-border',
+          'sidebar-ring',
+        ]),
       },
       borderRadius: {
         'sm': '16px',
