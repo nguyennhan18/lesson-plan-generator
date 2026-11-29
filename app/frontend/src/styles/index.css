@@ -6,6 +6,49 @@
 
 :root {
   color-scheme: light;
+
+  /* "Studio" design tokens (ported from the reference UI). Namespaced with
+     --studio- so they never collide with the flat hex values used by the
+     existing Mobbin-style tokens below. Components consume these through the
+     `studio` color/radius scales in tailwind.config.js. */
+  --studio-background: oklch(0.983 0.008 88);
+  --studio-foreground: oklch(0.24 0.045 268);
+  --studio-card: oklch(0.996 0.004 88);
+  --studio-card-foreground: oklch(0.24 0.045 268);
+  --studio-popover: oklch(0.996 0.004 88);
+  --studio-popover-foreground: oklch(0.24 0.045 268);
+  --studio-primary: oklch(0.44 0.17 268);
+  --studio-primary-foreground: oklch(0.985 0.008 88);
+  --studio-secondary: oklch(0.953 0.014 88);
+  --studio-secondary-foreground: oklch(0.3 0.06 268);
+  --studio-muted: oklch(0.955 0.012 88);
+  --studio-muted-foreground: oklch(0.5 0.035 268);
+  --studio-accent: oklch(0.935 0.035 268);
+  --studio-accent-foreground: oklch(0.32 0.14 268);
+  --studio-destructive: oklch(0.58 0.2 27);
+  --studio-border: oklch(0.905 0.014 88);
+  --studio-input: oklch(0.88 0.016 88);
+  --studio-ring: oklch(0.55 0.17 268);
+  --studio-highlight: oklch(0.86 0.15 88);
+  --studio-highlight-foreground: oklch(0.35 0.08 70);
+  --studio-success: oklch(0.62 0.11 160);
+  --studio-success-foreground: oklch(0.35 0.08 160);
+  --studio-radius: 0.75rem;
+  --studio-radius-sm: calc(var(--studio-radius) * 0.6);
+  --studio-radius-md: calc(var(--studio-radius) * 0.8);
+  --studio-radius-lg: var(--studio-radius);
+  --studio-radius-xl: calc(var(--studio-radius) * 1.4);
+  --studio-radius-2xl: calc(var(--studio-radius) * 1.8);
+  --studio-radius-3xl: calc(var(--studio-radius) * 2.2);
+  --studio-radius-4xl: calc(var(--studio-radius) * 2.6);
+  --studio-sidebar: oklch(0.968 0.012 88);
+  --studio-sidebar-foreground: oklch(0.24 0.045 268);
+  --studio-sidebar-primary: oklch(0.44 0.17 268);
+  --studio-sidebar-primary-foreground: oklch(0.985 0.008 88);
+  --studio-sidebar-accent: oklch(0.935 0.025 268);
+  --studio-sidebar-accent-foreground: oklch(0.32 0.14 268);
+  --studio-sidebar-border: oklch(0.905 0.014 88);
+  --studio-sidebar-ring: oklch(0.55 0.17 268);
 }
 
 body {
@@ -143,6 +186,25 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+/* "Studio" logo animation (ported from the reference UI). */
+.studio-logo-curve {
+  stroke-dasharray: 1;
+  animation: studio-draw-once 1.2s cubic-bezier(0.65, 0, 0.35, 1) both;
+}
+.studio-logo-spark {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: studio-spark 3.2s ease-in-out infinite;
+}
+@keyframes studio-draw-once {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes studio-spark {
+  0%, 100% { transform: scale(1) rotate(0deg); opacity: 1; }
+  50% { transform: scale(0.6) rotate(45deg); opacity: 0.7; }
 }
 
 /* KaTeX light theme */

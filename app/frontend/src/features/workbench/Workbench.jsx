@@ -16,6 +16,9 @@ import AnalyticsScreen from '../analytics/AnalyticsScreen.jsx';
 import LessonPlanEditor from '../lesson-plan/LessonPlanEditor.jsx';
 import MathText from '../../shared/math/MathText';
 import MathLiveModal from '../../shared/math/MathLiveModal.jsx';
+import { Logo } from '../../shared/components/studio/Logo.jsx';
+import { Sidebar } from '../../shared/components/studio/Sidebar.jsx';
+import { Stepper } from '../../shared/components/studio/Stepper.jsx';
 import {
   ACTIVITIES,
   ITEM_KINDS,
@@ -130,50 +133,6 @@ function TimeBudget({ items, compact = false }) {
             <li key={group.activity}><span className={`wb-budget-seg wb-budget-seg--${index}`} aria-hidden="true" />{group.activity}: {group.minutes} phút</li>
           ))}
         </ul>
-      )}
-    </div>
-  );
-}
-
-function LessonList({ lessons, legacyCount, legacyProjects = [], onOpen }) {
-  return (
-    <div className="wb-panel">
-      {lessons === null && <p className="wb-meta">Đang đọc các Bài giảng đã lưu…</p>}
-      {lessons?.length === 0 && <p className="wb-meta">Chưa có Bài giảng bản 3 nào trên máy này. Nhập tệp JSON từ menu Tệp.</p>}
-      {lessons?.length > 0 && (
-        <ul className="wb-lessons">
-          {lessons.map(lesson => (
-            <li key={lesson.project_id}>
-              <button type="button" className="wb-lesson" onClick={() => onOpen(lesson.project_id)}>
-                <span className="wb-lesson-title"><MathText text={lesson.title || UNTITLED} /></span>
-                {lesson.sgk && <span className="wb-meta">{lesson.sgk}</span>}
-                <span className="wb-lesson-meta">
-                  <span className="wb-meta">{lesson.items} Mục, {lesson.slides ? `${lesson.slides} slide` : 'chưa có slide'}</span>
-                  <StatusTag confirmed={lesson.expert_confirmed} />
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {legacyCount > 0 && (
-        <div className="wb-legacy">
-          <p className="wb-meta">
-            Máy này có {legacyCount} dự án bản 2. Chọn để chuyển sang Bài giảng bản 3 (bản 2 gốc vẫn được giữ nguyên):
-          </p>
-          {legacyProjects.length > 0 && (
-            <ul className="wb-lessons">
-              {legacyProjects.map(proj => (
-                <li key={proj.project_id}>
-                  <button type="button" className="wb-lesson" onClick={() => onOpen(proj.project_id)}>
-                    <span className="wb-lesson-title">{proj.title}</span>
-                    <span className="wb-meta">Dự án bản 2 ({proj.slides} slide) — bấm để chuyển sang bản 3</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
       )}
     </div>
   );
@@ -968,6 +927,12 @@ export default function Workbench({ session, actions }) {
   const selectedElement = activeSlide?.elements.find(el => el.element_id === selectedElementId) || null;
   const expandedItems = isSameLesson ? selection.expanded : {};
 
+  // The four wizard stages are the states the Bàn làm việc already has, read back out.
+  const busyStage = disabled || generating || buildingSlides;
+  const wizardStage = !lesson ? 'compose'
+    : buildingSlides ? 'generating'
+      : slides.length === 0 ? 'outline' : 'present';
+
   const selectItem = itemId => {
     if (!lesson) return;
     const firstSlideOfItem = (lesson.deck?.slides || []).find(s => s.item_id === itemId);
@@ -1152,7 +1117,7 @@ export default function Workbench({ session, actions }) {
       )}
 
       <header className="wb-top">
-        <span className="wb-wordmark">LessonAI</span>
+        <Logo brand="LessonAI" />
         <nav className="wb-crumbs" aria-label="Đường dẫn">
           {lesson ? (
             <>
@@ -1217,6 +1182,28 @@ export default function Workbench({ session, actions }) {
           <SecondaryMenu onOpenSettings={openSettingsModal} onOpenAnalytics={openAnalyticsModal} />
         </div>
       </header>
+
+      <div className="wb-wizard-bar">
+        <Stepper
+          steps={[
+            { id: 'compose', label: 'Soạn yêu cầu', enabled: !busyStage },
+            { id: 'outline', label: 'Dàn ý' },
+            // Labels stay distinct from the real action buttons ("Dựng bộ slide",
+            // "Trình chiếu"), so a by-name locator still resolves to one element.
+            { id: 'generating', label: 'Dựng slide' },
+            { id: 'present', label: 'Sẵn sàng chiếu', enabled: slides.length > 0 && !busyStage },
+          ]}
+          stageId={wizardStage}
+          onGo={step => {
+            if (step === 'compose') {
+              setModalOpen(true);
+              dialog.current.showModal();
+            } else if (step === 'present') {
+              handleStartPresentation();
+            }
+          }}
+        />
+      </div>
 
       <dialog ref={dialog} className="wb-dialog" aria-labelledby="wb-new-title" onClose={() => setModalOpen(false)}
         onCancel={event => {
@@ -1393,11 +1380,17 @@ export default function Workbench({ session, actions }) {
               />
             )
             : (
-              <LessonList
+              <Sidebar
                 lessons={session.lessons}
                 legacyCount={session.legacyCount}
                 legacyProjects={session.legacyProjects}
                 onOpen={actions.openLesson}
+                onNew={disabled || generating || buildingSlides ? null : () => {
+                  setModalOpen(true);
+                  dialog.current.showModal();
+                }}
+                showLogo={false}
+                renderTitle={title => <MathText text={title || UNTITLED} />}
               />
             )}
         </aside>
