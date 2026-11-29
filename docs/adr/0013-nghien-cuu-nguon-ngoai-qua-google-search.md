@@ -1,6 +1,10 @@
 ---
-status: accepted
+status: superseded
+superseded: 2026-11-29
 ---
+
+> **Đã gỡ bỏ (2026-11-29, quyết định chủ dự án; xem ADR 0014).** Cơ chế Grounding with Google Search không dùng được trên free-tier: Gemini trả `429 RESOURCE_EXHAUSTED` ngay cả với một lượt gọi đơn lẻ, đổi model, thêm backoff hay giảm song song đều không hết lỗi (hạn mức Grounding tính riêng, theo project). `LLMGateway.research_*`, trường `web_sources` và schema `WebSourceRef` đã bị xóa khỏi mã và khỏi `api_contract.json`. Nội dung bên dưới chỉ giữ để tra lịch sử.
+
 
 # Nghiên cứu nguồn ngoài qua Grounding with Google Search, tách khỏi RAG nội bộ tạm ngừng
 

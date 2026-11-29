@@ -2,7 +2,7 @@ from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, ConfigDict, Field, model_validator, field_validator
 from pydantic.json_schema import SkipJsonSchema
 from .slide_schema import ClassProficiency
-from .provenance import GenerationMetadata, WebSourceRef
+from .provenance import GenerationMetadata
 # 4 bước dạy học CV 5512
 class ExecutionSteps(BaseModel):
     step_1_assign: str = Field(description="Bước 1: Chuyển giao nhiệm vụ (GV giao bài)")
@@ -23,8 +23,6 @@ class LessonPlanSchema(BaseModel):
     approved_outline: Optional[Dict[str, Any]] = None
     review_token: Optional[str] = Field(default=None, max_length=4000)
     quality_report: Optional[Dict[str, Any]] = None
-    # Trích dẫn web thật từ Grounding with Google Search (ADR 0013); giáo viên tự kiểm chứng trước khi dùng.
-    web_sources: List[WebSourceRef] = Field(default_factory=list)
     lesson_title: str = Field(description="Tên bài dạy (VD: Bài 1: Tính đơn điệu và cực trị của hàm số)")
     subject: str = Field(default="Toán học", description="Tên môn học (Toán học)")
     grade: int = Field(default=12, description="Khối lớp (12)")
@@ -211,8 +209,6 @@ class OutlineResponse(BaseModel):
     lesson_id: Optional[str] = None
     session_id: SkipJsonSchema[Optional[str]] = None
     outline_slides: List[OutlineSlideItem]
-    # Trích dẫn web thật từ Grounding with Google Search (ADR 0013); giáo viên tự kiểm chứng trước khi dùng.
-    web_sources: List[WebSourceRef] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def sync_topic_and_title(self) -> "OutlineResponse":

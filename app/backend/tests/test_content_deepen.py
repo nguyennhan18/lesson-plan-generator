@@ -1,4 +1,4 @@
-"""Bước làm giàu nội dung giữa Dàn ý và bài giảng: lọc nguồn, ranh giới lỗi, log lỗi, pin model (ADR 0014)."""
+"""Bước làm giàu nội dung giữa Dàn ý và bài giảng: lọc ý mới, ranh giới lỗi, log lỗi, pin model (ADR 0014)."""
 import logging
 from types import SimpleNamespace
 
@@ -6,10 +6,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from lessonai.llm.gateway import (
+    GEMINI_BUILD_FALLBACK_MODEL,
     GEMINI_BUILD_MODEL,
+    GEMINI_CALL_TIMEOUT_SEC,
+    GEMINI_DEEPEN_FALLBACK_MODEL,
     GEMINI_DEEPEN_MODEL,
-    GroundedClaim,
-    GroundedResearch,
+    DailyQuotaExhaustedError,
     LLMGateway,
     classify_generation_error,
     llm_gateway,
@@ -19,15 +21,8 @@ from lessonai.schemas.enriched_outline import EnrichedOutline
 from lessonai.schemas.workbench_slides import WorkbenchApprovedOutlineItem
 from lessonai.services.generation import content_deepen
 
-# conftest.py thay hàm tìm nguồn của llm_gateway bằng bản offline cho mọi test; hàm cấp class vẫn là bản thật.
-REAL_RESEARCH_SOURCES = LLMGateway.research_sources
-REAL_RESEARCH_GROUNDED = LLMGateway.research_grounded
-
-URL_A = "https://sgk.example/dao-ham"
-URL_B = "https://sgk.example/tich-phan"
-CLAIM_SIN = GroundedClaim("Đạo hàm của sin x là cos x.", ((URL_A, "SGK Giải tích 12 - Đạo hàm"),))
-CLAIM_VIETE = GroundedClaim("Định lý Viète: x1 + x2 = -b/a.", ((URL_B, "SGK Đại số 10 - Viète"),))
-CLAIMS = {"m2": [CLAIM_SIN, CLAIM_VIETE]}
+NEW_SIN = "Đạo hàm của hàm số y = sin x là y' = cos x."
+NEW_COS = "Đạo hàm của hàm số y = cos x là y' = -sin x."
 
 
 def make_items():
@@ -43,183 +38,296 @@ def make_items():
     ]
 
 
-def enriched(**ids_by_item):
+def enriched(**points_by_item):
     return EnrichedOutline.model_validate({"items": [
-        {"item_id": item_id, "claim_ids": ids} for item_id, ids in ids_by_item.items()
+        {"item_id": item_id, "new_points": points} for item_id, points in points_by_item.items()
     ]})
 
 
-# ---------------------------------------------------------------- bộ lọc theo tuyên bố có nguồn
+# ---------------------------------------------------------------- bộ lọc
 
-def test_filter_keeps_original_points_and_appends_chosen_claims_verbatim_with_their_source():
-    items, sources, dropped = content_deepen.filter_enriched_outline(enriched(m2=[1]), make_items(), CLAIMS)
+def test_filter_keeps_original_points_and_appends_new_ones_for_offered_items_only():
+    items, dropped = content_deepen.filter_enriched_outline(enriched(m2=[NEW_SIN]), make_items(), ["m2"])
 
     assert dropped == 0
     assert items[0].points == ["Nhắc lại đạo hàm"]
-    assert items[1].points == ["Đạo hàm sin, cos", f"{CLAIM_SIN.text} (nguồn: {URL_A})"]
-    assert [(s.url, s.title) for s in sources] == [(URL_A, "SGK Giải tích 12 - Đạo hàm")]
+    assert items[1].points == ["Đạo hàm sin, cos", NEW_SIN]
 
 
-def test_filter_never_pairs_a_claim_with_another_claims_source():
-    items, sources, _ = content_deepen.filter_enriched_outline(enriched(m2=[2]), make_items(), CLAIMS)
+def test_filter_drops_duplicate_and_extra_points_and_truncates_long_ones():
+    long_point = "x" * (content_deepen.MAX_NEW_POINT_CHARS + 50)
+    new_points = ["Đạo hàm sin, cos", NEW_SIN, NEW_SIN, NEW_COS, long_point, "Ý thừa"]
+    items, dropped = content_deepen.filter_enriched_outline(enriched(m2=new_points), make_items(), ["m2"])
 
-    assert items[1].points[-1] == f"{CLAIM_VIETE.text} (nguồn: {URL_B})"
-    assert [s.url for s in sources] == [URL_B]
+    assert items[1].points == ["Đạo hàm sin, cos", NEW_SIN, NEW_COS, "x" * content_deepen.MAX_NEW_POINT_CHARS]
+    assert dropped == 3  # trùng ý gốc, lặp lại, vượt giới hạn
 
 
-def test_filter_drops_unknown_claim_ids_duplicates_of_original_points_and_extras():
-    dup = GroundedClaim("Đạo hàm sin, cos", ((URL_A, "SGK"),))
-    claims = {"m2": [CLAIM_SIN, dup, *[GroundedClaim(f"Tuyên bố {n}", ((URL_A, "SGK"),)) for n in range(5)]]}
-    # 99 và 0 không tồn tại, 2 trùng ý gốc, 1 lặp lại, còn lại vượt giới hạn
-    items, _, dropped = content_deepen.filter_enriched_outline(
-        enriched(m2=[99, 0, 2, 1, 1, 3, 4, 5, 6]), make_items(), claims)
-
-    assert len(items[1].points) == 1 + content_deepen.MAX_NEW_POINTS_PER_ITEM
-    assert dropped == 2 + 1 + 2
+def test_model_cannot_return_blank_points():
+    with pytest.raises(ValueError):
+        enriched(m2=["   "])
 
 
 @pytest.mark.parametrize("problem", ["missing", "extra", "duplicate"])
 def test_filter_rejects_outline_that_does_not_match_the_items_that_were_offered(problem):
-    claims = {"m1": [CLAIM_SIN], "m2": [CLAIM_VIETE]}
-    ids = {"m1": [1], "m2": [1]}
-    entries = [{"item_id": k, "claim_ids": v} for k, v in ids.items()]
+    entries = [{"item_id": "m1", "new_points": []}, {"item_id": "m2", "new_points": []}]
     if problem == "missing":
         entries.pop()
     elif problem == "extra":
-        entries.append({"item_id": "m9", "claim_ids": []})
+        entries.append({"item_id": "m9", "new_points": []})
     else:
-        entries.append({"item_id": "m1", "claim_ids": []})
+        entries.append({"item_id": "m1", "new_points": []})
     with pytest.raises(ValueError, match="không khớp Dàn ý"):
         content_deepen.filter_enriched_outline(
-            EnrichedOutline.model_validate({"items": entries}), make_items(), claims)
+            EnrichedOutline.model_validate({"items": entries}), make_items(), ["m1", "m2"])
 
 
-def test_model_cannot_supply_text_or_urls():
+def test_model_cannot_supply_urls_or_other_fields():
     with pytest.raises(ValueError):
-        EnrichedOutline.model_validate({"items": [{"item_id": "m1", "claim_ids": [1], "source_url": URL_A}]})
+        EnrichedOutline.model_validate({"items": [{"item_id": "m1", "new_points": [], "source_url": "https://x.example"}]})
     with pytest.raises(ValueError):
         EnrichedOutline.model_validate({"items": [], "sources_used": []})
 
 
-# ---------------------------------------------------------------- grounding_supports
+# ---------------------------------------------------------------- gateway không còn tìm kiếm web
 
-def grounded_response(*, text, chunks, supports):
-    return SimpleNamespace(
-        text=text, usage_metadata=None,
-        candidates=[SimpleNamespace(grounding_metadata=SimpleNamespace(
-            grounding_chunks=[SimpleNamespace(web=SimpleNamespace(uri=u, title=t)) for u, t in chunks],
-            grounding_supports=supports,
-        ))],
-    )
+def test_gateway_has_no_web_search_or_grounding_api():
+    import lessonai.llm.gateway as gateway_module
 
-
-def support(text, indices, start=0, end=0):
-    return SimpleNamespace(segment=SimpleNamespace(text=text, start_index=start, end_index=end),
-                           grounding_chunk_indices=indices, confidence_scores=[0.9] * len(indices))
-
-
-def test_research_grounded_pairs_each_supported_segment_with_the_sources_that_back_it(monkeypatch):
-    response = grounded_response(
-        text="A. B. C.",
-        chunks=[(URL_A, "Trang A"), (URL_B, "Trang B")],
-        supports=[support("A.", [0]), support("B.", [1, 0]), support("A.", [1]), support("Không nguồn", [])],
-    )
-    result = REAL_RESEARCH_GROUNDED(gateway_with(monkeypatch, FakeGoogleClient(response=response)), "q")
-
-    assert [c.text for c in result.claims] == ["A.", "B."]
-    assert result.claims[0].sources == ((URL_A, "Trang A"),)
-    assert result.claims[1].sources == ((URL_B, "Trang B"), (URL_A, "Trang A"))
-    assert [s["url"] for s in result.sources] == [URL_A, URL_B]
-
-
-def test_research_grounded_reads_the_segment_by_byte_offsets_when_text_is_missing(monkeypatch):
-    text = "Đạo hàm. Tích phân."
-    start = len("Đạo hàm. ".encode("utf-8"))
-    response = grounded_response(text=text, chunks=[(URL_A, "Trang A")],
-                                 supports=[support(None, [0], start, len(text.encode("utf-8")))])
-    result = REAL_RESEARCH_GROUNDED(gateway_with(monkeypatch, FakeGoogleClient(response=response)), "q")
-
-    assert [c.text for c in result.claims] == ["Tích phân."]
-
-
-def test_research_grounded_ignores_out_of_range_chunk_indices(monkeypatch):
-    response = grounded_response(text="A.", chunks=[(URL_A, "Trang A")], supports=[support("A.", [5, -1])])
-    assert REAL_RESEARCH_GROUNDED(gateway_with(monkeypatch, FakeGoogleClient(response=response)), "q").claims == []
-
-
-# ---------------------------------------------------------------- research_sources: lỗi thật khác không tìm thấy
-
-class FakeGoogleClient:
-    def __init__(self, *, response=None, error=None):
-        outer = self
-
-        class Models:
-            def generate_content(self, **_kwargs):
-                if error:
-                    raise error
-                return response
-
-        self.models = Models()
-        self.outer = outer
-
-
-def gateway_with(monkeypatch, client):
-    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    gateway = LLMGateway()
-    gateway.google_client = client
-    return gateway
-
-
-def test_research_sources_raises_when_gemini_is_not_configured(monkeypatch):
-    monkeypatch.setenv("GEMINI_API_KEY", "")
-    with pytest.raises(RuntimeError) as caught:
-        REAL_RESEARCH_SOURCES(LLMGateway(), "đạo hàm")
-    assert classify_generation_error(caught.value, "Bộ slide")["code"] == "llm_configuration_error"
-
-
-def test_research_sources_raises_real_api_errors_instead_of_swallowing(monkeypatch):
-    gateway = gateway_with(monkeypatch, FakeGoogleClient(error=ConnectionError("mạng đứt")))
-    with pytest.raises(ConnectionError, match="mạng đứt"):
-        REAL_RESEARCH_SOURCES(gateway, "đạo hàm")
-
-
-def test_research_sources_returns_empty_when_search_finds_nothing(monkeypatch):
-    empty = SimpleNamespace(text="", candidates=[], usage_metadata=None)
-    gateway = gateway_with(monkeypatch, FakeGoogleClient(response=empty))
-    assert REAL_RESEARCH_SOURCES(gateway, "đạo hàm") == ("", [])
-
-
-def test_research_sources_returns_grounded_text_and_urls(monkeypatch):
-    chunk = SimpleNamespace(web=SimpleNamespace(uri=URL_A, title="SGK"))
-    grounded = SimpleNamespace(
-        text="(sin x)' = cos x",
-        candidates=[SimpleNamespace(grounding_metadata=SimpleNamespace(grounding_chunks=[chunk]))],
-        usage_metadata=None,
-    )
-    gateway = gateway_with(monkeypatch, FakeGoogleClient(response=grounded))
-    assert REAL_RESEARCH_SOURCES(gateway, "đạo hàm") == ("(sin x)' = cos x", [{"url": URL_A, "title": "SGK"}])
-
-
-def test_best_effort_wrapper_keeps_the_old_swallow_behaviour(monkeypatch):
-    gateway = gateway_with(monkeypatch, FakeGoogleClient(error=ConnectionError("mạng đứt")))
-    assert gateway.research_sources_best_effort("đạo hàm") == ("", [])
+    for name in ("research_grounded", "research_sources", "research_sources_best_effort"):
+        assert not hasattr(LLMGateway, name)
+    for name in ("GroundedResearch", "GroundedClaim", "GroundingQuotaExhaustedError", "format_research_block"):
+        assert not hasattr(gateway_module, name)
 
 
 # ---------------------------------------------------------------- route model
 
-def test_content_deepen_route_is_only_the_deepen_gemini_model(monkeypatch):
+def test_two_step_models_put_hydrogen_on_the_build_step_and_flash_lite_on_deepening():
+    # Đo thật 2026-11-29: gemini-4-hydrogen chỉ có 20 lượt/ngày trên free-tier, nên dành cho bước dựng;
+    # hai bước dùng hai model khác nhau đúng luật của ADR 0010.
+    assert (GEMINI_DEEPEN_MODEL, GEMINI_DEEPEN_FALLBACK_MODEL) == ("gemini-3.1-flash-lite", "gemini-4-hydrogen")
+    assert (GEMINI_BUILD_MODEL, GEMINI_BUILD_FALLBACK_MODEL) == ("gemini-4-hydrogen", "gemini-3.1-flash-lite")
+    assert GEMINI_DEEPEN_MODEL != GEMINI_BUILD_MODEL
+
+
+@pytest.mark.parametrize("task_type, main, fallback", [
+    ("content_deepen", GEMINI_DEEPEN_MODEL, GEMINI_DEEPEN_FALLBACK_MODEL),
+    ("content_build", GEMINI_BUILD_MODEL, GEMINI_BUILD_FALLBACK_MODEL),
+])
+def test_two_step_routes_are_gemini_only_main_model_first(monkeypatch, task_type, main, fallback):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setenv("GROQ_API_KEY", "test-key")
     gateway = LLMGateway()
 
-    routes = gateway.get_active_routes("content_deepen")
-    assert [(r.provider_id, r.model_name) for r in routes] == [("google", GEMINI_DEEPEN_MODEL)]
-    # Ngoại lệ chấp nhận của ADR 0010 (quyết định 2026-11-28): chỉ 2 model Gemini đã pin, và
-    # gemini-3.8-flash không ổn định trên free-tier, nên deepen và build tạm dùng chung model.
-    assert GEMINI_DEEPEN_MODEL == GEMINI_BUILD_MODEL == "gemini-4-hydrogen"
+    routes = gateway.get_active_routes(task_type)
+    assert [(r.provider_id, r.model_name) for r in routes] == [("google", main), ("google", fallback)]
 
+    gateway._dead_models.add(f"google:{main}")
+    assert [r.model_name for r in gateway.get_active_routes(task_type)] == [fallback]
+    gateway._dead_models.add(f"google:{fallback}")
+    assert gateway.get_active_routes(task_type) == []
+
+
+class FakeGoogleModels:
+    """Trả lần lượt từng kết quả theo model: Exception thì ném, còn lại thì là văn bản JSON."""
+
+    def __init__(self, outcomes):
+        self.outcomes = {model: list(queue) for model, queue in outcomes.items()}
+        self.calls = []
+        self.timeouts = []
+
+    def generate_content(self, *, model, config, **_kwargs):
+        self.calls.append(model)
+        self.timeouts.append(config.http_options.timeout)
+        outcome = self.outcomes[model].pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return SimpleNamespace(text=outcome, usage_metadata=None)
+
+
+def deepen_gateway(monkeypatch, outcomes):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    gateway = LLMGateway()
+    models = FakeGoogleModels(outcomes)
+    gateway.google_client = SimpleNamespace(models=models)
+    sleeps = []
+    monkeypatch.setattr("lessonai.llm.gateway.time.sleep", sleeps.append)
+    return gateway, models, sleeps
+
+
+UNAVAILABLE = RuntimeError("503 UNAVAILABLE. This model is currently experiencing high demand.")
+GOOD = '{"items": [{"item_id": "m2", "new_points": []}]}'
+
+
+def call_deepen(gateway):
+    return gateway.generate_structured(
+        prompt="p", system_prompt="s", response_schema=EnrichedOutline, task_type="content_deepen", model_provider="google")
+
+
+def test_a_transient_503_is_retried_on_the_same_model_after_a_backoff(monkeypatch):
+    gateway, models, sleeps = deepen_gateway(monkeypatch, {GEMINI_DEEPEN_MODEL: [UNAVAILABLE, GOOD]})
+
+    assert call_deepen(gateway).items[0].item_id == "m2"
+    assert models.calls == [GEMINI_DEEPEN_MODEL, GEMINI_DEEPEN_MODEL]
+    assert sleeps == [4.0]
+
+
+def test_gemini_calls_get_enough_time_for_a_slow_thinking_answer(monkeypatch):
+    gateway, models, _ = deepen_gateway(monkeypatch, {GEMINI_DEEPEN_MODEL: [GOOD]})
+    call_deepen(gateway)
+    # Đo thật 2026-11-29: gemini-4-hydrogen có lượt thành công sau ~37 giây, giới hạn 20 giây cũ tự hủy lượt đó.
+    assert GEMINI_CALL_TIMEOUT_SEC >= 40
+    assert 40_000 <= models.timeouts[0] <= GEMINI_CALL_TIMEOUT_SEC * 1000
+
+
+def test_a_model_that_stays_unavailable_falls_back_to_the_other_gemini_model(monkeypatch):
+    gateway, models, _ = deepen_gateway(monkeypatch, {
+        GEMINI_DEEPEN_MODEL: [UNAVAILABLE, UNAVAILABLE], GEMINI_DEEPEN_FALLBACK_MODEL: [GOOD]})
+
+    assert call_deepen(gateway).items[0].item_id == "m2"
+    assert models.calls == [GEMINI_DEEPEN_MODEL, GEMINI_DEEPEN_MODEL, GEMINI_DEEPEN_FALLBACK_MODEL]
+
+
+def test_all_gemini_models_unavailable_still_raises_the_real_error(monkeypatch):
+    gateway, models, _ = deepen_gateway(monkeypatch, {
+        GEMINI_DEEPEN_MODEL: [UNAVAILABLE, UNAVAILABLE], GEMINI_DEEPEN_FALLBACK_MODEL: [UNAVAILABLE, UNAVAILABLE]})
+
+    with pytest.raises(RuntimeError, match="503 UNAVAILABLE"):
+        call_deepen(gateway)
+    assert len(models.calls) == 4
+
+
+DAILY_QUOTA = RuntimeError(
+    "429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'Quota exceeded for metric: "
+    "generate_content_free_tier_requests, limit: 20', 'status': 'RESOURCE_EXHAUSTED', 'details': ["
+    "{'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', 'quotaValue': '20'}, "
+    "{'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '9336s'}]}}"
+)
+PER_MINUTE = RuntimeError(
+    "429 RESOURCE_EXHAUSTED. {'details': [{'quotaId': 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier'}, "
+    "{'retryDelay': '12s'}]}"
+)
+
+
+def test_daily_quota_skips_the_backoff_and_goes_straight_to_the_fallback(monkeypatch):
+    gateway, models, sleeps = deepen_gateway(monkeypatch, {
+        GEMINI_DEEPEN_MODEL: [DAILY_QUOTA], GEMINI_DEEPEN_FALLBACK_MODEL: [GOOD, GOOD]})
+
+    assert call_deepen(gateway).items[0].item_id == "m2"
+    assert models.calls == [GEMINI_DEEPEN_MODEL, GEMINI_DEEPEN_FALLBACK_MODEL]
+    assert sleeps == []
+
+    # Lượt sau không gọi lại model đã hết hạn mức ngày.
+    call_deepen(gateway)
+    assert models.calls == [GEMINI_DEEPEN_MODEL, GEMINI_DEEPEN_FALLBACK_MODEL, GEMINI_DEEPEN_FALLBACK_MODEL]
+
+
+def test_a_per_minute_rate_limit_is_still_retried_after_a_backoff(monkeypatch):
+    gateway, models, sleeps = deepen_gateway(monkeypatch, {GEMINI_DEEPEN_MODEL: [PER_MINUTE, GOOD]})
+
+    call_deepen(gateway)
+    assert models.calls == [GEMINI_DEEPEN_MODEL, GEMINI_DEEPEN_MODEL]
+    assert sleeps == [4.0]
+
+
+def test_an_exhausted_model_comes_back_when_its_quota_reopens(monkeypatch):
+    gateway, models, _ = deepen_gateway(monkeypatch, {
+        GEMINI_DEEPEN_MODEL: [DAILY_QUOTA, GOOD], GEMINI_DEEPEN_FALLBACK_MODEL: [GOOD]})
+    clock = [1000.0]
+    monkeypatch.setattr("lessonai.llm.gateway.time.monotonic", lambda: clock[0])
+
+    call_deepen(gateway)
+    clock[0] += 9336 + 1
+    call_deepen(gateway)
+    assert models.calls == [GEMINI_DEEPEN_MODEL, GEMINI_DEEPEN_FALLBACK_MODEL, GEMINI_DEEPEN_MODEL]
+
+
+def test_when_every_model_is_out_of_daily_quota_the_next_call_fails_fast_with_a_quota_error(monkeypatch):
+    gateway, models, _ = deepen_gateway(monkeypatch, {
+        GEMINI_DEEPEN_MODEL: [DAILY_QUOTA], GEMINI_DEEPEN_FALLBACK_MODEL: [DAILY_QUOTA]})
+
+    with pytest.raises(DailyQuotaExhaustedError, match="429"):
+        call_deepen(gateway)
+    with pytest.raises(DailyQuotaExhaustedError) as caught:
+        call_deepen(gateway)
+    assert len(models.calls) == 2
+    assert 9000 < caught.value.retry_after_sec <= 9336
+
+
+def test_one_exhausted_model_and_one_overloaded_model_is_not_reported_as_a_quota_problem(monkeypatch):
+    gateway, _, _ = deepen_gateway(monkeypatch, {
+        GEMINI_DEEPEN_MODEL: [UNAVAILABLE, UNAVAILABLE], GEMINI_DEEPEN_FALLBACK_MODEL: [DAILY_QUOTA]})
+
+    with pytest.raises(RuntimeError) as caught:
+        call_deepen(gateway)
+    assert not isinstance(caught.value, DailyQuotaExhaustedError)
+    assert classify_generation_error(caught.value, "Bộ slide")["code"] == "generation_unavailable"
+
+
+def test_a_teacher_chosen_model_out_of_daily_quota_is_not_silently_swapped(monkeypatch):
+    gateway, models, _ = deepen_gateway(monkeypatch, {GEMINI_BUILD_MODEL: [DAILY_QUOTA]})
+
+    def build():
+        return gateway.generate_structured(
+            prompt="p", system_prompt="s", response_schema=EnrichedOutline, task_type="slide",
+            model_provider="google", model_id=GEMINI_BUILD_MODEL, single_attempt=True)
+
+    with pytest.raises(DailyQuotaExhaustedError):
+        build()
+    with pytest.raises(DailyQuotaExhaustedError):
+        build()
+    assert models.calls == [GEMINI_BUILD_MODEL]
+
+
+def test_daily_quota_errors_tell_the_teacher_when_the_quota_reopens(caplog):
+    error = DailyQuotaExhaustedError("Mọi model đều đã hết hạn mức ngày. Lỗi cuối cùng: 429 ... 9336s", 600.0)
+    error.__cause__ = DAILY_QUOTA
+    detail = classify_generation_error(error, "Bộ slide")
+    assert detail["code"] == "generation_quota_exhausted"
+    assert "hết hạn mức AI miễn phí trong ngày" in detail["message"]
+    assert "mở lại vào khoảng" in detail["message"]
+    assert "9336" not in detail["message"]
+
+    assert classify_generation_error(PER_MINUTE, "Bộ slide")["code"] == "generation_unavailable"
+    assert classify_generation_error(UNAVAILABLE, "Bộ slide")["code"] == "generation_unavailable"
+
+
+def test_a_successful_fallback_is_logged_with_the_failed_route(monkeypatch, caplog):
+    gateway, _, _ = deepen_gateway(monkeypatch, {
+        GEMINI_DEEPEN_MODEL: [DAILY_QUOTA], GEMINI_DEEPEN_FALLBACK_MODEL: [GOOD]})
+
+    with caplog.at_level(logging.WARNING, logger="lessonai.llm"):
+        call_deepen(gateway)
+    assert any(
+        f"tuyến dự phòng google:{GEMINI_DEEPEN_FALLBACK_MODEL} vì google:{GEMINI_DEEPEN_MODEL} lỗi" in r.getMessage()
+        for r in caplog.records
+    )
+
+
+def test_route_used_reports_the_model_that_answered_and_whether_it_was_a_fallback(monkeypatch):
+    gateway, _, _ = deepen_gateway(monkeypatch, {
+        GEMINI_DEEPEN_MODEL: [GOOD], GEMINI_DEEPEN_FALLBACK_MODEL: [GOOD]})
+    first, second = [], []
+
+    gateway.generate_structured(
+        prompt="p", system_prompt="s", response_schema=EnrichedOutline, task_type="content_deepen", route_used=first)
     gateway._dead_models.add(f"google:{GEMINI_DEEPEN_MODEL}")
-    assert gateway.get_active_routes("content_deepen") == []
+    gateway.generate_structured(
+        prompt="p", system_prompt="s", response_schema=EnrichedOutline, task_type="content_deepen", route_used=second)
+
+    assert first == [{"provider": "google", "model": GEMINI_DEEPEN_MODEL, "fallback": False}]
+    # Model chính bị loại trước khi gọi: tuyến dự phòng đứng đầu danh sách nên không tính là "fallback".
+    assert second == [{"provider": "google", "model": GEMINI_DEEPEN_FALLBACK_MODEL, "fallback": False}]
+
+
+def test_route_used_marks_a_fallback_after_the_main_model_failed(monkeypatch):
+    gateway, _, _ = deepen_gateway(monkeypatch, {
+        GEMINI_DEEPEN_MODEL: [DAILY_QUOTA], GEMINI_DEEPEN_FALLBACK_MODEL: [GOOD]})
+    used = []
+    gateway.generate_structured(
+        prompt="p", system_prompt="s", response_schema=EnrichedOutline, task_type="content_deepen", route_used=used)
+    assert used == [{"provider": "google", "model": GEMINI_DEEPEN_FALLBACK_MODEL, "fallback": True}]
 
 
 def test_content_deepen_route_is_empty_without_a_gemini_key(monkeypatch):
@@ -228,38 +336,28 @@ def test_content_deepen_route_is_empty_without_a_gemini_key(monkeypatch):
     assert LLMGateway().get_active_routes("content_deepen") == []
 
 
-def test_final_build_model_defaults_to_build_model_and_respects_teacher_settings():
-    assert content_deepen.final_build_model(None, None) == ("google", GEMINI_BUILD_MODEL)
-    assert content_deepen.final_build_model("groq", None) == ("groq", None)
-    assert content_deepen.final_build_model(None, "openai/gpt-oss-120b") == (None, "openai/gpt-oss-120b")
+def test_build_defaults_to_the_build_route_and_pins_a_teacher_chosen_model():
+    assert content_deepen.build_call_options(None, None, task_type="slide") == {
+        "task_type": "content_build", "model_provider": "google"}
+    assert content_deepen.build_call_options("groq", None, task_type="slide") == {
+        "task_type": "slide", "model_provider": "groq", "model_id": None, "single_attempt": True}
+    assert content_deepen.build_call_options(None, "openai/gpt-oss-120b", task_type="lesson_plan") == {
+        "task_type": "lesson_plan", "model_provider": None, "model_id": "openai/gpt-oss-120b", "single_attempt": True}
 
 
 # ---------------------------------------------------------------- deepen_outline
 
-def grounded(*claims):
-    return GroundedResearch(text="văn bản", sources=[], claims=list(claims))
-
-
 @pytest.fixture
 def fake_llm(monkeypatch):
-    calls = {"structured": [], "queries": []}
-    state = {"research": {"m2": grounded(CLAIM_SIN, CLAIM_VIETE)}, "response": None}
-
-    def research(query, *, role_name=None):
-        calls["queries"].append(query)
-        outcome = next((v for k, v in state["research"].items() if f"«{k}»" in query), None) \
-            if isinstance(state["research"], dict) else state["research"]
-        if isinstance(state["research"], Exception):
-            raise state["research"]
-        return outcome if outcome is not None else grounded()
+    calls = []
+    state = {"response": None}
 
     def generate(**kwargs):
-        calls["structured"].append(kwargs)
+        calls.append(kwargs)
         if isinstance(state["response"], Exception):
             raise state["response"]
         return state["response"]
 
-    monkeypatch.setattr(content_deepen.llm_gateway, "research_grounded", research)
     monkeypatch.setattr(content_deepen.llm_gateway, "generate_structured", generate)
     return calls, state
 
@@ -268,71 +366,45 @@ def run_deepen(items=None):
     return content_deepen.deepen_outline(title="Đạo hàm", sgk="Toán 12", items=items or make_items())
 
 
-def test_deepen_outline_searches_each_item_separately_and_skips_opening_and_summary(fake_llm):
+def test_deepen_outline_sends_only_core_knowledge_items_and_pins_the_deepen_model(fake_llm):
     calls, state = fake_llm
-    items = make_items()
-    items[1] = items[1].model_copy(update={"title": "Công thức «m2»"})
-    items.append(items[0].model_copy(update={"item_id": "m3", "kind": "Tổng kết", "title": "Tổng kết"}))
-    state["research"] = {"m2": grounded(CLAIM_SIN)}
-    state["response"] = enriched(m2=[1])
-    result = run_deepen(items)
-
-    assert len(calls["queries"]) == 1
-    assert "Công thức" in calls["queries"][0] and "Tổng kết" not in calls["queries"][0]
-    assert result.items[1].points[-1] == f"{CLAIM_SIN.text} (nguồn: {URL_A})"
-    assert result.items[2].points == items[2].points
-
-
-def test_deepen_outline_offers_only_that_items_claims_and_pins_the_deepen_model(fake_llm):
-    calls, state = fake_llm
-    items = make_items()
-    items[1] = items[1].model_copy(update={"title": "Công thức «m2»"})
-    state["response"] = enriched(m2=[1, 2])
-    result = run_deepen(items)
-
-    sent = calls["structured"][0]
-    assert (sent["task_type"], sent["model_provider"], sent["single_attempt"]) == ("content_deepen", "google", True)
-    assert '"item_id": "m1"' not in sent["prompt"]          # Mục không có tuyên bố không được gửi đi
-    assert CLAIM_SIN.text in sent["prompt"] and CLAIM_VIETE.text in sent["prompt"]
-    assert URL_A not in sent["prompt"]                      # model không thấy URL nên không thể tự ghi
-    assert [s.url for s in result.web_sources] == [URL_A, URL_B]
-
-
-def test_deepen_outline_skips_the_selection_call_when_no_claim_has_a_source(fake_llm):
-    calls, state = fake_llm
-    state["research"] = {}
+    state["response"] = enriched(m2=[NEW_SIN, NEW_COS])
     result = run_deepen()
 
-    assert calls["structured"] == []
-    assert [item.points for item in result.items] == [item.points for item in make_items()]
-    assert result.web_sources == []
+    assert len(calls) == 1
+    sent = calls[0]
+    assert (sent["task_type"], sent["model_provider"]) == ("content_deepen", "google")
+    assert "single_attempt" not in sent
+    assert '"item_id": "m2"' in sent["prompt"] and '"item_id": "m1"' not in sent["prompt"]
+    assert result.items[0].points == ["Nhắc lại đạo hàm"]
+    assert result.items[1].points == ["Đạo hàm sin, cos", NEW_SIN, NEW_COS]
 
 
-def test_deepen_outline_stops_and_logs_the_real_error_when_source_search_fails(fake_llm, caplog):
-    calls, state = fake_llm
-    state["research"] = ConnectionError("Gemini 503 UNAVAILABLE")
-    items = make_items()
-    items[0] = items[0].model_copy(update={"kind": "Kiến thức trọng tâm", "activity": "Hình thành kiến thức"})
-    with caplog.at_level(logging.ERROR, logger="lessonai.content_deepen"):
-        with pytest.raises(ConnectionError, match="Gemini 503 UNAVAILABLE"):
-            run_deepen(items)
+def test_deepen_outline_skips_the_call_when_there_is_no_core_knowledge_item(fake_llm):
+    calls, _ = fake_llm
+    only_opening = [make_items()[0]]
+    result = run_deepen(only_opening)
 
-    assert calls["structured"] == []
-    record = next(r for r in caplog.records if "Bước 2a" in r.getMessage())
-    assert record.exc_info[0] is ConnectionError
+    assert calls == []
+    assert [item.points for item in result.items] == [["Nhắc lại đạo hàm"]]
 
 
-def test_deepen_outline_stops_and_logs_the_real_error_when_selection_fails(fake_llm, caplog):
+def test_deepen_outline_stops_and_logs_the_real_error_when_the_call_fails(fake_llm, caplog):
     _, state = fake_llm
-    items = make_items()
-    items[1] = items[1].model_copy(update={"title": "Công thức «m2»"})
     state["response"] = TimeoutError("quá 45 giây")
     with caplog.at_level(logging.ERROR, logger="lessonai.content_deepen"):
         with pytest.raises(TimeoutError, match="quá 45 giây"):
-            run_deepen(items)
+            run_deepen()
 
-    record = next(r for r in caplog.records if "Bước 2b" in r.getMessage())
+    record = next(r for r in caplog.records if "làm giàu nội dung thất bại" in r.getMessage())
     assert record.exc_info[0] is TimeoutError
+
+
+def test_deepen_outline_rejects_output_for_items_that_were_not_sent(fake_llm):
+    _, state = fake_llm
+    state["response"] = enriched(m1=[NEW_SIN])
+    with pytest.raises(ValueError, match="không khớp Dàn ý"):
+        run_deepen()
 
 
 # ---------------------------------------------------------------- qua route
@@ -348,9 +420,13 @@ PAYLOAD = {
 
 def test_route_stops_with_a_classified_error_and_logs_the_real_exception(monkeypatch, caplog):
     built = []
-    monkeypatch.setattr(llm_gateway, "research_grounded",
-                        lambda query, *, role_name=None: (_ for _ in ()).throw(ConnectionError("mạng đứt")))
-    monkeypatch.setattr(llm_gateway, "generate_structured", lambda **kw: built.append(kw))
+
+    def generate(**kwargs):
+        if kwargs["task_type"] == "content_deepen":
+            raise ConnectionError("mạng đứt")
+        built.append(kwargs)
+
+    monkeypatch.setattr(llm_gateway, "generate_structured", generate)
 
     with caplog.at_level(logging.ERROR):
         response = TestClient(app).post("/api/v1/workbench/slides", json=PAYLOAD)
@@ -363,14 +439,12 @@ def test_route_stops_with_a_classified_error_and_logs_the_real_exception(monkeyp
     assert "mạng đứt" not in response.text
 
 
-def test_slides_default_to_the_build_model_and_credit_only_cited_sources(monkeypatch):
+def test_slides_default_to_the_build_model_and_receive_the_new_points(monkeypatch):
     seen = {}
-    monkeypatch.setattr(llm_gateway, "research_grounded",
-                        lambda query, *, role_name=None: grounded(CLAIM_SIN))
 
     def generate(**kwargs):
         if kwargs["task_type"] == "content_deepen":
-            return enriched(m1=[1])
+            return enriched(m1=[NEW_SIN])
         seen.update(kwargs)
         return {"slides": [{"item_id": "m1", "layout": "Kiến thức trọng tâm", "title": "Đạo hàm", "items": ["Nhắc lại đạo hàm"]}]}
 
@@ -378,6 +452,37 @@ def test_slides_default_to_the_build_model_and_credit_only_cited_sources(monkeyp
     response = TestClient(app).post("/api/v1/workbench/slides", json=PAYLOAD)
 
     assert response.status_code == 200, response.text
-    assert (seen["model_provider"], seen["model_id"]) == ("google", GEMINI_BUILD_MODEL)
-    assert f"{CLAIM_SIN.text} (nguồn: {URL_A})" in seen["prompt"]
-    assert [s["url"] for s in response.json()["web_sources"]] == [URL_A]
+    assert (seen["task_type"], seen["model_provider"]) == ("content_build", "google")
+    assert "single_attempt" not in seen and "model_id" not in seen
+    assert NEW_SIN in seen["prompt"]
+    assert "web_sources" not in response.json()
+
+
+DECK = {"slides": [{"item_id": "m1", "layout": "Kiến thức trọng tâm", "title": "Đạo hàm", "items": ["Nhắc lại đạo hàm"]}]}
+
+
+@pytest.mark.parametrize("url, body", [
+    ("/api/v1/workbench/slides", {}),
+    ("/api/v1/workbench/slides/item", {"item_id": "m1"}),
+])
+def test_slides_response_says_which_model_built_the_deck(monkeypatch, url, body):
+    def generate(**kwargs):
+        if kwargs["task_type"] == "content_deepen":
+            return enriched(m1=[])
+        kwargs["route_used"].append({"provider": "google", "model": GEMINI_BUILD_FALLBACK_MODEL, "fallback": True})
+        return DECK
+
+    monkeypatch.setattr(llm_gateway, "generate_structured", generate)
+    response = TestClient(app).post(url, json={**PAYLOAD, **body})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["built_with"] == {"provider": "google", "model": GEMINI_BUILD_FALLBACK_MODEL, "fallback": True}
+
+
+def test_slides_response_has_no_model_when_the_gateway_did_not_report_one(monkeypatch):
+    monkeypatch.setattr(llm_gateway, "generate_structured",
+                        lambda **kwargs: enriched(m1=[]) if kwargs["task_type"] == "content_deepen" else DECK)
+    response = TestClient(app).post("/api/v1/workbench/slides", json=PAYLOAD)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["built_with"] is None

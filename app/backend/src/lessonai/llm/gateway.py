@@ -4,8 +4,7 @@ Mô-đun LLM Gateway Đa Nhà Cung Cấp & Tự Động Chuyển Mạch Dự Ph�
 Kiến trúc & Tối ưu hóa:
 - Đảm bảo tính sẵn sàng cao (High Availability), triệt tiêu điểm nghẽn đơn lẻ (Zero SPOF).
 - Hỗ trợ đa nhà cung cấp: Google Gemini, Groq Cloud LPU.
-- Model cố định theo nhà cung cấp (không dò động): Google `gemini-3.8-flash` (dự phòng `gemini-4-hydrogen`), Groq `openai/gpt-oss-120b`.
-- Cơ chế Exponential Backoff khi chạm trần 429 / RESOURCE_EXHAUSTED (nghỉ 4s -> 8s).
+- Model cố định theo nhà cung cấp (không dò động): Google `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.1-flash-lite`; Groq `openai/gpt-oss-120b`.
 - Tương thích Pydantic V2 BaseModel, tự động làm sạch Markdown và sửa lỗi escape LaTeX.
 """
 
@@ -14,7 +13,6 @@ import re
 import json
 import logging
 import time
-from dataclasses import dataclass, field
 from typing import Type, TypeVar, Optional, List, Dict, Any
 from pydantic import BaseModel
 from dotenv import load_dotenv
@@ -42,26 +40,51 @@ T = TypeVar("T", bound=BaseModel)
 logger = logging.getLogger("lessonai.llm")
 
 # Model cố định theo nhà cung cấp. Groq chỉ 1 model duy nhất.
-# Đo thật ngày 2026-11-28: gemini-3.8-flash trả 503 "high demand" / 429 quota không ổn định trên
-# free-tier (khớp phép đo cũ 2026-11-24, xem GRAPHIFY/memory demo-free-tier-only); gemini-4-hydrogen ổn
-# định hơn trong các lượt đo đó. Theo quyết định của chủ dự án: cả hai bước liên tiếp của luồng bài
-# giảng (ADR 0014) — làm giàu nội dung (GEMINI_DEEPEN_MODEL) và dựng sản phẩm cuối (GEMINI_BUILD_MODEL)
-# — tạm thời dùng CHUNG gemini-4-hydrogen, CHẤP NHẬN ngoại lệ với luật "khác Model" của ADR 0010 để ưu
-# tiên độ ổn định trên free-tier; xem ghi chú ngoại lệ trong ADR 0014.
-GEMINI_DEEPEN_MODEL = "gemini-4-hydrogen"
-GEMINI_BUILD_MODEL = "gemini-4-hydrogen"
 _FIXED_GOOGLE_MODELS: List[str] = ["gemini-4-hydrogen", "gemini-3.8-flash"]
 _FIXED_GROQ_MODELS: List[str] = ["openai/gpt-oss-120b"]
+# Hai bước Gemini của luồng bài giảng (ADR 0014), mỗi bước một model chính và một model dự phòng.
+# Đo thật 2026-11-29 trên free-tier: gemini-4-hydrogen chỉ có 20 lượt/ngày, hay trả 503 "high demand"
+# và dựng cả Bộ slide có lúc quá 45 giây; gemini-3.1-flash-lite (không suy luận) 4/4 lượt thành công;
+# gemini-3.8-flash 0/12. Vì vậy hydrogen dành cho bước dựng (ảnh hưởng chất lượng nhiều nhất), bước làm
+# giàu chạy flash-lite trước. Hai bước dùng hai model khác nhau đúng luật của ADR 0010; chỉ khi một bước
+# rơi xuống tuyến dự phòng thì hai bước mới có thể trùng model.
+GEMINI_DEEPEN_MODEL = "gemini-3.1-flash-lite"
+GEMINI_DEEPEN_FALLBACK_MODEL = "gemini-4-hydrogen"
+GEMINI_BUILD_MODEL = "gemini-4-hydrogen"
+GEMINI_BUILD_FALLBACK_MODEL = "gemini-3.1-flash-lite"
+_GEMINI_STEP_ROUTES: Dict[str, tuple[str, str]] = {
+    "content_deepen": (GEMINI_DEEPEN_MODEL, GEMINI_DEEPEN_FALLBACK_MODEL),
+    "content_build": (GEMINI_BUILD_MODEL, GEMINI_BUILD_FALLBACK_MODEL),
+}
+# Model Gemini có suy luận trả lời thành công sau tới ~37 giây trong cùng phép đo; giới hạn 20 giây cũ tự
+# hủy cả lượt đang trả lời. Thời hạn tổng đủ cho một lần thử lại hoặc một tuyến dự phòng sau lượt chậm.
+GEMINI_CALL_TIMEOUT_SEC = 45
+GENERATION_DEADLINE_SEC = 90
 
-# Hệ thống chỉ dẫn cho lượt gọi nghiên cứu nguồn ngoài qua Grounding with Google Search (ADR 0013).
-# Tách khỏi mọi system_prompt sinh nội dung có response_schema: Gemini không nhận đồng thời
-# tool Google Search và response_schema ép JSON trong cùng một lệnh gọi.
-_WEB_RESEARCH_SYSTEM_PROMPT = (
-    "Bạn là trợ lý nghiên cứu cho giáo viên Toán THPT Việt Nam. Dùng Google Search để tìm thông tin "
-    "chính xác, đúng chuẩn SGK/Chương trình GDPT 2018 liên quan trực tiếp đến yêu cầu. Trả lời ngắn gọn "
-    "bằng tiếng Việt, có thể nêu định nghĩa/công thức/số liệu xác thực tìm được. Không bịa đặt khi không "
-    "tìm thấy; cứ nói rõ là không tìm thấy."
-)
+# Hết hạn mức theo NGÀY (429 với quotaId "...PerDay...") khác hẳn quá tốc độ theo phút: thử lại sau vài
+# giây chắc chắn hỏng tiếp. Model đó bị bỏ qua tới lúc Google báo mở lại (retryDelay), không biết thì 1 giờ.
+_DAILY_QUOTA_MARKERS = ("perday", "per day")
+_RETRY_DELAY_PATTERN = re.compile(r"retrydelay['\"]?\s*:\s*['\"]?(\d+(?:\.\d+)?)s")
+DAILY_QUOTA_DEFAULT_COOLDOWN_SEC = 3600
+
+
+def daily_quota_retry_after(error_text: str) -> Optional[float]:
+    """Số giây tới lúc hạn mức ngày mở lại nếu lỗi là 429 hết hạn mức NGÀY; None nếu là lỗi khác."""
+    lower = error_text.lower()
+    if not any(term in lower for term in ("429", "resource_exhausted")):
+        return None
+    if not any(marker in lower for marker in _DAILY_QUOTA_MARKERS):
+        return None
+    match = _RETRY_DELAY_PATTERN.search(lower)
+    return float(match.group(1)) if match else float(DAILY_QUOTA_DEFAULT_COOLDOWN_SEC)
+
+
+class DailyQuotaExhaustedError(RuntimeError):
+    """Mọi model của tác vụ đều đã hết hạn mức ngày; retry_after_sec là số giây tới lúc model sớm nhất mở lại."""
+
+    def __init__(self, message: str, retry_after_sec: float):
+        super().__init__(message)
+        self.retry_after_sec = retry_after_sec
 
 # Regex tìm và sửa lỗi thiếu escape cho các lệnh LaTeX phổ biến trong toán THPT
 _LATEX_CMDS = r'(?:sqrt|frac|vec|mathbf|perp|alpha|beta|gamma|Delta|pi|approx|le|ge|neq|in|subset|cap|cup|times)'
@@ -73,17 +96,6 @@ def fix_latex_backslashes(raw_text: str) -> str:
     trong chuỗi JSON để bảo vệ trình phân tích cú pháp json.loads không bị ném ngoại lệ.
     """
     return _FIX_PATTERN.sub(r'\\\\', raw_text)
-
-
-def format_research_block(research_text: str) -> str:
-    """
-    Bọc văn bản nghiên cứu nguồn ngoài (từ `LLMGateway.research_sources`) vào khối đánh dấu
-    mà các RolePromptSpec trong `prompts/roles.py` được chỉ dẫn nhận biết. Trả về chuỗi rỗng
-    khi không có nghiên cứu (không tạo khối rỗng gây nhiễu prompt).
-    """
-    if not research_text:
-        return ""
-    return f"\n\n[NGHIÊN CỨU NGUỒN NGOÀI] (tự động qua Google Search, giáo viên tự kiểm chứng trước khi dùng):\n{research_text}"
 
 
 def strip_markdown_json_fence(text: str) -> str:
@@ -169,6 +181,7 @@ def _collect_exception_chain(error: BaseException) -> List[BaseException]:
 def classify_generation_error(error: BaseException, target: str) -> Dict[str, str]:
     """
     Phân loại lỗi sinh nội dung theo thứ tự ưu tiên nghiêm ngặt trên toàn chuỗi nhân quả:
+    0. `DailyQuotaExhaustedError` (mọi model đều hết hạn mức ngày) -> `generation_quota_exhausted`, kèm giờ mở lại.
     1. Kiểm tra `isinstance(exc, (ValidationError, json.JSONDecodeError))` trên toàn chuỗi trước tiên -> `invalid_ai_output`.
     2. Kiểm tra các điều kiện của `llm_configuration_error` (không có tuyến khả dụng, 401/403/API key, lỗi SDK từ chối schema).
     3. Kiểm tra `ValueError` do lệch hợp đồng dàn ý/slide/block/RAG -> `invalid_ai_output`.
@@ -180,6 +193,17 @@ def classify_generation_error(error: BaseException, target: str) -> Dict[str, st
     logger.error("Sinh %s thất bại: %s: %s", target, type(error).__name__, error, exc_info=error)
 
     chain = _collect_exception_chain(error)
+
+    # Bước 0: MỌI model của tác vụ đều hết hạn mức ngày -> nói rõ giờ mở lại thay vì "tạm thời gián đoạn".
+    # Chỉ một model hết hạn mức còn model khác quá tải thì vẫn là lỗi tạm thời (Bước 4), thử lại sớm có thể được.
+    for exc in chain:
+        if isinstance(exc, DailyQuotaExhaustedError):
+            from datetime import datetime, timedelta
+            reopen = (datetime.now() + timedelta(seconds=exc.retry_after_sec)).strftime("%H:%M")
+            return {
+                "code": "generation_quota_exhausted",
+                "message": f"Đã hết hạn mức AI miễn phí trong ngày khi tạo {target}. Bản soạn được giữ nguyên; hạn mức mở lại vào khoảng {reopen}, hãy thử lại sau giờ đó.",
+            }
 
     # Bước 1: Kiểm tra ValidationError hoặc JSONDecodeError trên toàn chuỗi trước tiên
     for exc in chain:
@@ -230,48 +254,6 @@ def classify_generation_error(error: BaseException, target: str) -> Dict[str, st
 
 
 
-@dataclass(frozen=True)
-class GroundedClaim:
-    """Một đoạn văn trong câu trả lời tìm kiếm cùng các nguồn web mà Google nói đã đỡ đoạn đó (`grounding_supports`)."""
-    text: str
-    sources: tuple[tuple[str, str], ...]  # (url, title)
-
-
-@dataclass(frozen=True)
-class GroundedResearch:
-    text: str
-    sources: list[Dict[str, str]] = field(default_factory=list)
-    claims: list[GroundedClaim] = field(default_factory=list)
-
-
-def _segment_text(segment: Any, full_text: str) -> str:
-    text = (getattr(segment, "text", None) or "").strip()
-    if text:
-        return text
-    start, end = getattr(segment, "start_index", None), getattr(segment, "end_index", None)
-    if start is None or end is None:
-        return ""
-    return full_text.encode("utf-8")[start:end].decode("utf-8", errors="ignore").strip()
-
-
-def _grounded_claims(grounding: Any, full_text: str) -> List[GroundedClaim]:
-    chunks = getattr(grounding, "grounding_chunks", None) or []
-    claims: List[GroundedClaim] = []
-    seen: set[str] = set()
-    for support in (getattr(grounding, "grounding_supports", None) or []):
-        text = _segment_text(getattr(support, "segment", None), full_text)
-        sources: List[tuple[str, str]] = []
-        for index in (getattr(support, "grounding_chunk_indices", None) or []):
-            web = getattr(chunks[index], "web", None) if 0 <= index < len(chunks) else None
-            uri = getattr(web, "uri", None) if web else None
-            if uri and all(uri != known for known, _ in sources):
-                sources.append((uri, getattr(web, "title", None) or uri))
-        if text and sources and text not in seen:
-            seen.add(text)
-            claims.append(GroundedClaim(text=text, sources=tuple(sources)))
-    return claims
-
-
 class ProviderRoute:
     """
     Đại diện cho một tuyến gọi LLM cụ thể (Provider + Model + Endpoint).
@@ -307,6 +289,8 @@ class LLMGateway:
         self.transition_history = __import__("collections").deque(maxlen=256)
         # Danh sách đen (Blacklist) chứa các model đã bị ngừng hỗ trợ (404) hoặc không tương thích trong phiên chạy
         self._dead_models: set[str] = set()
+        # Model hết hạn mức ngày -> thời điểm (time.monotonic) hạn mức mở lại; bị bỏ qua tới lúc đó
+        self._exhausted_until: Dict[str, float] = {}
 
         # Khởi tạo Google GenAI Client
         self.google_client: Any = None
@@ -345,6 +329,15 @@ class LLMGateway:
             except Exception:
                 pass
 
+    def _unavailable(self, key: str) -> bool:
+        """Model bị loại trong phiên (404) hoặc đang hết hạn mức ngày."""
+        return key in self._dead_models or self._exhausted_until.get(key, 0.0) > time.monotonic()
+
+    def _quota_retry_after(self) -> Optional[float]:
+        now = time.monotonic()
+        waits = [until - now for until in self._exhausted_until.values() if until > now]
+        return min(waits) if waits else None
+
     def get_active_routes(self, task_type: str = "lesson_plan") -> List[ProviderRoute]:
         """
         Xác định danh sách các tuyến ưu tiên (Routing Matrix) dựa theo task_type,
@@ -354,8 +347,8 @@ class LLMGateway:
         self.refresh_keys()
         routes: List[ProviderRoute] = []
 
-        google_models = [m for m in _FIXED_GOOGLE_MODELS if f"google:{m}" not in self._dead_models]
-        groq_models = [m for m in _FIXED_GROQ_MODELS if f"groq:{m}" not in self._dead_models]
+        google_models = [m for m in _FIXED_GOOGLE_MODELS if not self._unavailable(f"google:{m}")]
+        groq_models = [m for m in _FIXED_GROQ_MODELS if not self._unavailable(f"groq:{m}")]
 
         if task_type in ("lesson_plan", "lesson_architect", "lesson_author", "lesson_repair"):
             # 1. Soạn Kế hoạch bài dạy 5512 (Ưu tiên Google, sau đó Groq)
@@ -384,11 +377,13 @@ class LLMGateway:
                 for m in google_models[:2]:
                     routes.append(ProviderRoute("google", m, api_key=self.gemini_key))
 
-        elif task_type == "content_deepen":
-            # Làm giàu nội dung giữa Dàn ý và Bộ slide/Kế hoạch bài dạy (ADR 0014): chỉ Gemini, chỉ model
-            # đầu tiên, để bước dựng sản phẩm cuối dùng model khác (ADR 0010).
-            if self.gemini_key and GEMINI_DEEPEN_MODEL in google_models:
-                routes.append(ProviderRoute("google", GEMINI_DEEPEN_MODEL, api_key=self.gemini_key))
+        elif task_type in _GEMINI_STEP_ROUTES:
+            # Làm giàu nội dung và dựng Bộ slide/Kế hoạch bài dạy (ADR 0014): chỉ Gemini; model chính đứng đầu,
+            # model dự phòng khi model chính quá tải (503), quá thời gian hoặc hết hạn mức.
+            if self.gemini_key:
+                for m in _GEMINI_STEP_ROUTES[task_type]:
+                    if not self._unavailable(f"google:{m}"):
+                        routes.append(ProviderRoute("google", m, api_key=self.gemini_key))
 
         elif task_type == "math_code":
             # 4. Sinh mã nguồn hình học / đồ thị
@@ -404,124 +399,7 @@ class LLMGateway:
             if self.groq_key and groq_models:
                 routes.append(ProviderRoute("groq", groq_models[0], "https://api.groq.com/openai/v1", self.groq_key))
 
-        return [r for r in routes if f"{r.provider_id}:{r.model_name}" not in self._dead_models]
-
-    def research_grounded(
-        self,
-        query: str,
-        *,
-        role_name: Optional[str] = None,
-    ) -> GroundedResearch:
-        """
-        Gọi Gemini kèm Grounding with Google Search và trả văn bản nghiên cứu, danh sách nguồn web thật và
-        các "tuyên bố có nguồn" (`grounding_supports`: đoạn văn nào do nguồn nào đỡ) — ADR 0013, ADR 0014.
-        Độc lập hoàn toàn với RAG nội bộ (`source_refs` vẫn luôn `[]`).
-        Không ép `response_schema`: Gemini không nhận đồng thời tool Google Search và JSON mode ép schema.
-
-        Ném lỗi khi KHÔNG gọi được (thiếu khóa/client, hết model khả dụng, lỗi mạng, quota, timeout...).
-        Chỉ trả kết quả rỗng khi gọi THÀNH CÔNG nhưng Google Search không tìm thấy gì — đó không phải lỗi.
-
-        Tự thử lại tối đa 2 lần (chờ 4 giây) khi gặp lỗi tạm thời (429 quota tức thời, 503/504 quá tải) —
-        đo thật ngày 2026-11-28 cho thấy cùng request có lúc lỗi có lúc qua chỉ sau vài giây. Không giúp
-        được khi free-tier quá tải kéo dài; chỉ tăng cơ hội qua được lỗi thoáng qua.
-        """
-        self.refresh_keys()
-        if not self.gemini_key or self.google_client is None or genai_types is None:
-            raise RuntimeError(
-                "Không tìm thấy tuyến LLM khả dụng để nghiên cứu nguồn ngoài (thiếu GEMINI_API_KEY hoặc client Gemini chưa khởi tạo)."
-            )
-        model_name = next((m for m in _FIXED_GOOGLE_MODELS if f"google:{m}" not in self._dead_models), None)
-        if not model_name:
-            raise RuntimeError(
-                "Không tìm thấy tuyến LLM khả dụng để nghiên cứu nguồn ngoài (mọi model Gemini đã bị loại trong phiên chạy)."
-            )
-
-        last_error: Optional[Exception] = None
-        for attempt in range(2):
-            gen = tracing.start_generation(
-                name=role_name or "web_research",
-                provider="google",
-                model=model_name,
-                system_prompt=_WEB_RESEARCH_SYSTEM_PROMPT,
-                prompt=query,
-                temperature=0.3,
-                role_name=role_name,
-                prompt_name="web_research",
-                prompt_version="v1.0",
-            )
-            try:
-                config = genai_types.GenerateContentConfig(
-                    system_instruction=_WEB_RESEARCH_SYSTEM_PROMPT,
-                    tools=[genai_types.Tool(google_search=genai_types.GoogleSearch())],
-                    temperature=0.3,
-                    http_options={"timeout": 15000},
-                )
-                res = self.google_client.models.generate_content(
-                    model=model_name,
-                    contents=query,
-                    config=config,
-                )
-                text = (res.text or "").strip()
-                sources: List[Dict[str, str]] = []
-                candidates = getattr(res, "candidates", None) or []
-                grounding = getattr(candidates[0], "grounding_metadata", None) if candidates else None
-                for chunk in (getattr(grounding, "grounding_chunks", None) or []):
-                    web = getattr(chunk, "web", None)
-                    uri = getattr(web, "uri", None) if web else None
-                    if uri:
-                        sources.append({"url": uri, "title": getattr(web, "title", None) or uri})
-                claims = _grounded_claims(grounding, text)
-                usage = tracing.extract_usage_details(res, "google")
-                gen.finish(output=text, usage_details=usage)
-                return GroundedResearch(text=text, sources=sources, claims=claims)
-            except Exception as e:
-                last_error = e
-                gen.fail(e)
-                err_lower = str(e).lower()
-                is_transient = any(
-                    marker in err_lower
-                    for marker in ("429", "resource_exhausted", "503", "504", "unavailable", "overloaded")
-                )
-                if is_transient and attempt == 0:
-                    print(f"[LLM Gateway] Nghiên cứu nguồn ngoài gặp lỗi tạm thời, đang chờ 4s để thử lại: {type(e).__name__}: {e}")
-                    time.sleep(4.0)
-                    continue
-                print(f"[LLM Gateway] Nghiên cứu nguồn ngoài thất bại: {type(e).__name__}: {e}")
-                raise
-        raise last_error  # pragma: no cover - vòng for luôn return hoặc raise trước khi tới đây
-
-    def research_sources(
-        self,
-        query: str,
-        *,
-        role_name: Optional[str] = None,
-    ) -> tuple[str, List[Dict[str, str]]]:
-        """
-        Dạng rút gọn của `research_grounded()` (văn bản + danh sách nguồn), cùng quy tắc lỗi: ném khi không
-        gọi được, chỉ trả `("", [])` khi gọi thành công mà không có kết quả. Muốn nuốt lỗi (ADR 0013) thì
-        gọi `research_sources_best_effort()`.
-        """
-        result = self.research_grounded(query, role_name=role_name)
-        return result.text, result.sources
-
-    def research_sources_best_effort(
-        self,
-        query: str,
-        *,
-        role_name: Optional[str] = None,
-    ) -> tuple[str, List[Dict[str, str]]]:
-        """
-        Bọc best-effort quanh `research_sources()` cho các chuỗi sinh nội dung không bắt buộc có nguồn
-        ngoài (ADR 0013, dùng ở outline/lesson_plan/slides hiện có): nuốt mọi lỗi, trả `("", [])` nếu
-        thất bại, không chặn luồng sinh nội dung chính (không áp dụng ADR 0001 Zero-Fallback cho lớp bổ
-        sung này). Bước content_deepen (ADR 0014) gọi thẳng `research_sources()` vì ở đó lỗi tìm nguồn
-        phải chặn luồng.
-        """
-        try:
-            return self.research_sources(query, role_name=role_name)
-        except Exception as e:
-            print(f"[LLM Gateway] Nghiên cứu nguồn ngoài (best-effort) bỏ qua do lỗi: {type(e).__name__}: {e}")
-            return "", []
+        return [r for r in routes if not self._unavailable(f"{r.provider_id}:{r.model_name}")]
 
     def generate_structured(
         self,
@@ -537,24 +415,34 @@ class LLMGateway:
         role_name: Optional[str] = None,
         prompt_name: Optional[str] = None,
         prompt_version: Optional[str] = None,
+        route_used: Optional[List[Dict[str, Any]]] = None,
     ) -> T:
         """
         Thực thi sinh dữ liệu có cấu trúc Pydantic Schema qua chuỗi Fallback thông minh.
-        Tích hợp Exponential Backoff 4s -> 8s khi gặp lỗi 429/RESOURCE_EXHAUSTED.
+        Tích hợp Exponential Backoff 4s -> 8s trên Google khi gặp 429/RESOURCE_EXHAUSTED hoặc 503/504 quá tải.
         Tự động chuyển mạch tức thời sang Provider tiếp theo (Google -> Groq).
         Ghi nhận Langfuse Generation & Token Usage (input/output/total).
+        Truyền `route_used=[]` để nhận lại model đã trả lời: {"provider", "model", "fallback"}.
         """
-        deadline = time.monotonic() + 45
+        deadline = time.monotonic() + GENERATION_DEADLINE_SEC
         routes = self.get_active_routes(task_type)
         provider = {"gemini": "google"}.get(model_provider, model_provider)
         if provider:
             routes = [route for route in routes if route.provider_id == provider]
         if model_id:
             key = {"google": self.gemini_key, "groq": self.groq_key}.get(provider)
-            if key and f"{provider}:{model_id}" not in self._dead_models:
+            pinned = f"{provider}:{model_id}"
+            if single_attempt and pinned in self._exhausted_until and self._unavailable(pinned):
+                # Model giáo viên tự chọn đã hết hạn mức ngày: báo rõ, không lặng lẽ đổi sang model khác.
+                raise DailyQuotaExhaustedError(
+                    f"Model {model_id} đã hết hạn mức ngày.", self._exhausted_until[pinned] - time.monotonic()
+                )
+            if key and not self._unavailable(pinned):
                 routes = [ProviderRoute(provider, model_id, api_key=key)] + [
                     route for route in routes if route.model_name != model_id
                 ]
+        if not routes and (retry_after := self._quota_retry_after()) is not None:
+            raise DailyQuotaExhaustedError(f"Mọi model của tác vụ '{task_type}' đều đã hết hạn mức ngày.", retry_after)
         if not routes:
             raise ValueError(
                 "Không tìm thấy tuyến LLM khả dụng. Kiểm tra API key, quyền truy cập và danh sách model."
@@ -563,6 +451,7 @@ class LLMGateway:
         if single_attempt:
             routes = routes[:1]
         last_error = None
+        daily_quota_failures = 0
         start_time = time.time()
         gen_name = role_name or prompt_name or task_type
 
@@ -574,7 +463,7 @@ class LLMGateway:
 
             for route_attempt in range(max_route_attempts):
                 remaining=deadline-time.monotonic()
-                if remaining<=0:raise TimeoutError("Tác vụ AI vượt thời hạn 45 giây")
+                if remaining<=0:raise TimeoutError(f"Tác vụ AI vượt thời hạn {GENERATION_DEADLINE_SEC} giây")
                 gen = tracing.start_generation(
                     name=gen_name,
                     provider=route.provider_id,
@@ -595,7 +484,7 @@ class LLMGateway:
                             system_instruction=system_prompt,
                             response_mime_type="application/json",
                             http_options={
-                                "timeout": int(min(20, remaining) * 1000),
+                                "timeout": int(min(GEMINI_CALL_TIMEOUT_SEC, remaining) * 1000),
                                 **({"retry_options": {"attempts": 1}} if single_attempt else {}),
                             },
                             response_schema=to_gemini_response_schema(response_schema),
@@ -621,6 +510,7 @@ class LLMGateway:
                             "latency_sec": latency
                         })
                         print(f"[LLM Gateway] Thành công với [{route.provider_id.upper()}]: '{route.model_name}' trong {latency}s")
+                        self._record_success(idx, routes, gen_name, route_used)
                         # Bind provenance to this result, never to shared transition_history.
                         if result.model_config.get("extra") == "allow":
                             import hashlib
@@ -690,6 +580,7 @@ class LLMGateway:
                             "latency_sec": latency
                         })
                         print(f"[LLM Gateway] Thành công với [{route.provider_id.upper()}]: '{route.model_name}' trong {latency}s")
+                        self._record_success(idx, routes, gen_name, route_used)
                         # Bind provenance to this result, never to shared transition_history.
                         if result.model_config.get("extra") == "allow":
                             import hashlib
@@ -724,10 +615,20 @@ class LLMGateway:
                         self._dead_models.add(f"{route.provider_id}:{route.model_name}")
                         print(f"[LLM Gateway] Đã tạm loại model không khả dụng trong phiên chạy [{route.provider_id.upper()}: {route.model_name}] khỏi danh sách định tuyến.")
 
+                    daily_retry_after = daily_quota_retry_after(err_str)
+                    if daily_retry_after is not None:
+                        daily_quota_failures += 1
+                        self._exhausted_until[f"{route.provider_id}:{route.model_name}"] = time.monotonic() + daily_retry_after
+                        logger.warning(
+                            "[LLM Gateway] %s:%s hết hạn mức ngày; bỏ qua model này trong %.0f giây tới.",
+                            route.provider_id, route.model_name, daily_retry_after,
+                        )
+
                     # NẾU GẶP 429 TRÊN GOOGLE: THỰC HIỆN EXPONENTIAL BACKOFF (4s -> 8s)
-                    if is_rate_limit and not is_dead_model and route.provider_id == "google" and route_attempt < max_route_attempts - 1:
+                    is_transient_overload = any(term in err_lower for term in ["503", "504", "unavailable", "overloaded"])
+                    if (is_rate_limit or is_transient_overload) and not is_dead_model and daily_retry_after is None and route.provider_id == "google" and route_attempt < max_route_attempts - 1:
                         backoff_sec = 4.0 if route_attempt == 0 else 8.0
-                        print(f"[LLM Gateway] Phát hiện Quota Limit 429 trên [{route.model_name}]. Đang thực hiện Exponential Backoff ({backoff_sec}s)...")
+                        print(f"[LLM Gateway] Phát hiện lỗi tạm thời (429/503) trên [{route.model_name}]: {type(e).__name__}. Đang thực hiện Exponential Backoff ({backoff_sec}s)...")
                         time.sleep(min(backoff_sec,max(0,deadline-time.monotonic())))
                         continue  # Thử lại trên chính model này sau khi đợi
 
@@ -748,9 +649,27 @@ class LLMGateway:
                     break
 
         total_elapsed = round(time.time() - start_time, 2)
+        if daily_quota_failures == len(routes):
+            raise DailyQuotaExhaustedError(
+                f"Mọi model của tác vụ '{task_type}' đều đã hết hạn mức ngày. Lỗi cuối cùng: {last_error}",
+                self._quota_retry_after() or float(DAILY_QUOTA_DEFAULT_COOLDOWN_SEC),
+            ) from last_error
         raise RuntimeError(
             f"Toàn bộ {len(routes)} tuyến LLM đều không phản hồi sau {total_elapsed}s. Lỗi cuối cùng: {last_error}"
         ) from last_error
+
+    @staticmethod
+    def _record_success(
+        idx: int, routes: List[ProviderRoute], gen_name: str, route_used: Optional[List[Dict[str, Any]]],
+    ) -> None:
+        if route_used is not None:
+            route_used.append({"provider": routes[idx].provider_id, "model": routes[idx].model_name, "fallback": idx > 0})
+        if idx > 0:
+            logger.warning(
+                "[LLM Gateway] Tác vụ '%s' chạy bằng tuyến dự phòng %s:%s vì %s lỗi.",
+                gen_name, routes[idx].provider_id, routes[idx].model_name,
+                ", ".join(f"{r.provider_id}:{r.model_name}" for r in routes[:idx]),
+            )
 
     def generate_text(
         self,

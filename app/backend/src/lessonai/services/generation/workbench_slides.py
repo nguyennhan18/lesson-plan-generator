@@ -1,15 +1,16 @@
-"""Build validated Bàn làm việc slides from an approved Dàn ý: bước làm giàu có nguồn (ADR 0014), rồi một lượt dựng slide (#40, #43)."""
+"""Build validated Bàn làm việc slides from an approved Dàn ý: bước làm giàu nội dung (ADR 0014), rồi một lượt dựng slide (#40, #43)."""
 import json
 from uuid import uuid4
 
 from lessonai.llm.gateway import llm_gateway
-from lessonai.prompts.roles import EXTERNAL_RESEARCH_NOTE, MATH_CONCEPT_CLARITY_NOTE
-from lessonai.services.generation.content_deepen import deepen_outline, final_build_model
+from lessonai.prompts.roles import MATH_CONCEPT_CLARITY_NOTE
+from lessonai.services.generation.content_deepen import build_call_options, deepen_outline
 from lessonai.schemas.workbench_slides import (
     GeneratedSlideContent,
     GeneratedSlideDeck,
     LAYOUT_NAMES,
     WorkbenchApprovedOutlineItem,
+    WorkbenchBuildModel,
     WorkbenchItemSlidesRequest,
     WorkbenchSlide,
     WorkbenchSlideElement,
@@ -271,9 +272,8 @@ def generate_workbench_slides(
     *,
     budget: int = DEFAULT_SLIDE_PROMPT_BUDGET,
 ) -> WorkbenchSlidesResponse:
-    # Bước 2 (ADR 0014): tìm nguồn web thật và làm giàu Dàn ý trước khi dựng slide; lỗi thì dừng hẳn.
+    # Bước 2 (ADR 0014): làm giàu Dàn ý trước khi dựng slide; lỗi thì dừng hẳn.
     deepened = deepen_outline(title=request.title, sgk=request.sgk, items=request.outline.items)
-    build_provider, build_model = final_build_model(request.model_provider, request.model_id)
     prompt = build_bounded_slide_prompt(
         title=request.title,
         sgk=request.sgk,
@@ -284,6 +284,7 @@ def generate_workbench_slides(
     prompt_chars = len(prompt)
     PROMPT_SIZE_LOG.append(prompt_chars)
 
+    route_used: list[dict] = []
     generated = GeneratedSlideDeck.model_validate(llm_gateway.generate_structured(
         prompt=prompt,
         system_prompt=(
@@ -297,19 +298,17 @@ def generate_workbench_slides(
             "ví dụ cụ thể...), không chép lại nguyên văn points vào title/paragraph/items/caption. Ví "
             "dụ: nếu points là 'Định nghĩa đạo hàm tại một điểm', formula/paragraph nên viết đầy đủ như "
             r"'f'(x_0) = \lim_{x \to x_0} \frac{f(x)-f(x_0)}{x-x_0}', không chỉ chép lại tên khái niệm. "
-            + MATH_CONCEPT_CLARITY_NOTE + " " + EXTERNAL_RESEARCH_NOTE
+            + MATH_CONCEPT_CLARITY_NOTE
         ),
         response_schema=GeneratedSlideDeck,
-        task_type="slide",
-        model_provider=build_provider,
-        model_id=build_model,
-        single_attempt=True,
+        **build_call_options(request.model_provider, request.model_id, task_type="slide"),
+        route_used=route_used,
     ))
     slides = _validate_and_assemble_slides(generated.slides, request.outline.items)
     return WorkbenchSlidesResponse(
         slides=slides,
         prompt_chars=prompt_chars,
-        web_sources=deepened.web_sources,
+        built_with=WorkbenchBuildModel(**route_used[0]) if route_used else None,
     )
 
 
@@ -322,7 +321,6 @@ def regenerate_workbench_item_slides(
     if target is None:
         raise KeyError(f"Không tìm thấy Mục «{request.item_id}» trong Dàn ý.")
     deepened = deepen_outline(title=request.title, sgk=request.sgk, items=[target])
-    build_provider, build_model = final_build_model(request.model_provider, request.model_id)
     prompt = build_bounded_slide_prompt(
         title=request.title,
         sgk=request.sgk,
@@ -333,6 +331,7 @@ def regenerate_workbench_item_slides(
     prompt_chars = len(prompt)
     PROMPT_SIZE_LOG.append(prompt_chars)
 
+    route_used: list[dict] = []
     generated = GeneratedSlideDeck.model_validate(llm_gateway.generate_structured(
         prompt=prompt,
         system_prompt=(
@@ -340,17 +339,15 @@ def regenerate_workbench_item_slides(
             "item_id này, chọn Bố cục mẫu trong danh mục và điền nội dung, không sinh tọa độ. Mỗi "
             "points của Mục chỉ là ý/câu hỏi gợi mở cho giáo viên, không phải nội dung trình chiếu — "
             "phải diễn giải và triển khai đầy đủ thành nội dung thật, không chép lại nguyên văn points. "
-            + MATH_CONCEPT_CLARITY_NOTE + " " + EXTERNAL_RESEARCH_NOTE
+            + MATH_CONCEPT_CLARITY_NOTE
         ),
         response_schema=GeneratedSlideDeck,
-        task_type="slide",
-        model_provider=build_provider,
-        model_id=build_model,
-        single_attempt=True,
+        **build_call_options(request.model_provider, request.model_id, task_type="slide"),
+        route_used=route_used,
     ))
     slides = _validate_and_assemble_slides(generated.slides, [target])
     return WorkbenchSlidesResponse(
         slides=slides,
         prompt_chars=prompt_chars,
-        web_sources=deepened.web_sources,
+        built_with=WorkbenchBuildModel(**route_used[0]) if route_used else None,
     )

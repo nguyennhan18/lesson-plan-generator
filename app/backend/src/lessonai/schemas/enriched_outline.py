@@ -8,9 +8,8 @@ class EnrichedOutlineItem(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     item_id: Text
-    # Số thứ tự các "tuyên bố có nguồn" của Mục này mà model thấy liên quan. Model không viết lại nội dung
-    # và không ghi URL: văn bản và nguồn của ý mới lấy nguyên từ tuyên bố mà Google đã gắn nguồn.
-    claim_ids: list[int] = Field(default_factory=list)
+    # Ý lý thuyết bổ sung do model tự viết từ kiến thức của nó: chưa có nguồn, chưa có module kiểm chứng.
+    new_points: list[Text] = Field(default_factory=list)
 
 
 class EnrichedOutline(BaseModel):
