@@ -20,6 +20,8 @@ from pathlib import Path
 
 from lessonai.core.config import BACKEND_DIR
 from lessonai.llm import tracing
+from lessonai.llm.adapters.gemini import call_gemini, to_gemini_response_schema  # noqa: F401  Re-exported for compat.
+from lessonai.llm.text_cleanup import fix_latex_backslashes, strip_markdown_json_fence  # noqa: F401  Re-exported for compat.
 
 # Nạp OpenAI Client cho Groq
 try:
@@ -105,81 +107,6 @@ class DailyQuotaExhaustedError(RuntimeError):
     def __init__(self, message: str, retry_after_sec: float):
         super().__init__(message)
         self.retry_after_sec = retry_after_sec
-
-# Regex tìm và sửa lỗi thiếu escape cho các lệnh LaTeX phổ biến trong toán THPT
-_LATEX_CMDS = r'(?:sqrt|frac|vec|mathbf|perp|alpha|beta|gamma|Delta|pi|approx|le|ge|neq|in|subset|cap|cup|times)'
-_FIX_PATTERN = re.compile(r'(?<!\\)\\(?=' + _LATEX_CMDS + r'\b)')
-
-def fix_latex_backslashes(raw_text: str) -> str:
-    r"""
-    Tự động chuyển đổi các dấu gạch chéo ngược đơn (\sqrt) thành dấu thoát kép (\\sqrt)
-    trong chuỗi JSON để bảo vệ trình phân tích cú pháp json.loads không bị ném ngoại lệ.
-    """
-    return _FIX_PATTERN.sub(r'\\\\', raw_text)
-
-
-def strip_markdown_json_fence(text: str) -> str:
-    """
-    Làm sạch các khối suy luận <think>...</think> và đoạn bọc markdown ```json ... ```
-    do một số LLMs (như Qwen, DeepSeek, Gemini) tự ý thêm vào.
-    """
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
-    if text.startswith("```json"):
-        text = text[7:]
-    elif text.startswith("```"):
-        text = text[3:]
-    if text.endswith("```"):
-        text = text[:-3]
-    text = text.strip()
-
-    # Trích xuất đối tượng JSON ngoài cùng nếu còn sót văn bản dẫn nhập/kết luận
-    first_brace = text.find("{")
-    last_brace = text.rfind("}")
-    if first_brace != -1 and last_brace != -1 and last_brace > first_brace:
-        text = text[first_brace : last_brace + 1]
-    return text.strip()
-
-
-def _clean_gemini_schema_node(node: Any) -> Any:
-    if isinstance(node, list):
-        return [_clean_gemini_schema_node(item) for item in node]
-    if not isinstance(node, dict):
-        return node
-    cleaned: Dict[str, Any] = {}
-    for key, value in node.items():
-        if key in ("additionalProperties", "additional_properties", "discriminator"):
-            continue
-        if key == "oneOf":
-            cleaned_one_of = _clean_gemini_schema_node(value)
-            if "anyOf" in cleaned and isinstance(cleaned["anyOf"], list) and isinstance(cleaned_one_of, list):
-                cleaned["anyOf"] = cleaned["anyOf"] + cleaned_one_of
-            else:
-                cleaned["anyOf"] = cleaned_one_of
-        elif key == "anyOf":
-            cleaned_any_of = _clean_gemini_schema_node(value)
-            if "anyOf" in cleaned and isinstance(cleaned["anyOf"], list) and isinstance(cleaned_any_of, list):
-                cleaned["anyOf"] = cleaned_any_of + cleaned["anyOf"]
-            else:
-                cleaned["anyOf"] = cleaned_any_of
-        else:
-            cleaned[key] = _clean_gemini_schema_node(value)
-    return cleaned
-
-
-def to_gemini_response_schema(schema_or_model: Any) -> Any:
-    """
-    Chuyển đổi JSON Schema sang định dạng tương thích với Gemini Developer API (mldev):
-    - Loại bỏ đệ quy `additionalProperties` / `additional_properties` và `discriminator`.
-    - Chuyển đổi đệ quy `oneOf` sang `anyOf`.
-    - Không làm thay đổi lớp Pydantic gốc dùng để hậu kiểm dữ liệu nội bộ.
-    """
-    if isinstance(schema_or_model, type) and issubclass(schema_or_model, BaseModel):
-        raw_schema = schema_or_model.model_json_schema()
-        return _clean_gemini_schema_node(raw_schema)
-    if isinstance(schema_or_model, dict):
-        return _clean_gemini_schema_node(schema_or_model)
-    return schema_or_model
-
 
 def _collect_exception_chain(error: BaseException) -> List[BaseException]:
     chain: List[BaseException] = []
@@ -499,28 +426,21 @@ class LLMGateway:
                 try:
                     print(f"[LLM Gateway] Đang định tuyến tới [{route.provider_id.upper()}]: Model '{route.model_name}' (Tác vụ: '{gen_name}' | Lần {route_attempt + 1})...")
 
-                    # ================= 1. XỬ LÝ QUA GOOGLE GENAI SDK =================
+                    # ================= 1. XỬ LÝ QUA GOOGLE GENAI SDK (adapter: llm/adapters/gemini.py) =================
                     if route.provider_id == "google" and self.google_client is not None and genai_types is not None:
-                        config = genai_types.GenerateContentConfig(
-                            system_instruction=system_prompt,
-                            response_mime_type="application/json",
-                            http_options={
-                                "timeout": int(min(GEMINI_CALL_TIMEOUT_SEC, remaining) * 1000),
-                                **({"retry_options": {"attempts": 1}} if single_attempt else {}),
-                            },
-                            response_schema=to_gemini_response_schema(response_schema),
+                        adapter_result = call_gemini(
+                            self.google_client,
+                            model_name=route.model_name,
+                            prompt=prompt,
+                            system_prompt=system_prompt,
+                            response_schema=response_schema,
                             temperature=temperature,
-                            automatic_function_calling=genai_types.AutomaticFunctionCallingConfig.model_validate({"disable": True})
+                            timeout_ms=int(min(GEMINI_CALL_TIMEOUT_SEC, remaining) * 1000),
+                            single_attempt=single_attempt,
                         )
-                        res = self.google_client.models.generate_content(
-                            model=route.model_name,
-                            contents=prompt,
-                            config=config
-                        )
-                        raw_text = res.text or ""
-                        clean_text = strip_markdown_json_fence(fix_latex_backslashes(raw_text))
-                        result = response_schema.model_validate_json(clean_text)
-                        usage = tracing.extract_usage_details(res, route.provider_id)
+                        raw_text = adapter_result.raw_text
+                        result = adapter_result.result
+                        usage = tracing.extract_usage_details(adapter_result.usage_source, route.provider_id)
                         gen.finish(output=raw_text, usage_details=usage)
 
                         latency = round(time.time() - attempt_start, 2)
