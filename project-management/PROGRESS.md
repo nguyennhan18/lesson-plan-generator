@@ -106,6 +106,12 @@
 
 [Nhật ký trước 2026-11-14](PROGRESS-before-2026-11-14.md) được lưu riêng.
 
+- `2026-12-03 — Catalog provider (P1 slice 1, ADR 0015)`:
+  - Lý do: ADR 0015 (`docs/adr/0015-provider-capabilities-va-nghien-cuu-truoc-dan-y.md`) chốt mở rộng LLM/ảnh/tìm kiếm/tài liệu/đọc web theo `docs/architecture/provider-expansion-2026-12-02.md` (44 preset + Groq). Slice đầu tiên chỉ thêm catalog metadata, không đổi hành vi `gateway.py`/`generate_structured`.
+  - Thêm: `core/provider_catalog.py` (44 preset LLM 18/ảnh 10/tìm kiếm 9/tài liệu 6/đọc web 1, cộng Groq ngoài 44); `schemas/provider_settings.py` (`PresetView`, `ProviderCatalogResponse`, `extra="forbid"`); `services/provider_settings.py`; route `GET /api/v1/providers/catalog` (`api/routes/providers.py`, không cần owner, không secret, đăng ký trong `main.py`). `api_contract.json` chỉ thêm path mới và 2 schema (`PresetView`, `ProviderCatalogResponse`), không regenerate toàn file.
+  - Kiểm chứng: `pytest app/backend/tests/test_provider_settings.py -q` → 6 passed; `pytest -m 'not corpus_integration'` → 186 passed, 4 deselected; `make lint` → 1 kept, 0 broken. Chưa chạy frontend/E2E (slice này không đổi gì phía frontend).
+  - Việc tiếp theo (chưa làm trong slice này): `llm/provider_errors.py`, `llm/retry_policy.py` (một nơi chịu trách nhiệm retry/fallback); tách `llm/adapters/gemini.py` khỏi `gateway.py`; `llm/adapters/openai_chat.py`/`openai_responses.py`; `Connection`/`Assignment` + `POST /providers/config`; UI cấu hình.
+
 - `2026-11-30 — Log của gateway ghi mã HTTP của lỗi LLM`:
   - Lý do: test thật ngày 2026-11-29 (18:38–18:45 giờ VN) cho thấy hydrogen hỏng ở 2/3 lượt dựng Bộ slide, nhưng log chỉ ghi `ServerError` nên không phân biệt được 503 với 504 hay 429. Cùng đợt đó, gọi thẳng `gemini-3.8-flash` trả 503 hai lần và 504 một lần; Groq, flash-lite và hydrogen đều trả lời.
   - Sửa (`llm/gateway.py`): hàm `describe_llm_error()` đọc `.code`/`.status` (google-genai) hoặc `.status_code` (openai/Groq) và thêm "(hết hạn mức ngày)" khi là 429 theo ngày. Dòng thử lại, dòng tuyến lỗi và cảnh báo rơi xuống dự phòng dùng hàm này, ví dụ `vì google:gemini-3.8-flash lỗi (ServerError 503 UNAVAILABLE)`. `transition_history` giữ nguyên tên lỗi.

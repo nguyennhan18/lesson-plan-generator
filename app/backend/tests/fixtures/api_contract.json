@@ -1643,6 +1643,28 @@
           }
         }
       }
+    },
+    "/api/v1/providers/catalog": {
+      "get": {
+        "tags": [
+          "Provider catalog"
+        ],
+        "summary": "Catalog",
+        "description": "Preset metadata only: no secret, no network call, no owner required.",
+        "operationId": "catalog_api_v1_providers_catalog_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderCatalogResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4667,6 +4689,80 @@
           "kind"
         ],
         "title": "WorkbenchVisualInput"
+      },
+      "PresetView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "capability": {
+            "type": "string",
+            "enum": [
+              "llm",
+              "image",
+              "search",
+              "document",
+              "web_read"
+            ],
+            "title": "Capability"
+          },
+          "adapter": {
+            "type": "string",
+            "title": "Adapter"
+          },
+          "support_status": {
+            "type": "string",
+            "enum": [
+              "existing",
+              "planned",
+              "blocked-design"
+            ],
+            "title": "Support Status"
+          },
+          "cost_label": {
+            "type": "string",
+            "enum": [
+              "F",
+              "T",
+              "L",
+              "U"
+            ],
+            "title": "Cost Label"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "capability",
+          "adapter",
+          "support_status",
+          "cost_label",
+          "note"
+        ],
+        "title": "PresetView"
+      },
+      "ProviderCatalogResponse": {
+        "properties": {
+          "presets": {
+            "items": {
+              "$ref": "#/components/schemas/PresetView"
+            },
+            "type": "array",
+            "title": "Presets"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "presets"
+        ],
+        "title": "ProviderCatalogResponse"
       }
     }
   }
