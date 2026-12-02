@@ -14,6 +14,7 @@ from lessonai.llm.gateway import (
     DailyQuotaExhaustedError,
     LLMGateway,
     classify_generation_error,
+    describe_llm_error,
     llm_gateway,
 )
 from lessonai.main import app
@@ -301,6 +302,42 @@ def test_a_successful_fallback_is_logged_with_the_failed_route(monkeypatch, capl
         call_deepen(gateway)
     assert any(
         f"tuyến dự phòng google:{GEMINI_DEEPEN_FALLBACK_MODEL} vì google:{GEMINI_DEEPEN_MODEL} lỗi" in r.getMessage()
+        for r in caplog.records
+    )
+
+
+def google_server_error(code, status):
+    from google.genai import errors
+
+    return errors.ServerError(code, {"error": {"code": code, "message": "high demand", "status": status}})
+
+
+def test_describe_llm_error_names_the_http_code_of_each_sdk():
+    import httpx
+    import openai
+    from google.genai import errors
+
+    assert describe_llm_error(google_server_error(503, "UNAVAILABLE")) == "ServerError 503 UNAVAILABLE"
+    assert describe_llm_error(google_server_error(504, "DEADLINE_EXCEEDED")) == "ServerError 504 DEADLINE_EXCEEDED"
+    daily = errors.ClientError(429, {"error": {
+        "code": 429, "status": "RESOURCE_EXHAUSTED", "message": "Quota exceeded",
+        "details": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}, {"retryDelay": "9336s"}]}})
+    assert describe_llm_error(daily) == "ClientError 429 RESOURCE_EXHAUSTED (hết hạn mức ngày)"
+    groq_limit = openai.RateLimitError(
+        "rate limited", response=httpx.Response(429, request=httpx.Request("POST", "https://api.groq.com")), body=None)
+    assert describe_llm_error(groq_limit) == "RateLimitError 429"
+    assert describe_llm_error(TimeoutError("hết giờ")) == "TimeoutError"
+
+
+def test_a_fallback_log_names_the_http_code_that_failed_the_main_model(monkeypatch, caplog):
+    overloaded = google_server_error(503, "UNAVAILABLE")
+    gateway, _, _ = deepen_gateway(monkeypatch, {
+        GEMINI_DEEPEN_MODEL: [overloaded, overloaded], GEMINI_DEEPEN_FALLBACK_MODEL: [GOOD]})
+
+    with caplog.at_level(logging.WARNING, logger="lessonai.llm"):
+        call_deepen(gateway)
+    assert any(
+        f"vì google:{GEMINI_DEEPEN_MODEL} lỗi (ServerError 503 UNAVAILABLE)" in r.getMessage()
         for r in caplog.records
     )
 

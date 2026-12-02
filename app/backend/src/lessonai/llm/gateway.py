@@ -79,6 +79,26 @@ def daily_quota_retry_after(error_text: str) -> Optional[float]:
     return float(match.group(1)) if match else float(DAILY_QUOTA_DEFAULT_COOLDOWN_SEC)
 
 
+def describe_llm_error(error: BaseException) -> str:
+    """Tên lỗi kèm mã HTTP cho log, ví dụ 'ServerError 503 UNAVAILABLE' hay 'RateLimitError 429'.
+
+    google-genai để mã ở `.code` (số) và `.status` (chữ); openai/Groq để ở `.status_code`.
+    Lỗi không mang mã HTTP (hết giờ chờ, lỗi mạng, JSON hỏng) chỉ còn tên lỗi.
+    """
+    parts = [type(error).__name__]
+    code = getattr(error, "status_code", None)
+    if not isinstance(code, int):
+        code = getattr(error, "code", None)
+    if isinstance(code, int):
+        parts.append(str(code))
+    status = getattr(error, "status", None)
+    if isinstance(status, str) and status:
+        parts.append(status)
+    if daily_quota_retry_after(str(error)) is not None:
+        parts.append("(hết hạn mức ngày)")
+    return " ".join(parts)
+
+
 class DailyQuotaExhaustedError(RuntimeError):
     """Mọi model của tác vụ đều đã hết hạn mức ngày; retry_after_sec là số giây tới lúc model sớm nhất mở lại."""
 
@@ -452,6 +472,7 @@ class LLMGateway:
             routes = routes[:1]
         last_error = None
         daily_quota_failures = 0
+        route_errors: Dict[str, str] = {}  # "provider:model" -> lỗi cuối của tuyến đó, để log khi rơi xuống dự phòng
         start_time = time.time()
         gen_name = role_name or prompt_name or task_type
 
@@ -510,7 +531,7 @@ class LLMGateway:
                             "latency_sec": latency
                         })
                         print(f"[LLM Gateway] Thành công với [{route.provider_id.upper()}]: '{route.model_name}' trong {latency}s")
-                        self._record_success(idx, routes, gen_name, route_used)
+                        self._record_success(idx, routes, gen_name, route_used, route_errors)
                         # Bind provenance to this result, never to shared transition_history.
                         if result.model_config.get("extra") == "allow":
                             import hashlib
@@ -580,7 +601,7 @@ class LLMGateway:
                             "latency_sec": latency
                         })
                         print(f"[LLM Gateway] Thành công với [{route.provider_id.upper()}]: '{route.model_name}' trong {latency}s")
-                        self._record_success(idx, routes, gen_name, route_used)
+                        self._record_success(idx, routes, gen_name, route_used, route_errors)
                         # Bind provenance to this result, never to shared transition_history.
                         if result.model_config.get("extra") == "allow":
                             import hashlib
@@ -600,6 +621,8 @@ class LLMGateway:
                 except Exception as e:
                     last_error = e
                     err_str = str(e)
+                    err_desc = describe_llm_error(e)
+                    route_errors[f"{route.provider_id}:{route.model_name}"] = err_desc
                     gen.fail(e)
                     err_lower = err_str.lower()
                     is_rate_limit = any(term in err_lower for term in ["429", "resource_exhausted", "ratelimit", "quota"])
@@ -628,7 +651,7 @@ class LLMGateway:
                     is_transient_overload = any(term in err_lower for term in ["503", "504", "unavailable", "overloaded"])
                     if (is_rate_limit or is_transient_overload) and not is_dead_model and daily_retry_after is None and route.provider_id == "google" and route_attempt < max_route_attempts - 1:
                         backoff_sec = 4.0 if route_attempt == 0 else 8.0
-                        print(f"[LLM Gateway] Phát hiện lỗi tạm thời (429/503) trên [{route.model_name}]: {type(e).__name__}. Đang thực hiện Exponential Backoff ({backoff_sec}s)...")
+                        print(f"[LLM Gateway] Lỗi tạm thời trên [{route.model_name}]: {err_desc}. Đang thực hiện Exponential Backoff ({backoff_sec}s)...")
                         time.sleep(min(backoff_sec,max(0,deadline-time.monotonic())))
                         continue  # Thử lại trên chính model này sau khi đợi
 
@@ -641,7 +664,7 @@ class LLMGateway:
                         "error": type(e).__name__,
                         "latency_sec": latency
                     })
-                    print(f"[LLM Gateway] Tuyến [{route.provider_id.upper()}: {route.model_name}] gặp lỗi: {type(e).__name__}")
+                    print(f"[LLM Gateway] Tuyến [{route.provider_id.upper()}: {route.model_name}] gặp lỗi: {err_desc}")
                     if idx + 1 < len(routes):
                         print("[LLM Gateway] Đang tự động chuyển mạch sang tuyến dự phòng kế tiếp...")
                     else:
@@ -661,14 +684,19 @@ class LLMGateway:
     @staticmethod
     def _record_success(
         idx: int, routes: List[ProviderRoute], gen_name: str, route_used: Optional[List[Dict[str, Any]]],
+        route_errors: Optional[Dict[str, str]] = None,
     ) -> None:
         if route_used is not None:
             route_used.append({"provider": routes[idx].provider_id, "model": routes[idx].model_name, "fallback": idx > 0})
         if idx > 0:
+            errors = route_errors or {}
+            failed = []
+            for r in routes[:idx]:
+                key = f"{r.provider_id}:{r.model_name}"
+                failed.append(f"{key} lỗi ({errors[key]})" if key in errors else f"{key} lỗi")
             logger.warning(
-                "[LLM Gateway] Tác vụ '%s' chạy bằng tuyến dự phòng %s:%s vì %s lỗi.",
-                gen_name, routes[idx].provider_id, routes[idx].model_name,
-                ", ".join(f"{r.provider_id}:{r.model_name}" for r in routes[:idx]),
+                "[LLM Gateway] Tác vụ '%s' chạy bằng tuyến dự phòng %s:%s vì %s.",
+                gen_name, routes[idx].provider_id, routes[idx].model_name, ", ".join(failed),
             )
 
     def generate_text(
