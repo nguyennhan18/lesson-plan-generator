@@ -285,6 +285,55 @@ class LLMGateway:
         waits = [until - now for until in self._exhausted_until.values() if until > now]
         return min(waits) if waits else None
 
+    # Chỉ 4 task này có thể có Assignment (ADR 0015 mục 3); các task_type khác (lesson_plan, slide,
+    # math_code, ...) luôn dùng bảng cứng bên dưới, không đọc provider_settings.json.
+    _ASSIGNABLE_TASKS = ("outline", "content_deepen", "content_build", "chat")
+    # Preset có dispatch thật trong generate_structured (nhánh google/groq ở dưới). Một Assignment
+    # trỏ tới preset khác (ví dụ "openai") không được coi là route khả dụng — route đó sẽ bị bỏ qua
+    # thay vì tạo một ProviderRoute không nhánh nào xử lý được (im lặng không làm gì tới hết deadline).
+    _DISPATCHABLE_PRESETS = ("google", "groq")
+
+    def _assigned_routes(self, task_type: str) -> Optional[List["ProviderRoute"]]:
+        """`None` = không có Assignment, dùng bảng cứng như cũ. `[]`/list = Assignment đã quyết, dùng đúng nó.
+
+        Khi Assignment tồn tại và bật nhưng không ra được route khả dụng nào (thiếu secret, preset
+        chưa có dispatch), trả `[]` để `generate_structured` báo lỗi "không có tuyến" rõ ràng — không
+        âm thầm rơi về bảng cứng, vì đó là model giáo viên đã chọn, không phải gợi ý.
+        """
+        if task_type not in self._ASSIGNABLE_TASKS:
+            return None
+        from lessonai.core import provider_settings as provider_config_storage
+
+        config = provider_config_storage.read()
+        assignment = next(
+            (a for a in config["assignments"] if a["task"] == task_type and a.get("enabled", True)), None,
+        )
+        if assignment is None:
+            return None
+
+        connections = {c["id"]: c for c in config["connections"]}
+        routes: List[ProviderRoute] = []
+        for connection_id, model_name in (
+            (assignment["primary_connection_id"], assignment["primary_model"]),
+            (assignment.get("fallback_connection_id"), assignment.get("fallback_model")),
+        ):
+            if not connection_id or not model_name:
+                continue
+            connection = connections.get(connection_id)
+            if connection is None or connection["preset_id"] not in self._DISPATCHABLE_PRESETS:
+                continue
+            api_key = os.getenv(connection["secret_ref"])
+            if not api_key:
+                continue
+            route_key = f"{connection['preset_id']}:{model_name}"
+            if self._unavailable(route_key):
+                continue
+            base_url = connection.get("base_url") or (
+                "https://api.groq.com/openai/v1" if connection["preset_id"] == "groq" else None
+            )
+            routes.append(ProviderRoute(connection["preset_id"], model_name, base_url, api_key))
+        return routes
+
     def get_active_routes(self, task_type: str = "lesson_plan") -> List[ProviderRoute]:
         """
         Xác định danh sách các tuyến ưu tiên (Routing Matrix) dựa theo task_type,
@@ -292,6 +341,9 @@ class LLMGateway:
         và các API Key thực tế đang có sẵn trong môi trường.
         """
         self.refresh_keys()
+        assigned = self._assigned_routes(task_type)
+        if assigned is not None:
+            return [r for r in assigned if not self._unavailable(f"{r.provider_id}:{r.model_name}")]
         routes: List[ProviderRoute] = []
 
         google_models = [m for m in _FIXED_GOOGLE_MODELS if not self._unavailable(f"google:{m}")]
