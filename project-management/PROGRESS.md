@@ -104,6 +104,8 @@
 
 ## Update Log (Nhật ký cập nhật)
 
+- `2026-12-03 — Bổ sung probe T01/T02 (#63, #64)`: [FINDINGS bổ sung](../reports/t01-t02-probe-2026-12-03/followup-e7a8905/FINDINGS.md) bổ sung crop đồ thị PPTX lồng nhóm (7/7 nhãn), định vị ảnh inline DOCX, đối chiếu công thức và bốn bảng tổng hợp, cùng ca hai tiến trình tranh lượt cuối và Retry sau khi hết cap (3/3 biên nhận provider giả). T01.AC01 còn PARTIAL ở liên kết điều kiện ngoài crop và định vị DOCX phức tạp. T02.AC04 có đề xuất credential phục hồi độc lập với phiên 24 giờ để T03 duyệt. Có bản đồ tác động và ước lượng 15–19 tệp cho từng T05/T10. Kiểm chứng bằng hai script probe mới. Các probe PASS tại `e7a8905` được kế thừa. Chưa chạy suite sản phẩm, chưa có ký duyệt giáo viên.
+
 [Nhật ký trước 2026-11-14](PROGRESS-before-2026-11-14.md) được lưu riêng.
 
 - `2026-12-03 — UI Cài đặt nhà cung cấp/model (P1 slice 7, ADR 0015)`:
