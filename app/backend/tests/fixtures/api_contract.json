@@ -1665,6 +1665,110 @@
           }
         }
       }
+    },
+    "/api/v1/providers/config": {
+      "get": {
+        "tags": [
+          "Provider catalog"
+        ],
+        "summary": "Get Config",
+        "description": "Connections đã che bí mật (chỉ secret_ref + có đặt biến môi trường chưa) và assignments.",
+        "operationId": "get_config_api_v1_providers_config_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderConfigResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Provider catalog"
+        ],
+        "summary": "Post Config",
+        "description": "Lưu cấu hình; không tự gọi vendor. 409 nếu expected_revision đã cũ (hai tab/hai phiên).",
+        "operationId": "post_config_api_v1_providers_config_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderConfigUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderConfigResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/providers/check": {
+      "post": {
+        "tags": [
+          "Provider catalog"
+        ],
+        "summary": "Post Check",
+        "description": "`mode=\"config_only\"` (duy nhất hỗ trợ): không gọi mạng, không tốn quota.",
+        "operationId": "post_check_api_v1_providers_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderCheckResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4765,6 +4869,306 @@
           "presets"
         ],
         "title": "ProviderCatalogResponse"
+      },
+      "ConnectionInput": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "preset_id": {
+            "type": "string",
+            "title": "Preset Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "default": ""
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
+          "secret_ref": {
+            "type": "string",
+            "title": "Secret Ref"
+          },
+          "allowed_models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allowed Models"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "preset_id",
+          "secret_ref"
+        ],
+        "title": "ConnectionInput",
+        "description": "What the teacher submits. `secret_ref` names an env var; it never carries a key value."
+      },
+      "ConnectionView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "preset_id": {
+            "type": "string",
+            "title": "Preset Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "default": ""
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
+          "secret_ref": {
+            "type": "string",
+            "title": "Secret Ref"
+          },
+          "allowed_models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allowed Models"
+          },
+          "secret_configured": {
+            "type": "boolean",
+            "title": "Secret Configured"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "preset_id",
+          "secret_ref",
+          "secret_configured"
+        ],
+        "title": "ConnectionView",
+        "description": "What `GET /providers/config` returns: the same shape plus whether the env var is set now."
+      },
+      "Assignment": {
+        "properties": {
+          "task": {
+            "type": "string",
+            "enum": [
+              "outline",
+              "content_deepen",
+              "content_build",
+              "chat"
+            ],
+            "title": "Task"
+          },
+          "primary_connection_id": {
+            "type": "string",
+            "title": "Primary Connection Id"
+          },
+          "primary_model": {
+            "type": "string",
+            "title": "Primary Model"
+          },
+          "fallback_connection_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Connection Id"
+          },
+          "fallback_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Model"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "task",
+          "primary_connection_id",
+          "primary_model"
+        ],
+        "title": "Assignment"
+      },
+      "ProviderConfigResponse": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectionView"
+            },
+            "type": "array",
+            "title": "Connections"
+          },
+          "assignments": {
+            "items": {
+              "$ref": "#/components/schemas/Assignment"
+            },
+            "type": "array",
+            "title": "Assignments"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "revision",
+          "connections",
+          "assignments"
+        ],
+        "title": "ProviderConfigResponse"
+      },
+      "ProviderConfigUpdateRequest": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "title": "Expected Revision"
+          },
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectionInput"
+            },
+            "type": "array",
+            "title": "Connections"
+          },
+          "assignments": {
+            "items": {
+              "$ref": "#/components/schemas/Assignment"
+            },
+            "type": "array",
+            "title": "Assignments"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_revision",
+          "connections",
+          "assignments"
+        ],
+        "title": "ProviderConfigUpdateRequest"
+      },
+      "ProviderCheckRequest": {
+        "properties": {
+          "connection_id": {
+            "type": "string",
+            "title": "Connection Id"
+          },
+          "mode": {
+            "type": "string",
+            "const": "config_only",
+            "title": "Mode",
+            "default": "config_only"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "connection_id"
+        ],
+        "title": "ProviderCheckRequest"
+      },
+      "ProviderCheckResponse": {
+        "properties": {
+          "connection_id": {
+            "type": "string",
+            "title": "Connection Id"
+          },
+          "mode": {
+            "type": "string",
+            "const": "config_only",
+            "title": "Mode"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "unconfigured",
+              "unknown_connection",
+              "unknown_preset"
+            ],
+            "title": "Status"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "connection_id",
+          "mode",
+          "status",
+          "detail"
+        ],
+        "title": "ProviderCheckResponse"
       }
     }
   }
