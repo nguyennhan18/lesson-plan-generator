@@ -106,6 +106,12 @@
 
 [Nhật ký trước 2026-11-14](PROGRESS-before-2026-11-14.md) được lưu riêng.
 
+- `2026-12-03 — Phân loại lỗi provider + chính sách retry dùng chung (P1 slice 2, ADR 0015)`:
+  - Lý do: ADR 0015 yêu cầu một nơi chịu trách nhiệm retry/fallback cho mọi lời gọi, thay vì mỗi adapter tự đoán lỗi. Đây là lớp quyết định đứng trước việc nối vào `llm/gateway.py`/adapter thật — slice này **chưa đổi** hành vi `generate_structured` hiện có.
+  - Thêm: `llm/provider_errors.py` (`ErrorKind`: `rate_limited`/`quota_exhausted`/`transient_unavailable`/`auth_failed`/`invalid_output`/`cancelled`/`unknown`; `classify()` đọc chuỗi `__cause__`/`__context__`, nhận cả mã lỗi google-genai (`.code`/`.status`) và openai/Groq (`.status_code`, body `insufficient_quota`); `extract_retry_after_sec()` đọc header `Retry-After` hoặc `retryDelay` của vendor). `llm/retry_policy.py` (`decide()`: thuần hàm, nhận `now`/`jitter` tiêm được, không sleep/network; quota không bao giờ retry cùng tuyến, lỗi tạm thời backoff 1s→16s có jitter tôn trọng `Retry-After` trong ngân sách, hết thời hạn chung luôn `STOP`).
+  - Kiểm chứng: `pytest app/backend/tests/test_provider_retry.py -q` → 26 passed; `pytest -m 'not corpus_integration'` → 212 passed, 4 deselected; `make lint` → 1 kept, 0 broken.
+  - Việc tiếp theo: nối `retry_policy`/`provider_errors` vào `llm/gateway.py` khi tách `llm/adapters/gemini.py`; `llm/adapters/openai_chat.py`.
+
 - `2026-12-03 — Catalog provider (P1 slice 1, ADR 0015)`:
   - Lý do: ADR 0015 (`docs/adr/0015-provider-capabilities-va-nghien-cuu-truoc-dan-y.md`) chốt mở rộng LLM/ảnh/tìm kiếm/tài liệu/đọc web theo `docs/architecture/provider-expansion-2026-12-02.md` (44 preset + Groq). Slice đầu tiên chỉ thêm catalog metadata, không đổi hành vi `gateway.py`/`generate_structured`.
   - Thêm: `core/provider_catalog.py` (44 preset LLM 18/ảnh 10/tìm kiếm 9/tài liệu 6/đọc web 1, cộng Groq ngoài 44); `schemas/provider_settings.py` (`PresetView`, `ProviderCatalogResponse`, `extra="forbid"`); `services/provider_settings.py`; route `GET /api/v1/providers/catalog` (`api/routes/providers.py`, không cần owner, không secret, đăng ký trong `main.py`). `api_contract.json` chỉ thêm path mới và 2 schema (`PresetView`, `ProviderCatalogResponse`), không regenerate toàn file.
