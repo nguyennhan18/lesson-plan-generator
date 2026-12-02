@@ -103,6 +103,8 @@
 
 ## Update Log (Nhật ký cập nhật)
 
+- `2026-12-03 — Chốt phạm vi probe T01 và tách T10 (#63, #65, #72, #77)`: Chủ dự án duyệt AC01 ở mức probe; tiêu chí cũ, lý do và evidence được lưu trong [#63](https://github.com/nguyennhan18/lesson-plan-generator/issues/63). #63 đóng 5/5 AC theo tiêu chí đã sửa. [#77](https://github.com/nguyennhan18/lesson-plan-generator/issues/77) nhận evidence còn thiếu ở lớp nhập/truy nguồn trên DOCX/PPTX/PDF có lớp văn bản; [#72](https://github.com/nguyennhan18/lesson-plan-generator/issues/72) nhận toàn bộ nghiệm thu hình nguồn trong cảnh và kiểm chứng đối chiếu điều kiện ngoài crop/vị trí chưa rõ. #77 phụ thuộc #63/#65 và chặn #72; #72 tiếp tục chặn #76. #65 hết blocker đang mở từ hai probe. [Handoff T03](handoffs/t03-self-study-mvp-2026-12-03.md) ghi các quyết định đã duyệt và các cổng còn mở. Kế thừa probe cũ; chưa chạy bộ test sản phẩm.
+
 - `2026-12-03 — Bổ sung probe T01/T02 (#63, #64)`: [FINDINGS bổ sung](../reports/t01-t02-probe-2026-12-03/followup-e7a8905/FINDINGS.md) bổ sung crop đồ thị PPTX lồng nhóm (7/7 nhãn), định vị ảnh inline DOCX, đối chiếu công thức và bốn bảng tổng hợp, cùng ca hai tiến trình tranh lượt cuối và Retry sau khi hết cap (3/3 biên nhận provider giả). T01.AC01 còn PARTIAL ở liên kết điều kiện ngoài crop và định vị DOCX phức tạp. T02.AC04 có đề xuất credential phục hồi độc lập với phiên 24 giờ để T03 duyệt. Có bản đồ tác động và ước lượng 15–19 tệp cho từng T05/T10. Kiểm chứng bằng hai script probe mới. Các probe PASS tại `e7a8905` được kế thừa. Chưa chạy suite sản phẩm, chưa có ký duyệt giáo viên. GitHub đã xác nhận #63 OPEN (4/5 AC) và #64 CLOSED/COMPLETED (6/6 AC).
 
 [Nhật ký trước 2026-11-14](PROGRESS-before-2026-11-14.md) được lưu riêng.
