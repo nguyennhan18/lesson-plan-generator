@@ -106,6 +106,11 @@
 
 [Nhật ký trước 2026-11-14](PROGRESS-before-2026-11-14.md) được lưu riêng.
 
+- `2026-11-30 — Log của gateway ghi mã HTTP của lỗi LLM`:
+  - Lý do: test thật ngày 2026-11-29 (18:38–18:45 giờ VN) cho thấy hydrogen hỏng ở 2/3 lượt dựng Bộ slide, nhưng log chỉ ghi `ServerError` nên không phân biệt được 503 với 504 hay 429. Cùng đợt đó, gọi thẳng `gemini-3.8-flash` trả 503 hai lần và 504 một lần; Groq, flash-lite và hydrogen đều trả lời.
+  - Sửa (`llm/gateway.py`): hàm `describe_llm_error()` đọc `.code`/`.status` (google-genai) hoặc `.status_code` (openai/Groq) và thêm "(hết hạn mức ngày)" khi là 429 theo ngày. Dòng thử lại, dòng tuyến lỗi và cảnh báo rơi xuống dự phòng dùng hàm này, ví dụ `vì google:gemini-3.8-flash lỗi (ServerError 503 UNAVAILABLE)`. `transition_history` giữ nguyên tên lỗi.
+  - Kiểm chứng: pytest `-m 'not corpus_integration'` `180 passed, 4 deselected` (thêm 2 test trong `test_content_deepen.py`); `make lint` `1 kept, 0 broken`. Gọi thật `gemini-3.8-flash` qua gateway: log ghi `ServerError 503 UNAVAILABLE` ở cả lần thử lại lẫn cảnh báo dự phòng.
+
 - `2026-11-29 — Phản hồi Bộ slide ghi model đã dựng bài (built_with, ADR 0014)`:
   - Lý do: sau khi bước dựng có model dự phòng, cùng một nút "Tạo bài giảng" có thể ra bài do `gemini-4-hydrogen` hoặc do `gemini-3.1-flash-lite` (nhẹ hơn, không suy luận) dựng mà giáo viên không biết. Chủ dự án duyệt thêm trường vào `api_contract.json`.
   - Sửa: `generate_structured` nhận `route_used=[]` và trả lại `{provider, model, fallback}` của tuyến đã trả lời (`llm/gateway.py`); `WorkbenchSlidesResponse.built_with: WorkbenchBuildModel | None` (`schemas/workbench_slides.py`) cho `/api/v1/workbench/slides` và `/slides/item`. `api_contract.json` chỉ thêm schema `WorkbenchBuildModel` và trường `built_with`. Kế hoạch bài dạy không đổi (đã có `plan.generation_metadata`, chưa có cờ `fallback`). Giao diện chưa hiển thị trường này.
