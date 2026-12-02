@@ -13,6 +13,7 @@ import WorkbenchHome from './WorkbenchHome.jsx';
 import SlideCanvas, { ELEMENT_TYPE_LABELS, findSlideVisual } from './SlideCanvas.jsx';
 import WorkbenchPresenter from './WorkbenchPresenter.jsx';
 import { AddVisualForm, VisualConfirmCard } from './WorkbenchVisuals.jsx';
+import WorkbenchProviderSettings from './WorkbenchProviderSettings.jsx';
 import AnalyticsScreen from '../analytics/AnalyticsScreen.jsx';
 import LessonPlanEditor from '../lesson-plan/LessonPlanEditor.jsx';
 import MathText from '../../shared/math/MathText';
@@ -1347,6 +1348,7 @@ export default function Workbench({ session, actions }) {
             </div>
           </form>
         )}
+        {settingsOpen && <WorkbenchProviderSettings />}
       </dialog>
 
       <dialog ref={analyticsDialog} className="wb-dialog wb-dialog--wide" aria-labelledby="wb-analytics-title" onClose={() => setAnalyticsOpen(false)}>
