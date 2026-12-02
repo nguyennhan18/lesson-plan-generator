@@ -13,7 +13,11 @@ from dataclasses import dataclass
 from typing import Literal
 
 Capability = Literal["llm", "image", "search", "document", "web_read"]
-SupportStatus = Literal["existing", "planned", "blocked-design"]
+# existing: already wired into llm/gateway.py before ADR 0015. planned: no adapter yet.
+# blocked-design: needs an auth/secret design decision before an adapter can start.
+# contract-tested: adapter written, tested against a fake client, no real vendor call yet.
+# live-verified: a real vendor call succeeded through the adapter at least once (see note for date/model).
+SupportStatus = Literal["existing", "planned", "blocked-design", "contract-tested", "live-verified"]
 # F = documented free tier, T = trial/conditional credit, L = self-hosted (no vendor fee,
 # still costs hardware/ops), U = not verified free yet, budget as paid until evidence exists.
 CostLabel = Literal["F", "T", "L", "U"]
@@ -31,8 +35,8 @@ class Preset:
 
 PRESETS: tuple[Preset, ...] = (
     # LLM / chat — 18
-    Preset("openai", "llm", "OpenAIChatAdapter/OpenAIResponsesAdapter", "planned", "U",
-           "Cấu hình API riêng, không dùng thuê bao ChatGPT để suy ra credit API."),
+    Preset("openai", "llm", "OpenAIChatAdapter/OpenAIResponsesAdapter", "contract-tested", "U",
+           "call_openai_chat() viết + test bằng client giả (2026-12-03); chưa gọi vendor thật."),
     Preset("chatgpt-plan", "llm", "ChatGPTPlanAdapter", "blocked-design", "U",
            "Cần xác minh cơ chế đăng nhập/ủy quyền, vòng đời token; không nhập cookie phiên thủ công."),
     Preset("azure", "llm", "AzureOpenAIAdapter", "planned", "U",
