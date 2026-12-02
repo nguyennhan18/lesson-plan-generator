@@ -74,5 +74,5 @@ Ràng buộc:
 - Teacher cần tự đặt biến môi trường cho mỗi connection provider mới; chưa có UI nhập key nghĩa là một số preset (đặc biệt OAuth/AWS) ở trạng thái `blocked-design` cho tới khi có ADR riêng về kho bí mật.
 - Catalog hiển thị 44 preset nhưng phần lớn `planned`/`blocked-design`; không coi khai báo ID là đã tích hợp thật (tránh lặp lỗi "code hiện có không đồng nghĩa model còn quota" đã gặp ở ADR 0014).
 - `api_contract.json` thêm field mới theo bảng API ở tài liệu kế hoạch mục 5 — mỗi thay đổi cần diff kiểm tra riêng, không regenerate rồi chấp nhận toàn bộ.
-- Đợt P1 (nền) theo thiết kế này vượt ngưỡng 15 file của AGENTS.md mục 3.5; chủ dự án đã xác nhận phạm vi này ngày 2026-12-03 (theo dõi tại issue #62).
+- Đợt P1 (nền) theo thiết kế này vượt ngưỡng 15 file của AGENTS.md mục 3.5; chủ dự án đã xác nhận phạm vi này ngày 2026-12-03. **Sửa 2026-12-03:** không có issue GitHub theo dõi việc này — `#62` là một đặc tả khác hoàn toàn (MVP tự học Toán, xem `project-management/phases/`), bị ghi nhầm vào đây lúc tạo ADR; cần tạo issue riêng nếu muốn theo dõi provider-expansion trên GitHub.
 - Nghiên cứu web (P2) thêm tối đa một lượt gọi mạng mỗi lần tạo Dàn ý khi bật; tắt thì không đổi hành vi so với hiện tại.
