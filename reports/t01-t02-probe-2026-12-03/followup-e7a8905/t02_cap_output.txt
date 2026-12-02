@@ -1,0 +1,7 @@
+Python 3.13.7, SQLite 3.50.4, fake provider
+initial s1 sent: call-1
+fallback s1 sent: call-2
+retry s1 rejected: cap_reached
+retry s2 sent: call-3b
+retry s1 rejected: cap_reached
+PASS: cap=3, used=3, reservations=3, receipts=3
