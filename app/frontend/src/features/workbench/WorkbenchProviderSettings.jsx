@@ -1,0 +1,234 @@
+import React, { useEffect, useState } from 'react';
+import { ensureOwner, postJson } from '../../shared/api/client.js';
+
+const TASKS = [
+  { id: 'outline', label: 'Dàn ý' },
+  { id: 'content_deepen', label: 'Mở rộng nội dung' },
+  { id: 'content_build', label: 'Dựng nội dung (Slide/KHBD)' },
+  { id: 'chat', label: 'Trợ giảng AI' },
+];
+const DISPATCHABLE_PRESETS = new Set(['google', 'groq']);
+
+let connectionSeq = 0;
+const newConnectionId = () => `conn-${Date.now()}-${connectionSeq++}`;
+
+function toEditableConnections(views) {
+  return views.map(({ secret_configured, ...rest }) => ({ ...rest, secret_configured }));
+}
+
+function toEditableAssignments(assignments) {
+  return TASKS.map(({ id }) => {
+    const found = assignments.find(a => a.task === id);
+    return found
+      ? { ...found }
+      : { task: id, primary_connection_id: '', primary_model: '', fallback_connection_id: null, fallback_model: null, enabled: false };
+  });
+}
+
+export default function WorkbenchProviderSettings() {
+  const [catalog, setCatalog] = useState(null);
+  const [revision, setRevision] = useState(null);
+  const [connections, setConnections] = useState([]);
+  const [assignments, setAssignments] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError('');
+    (async () => {
+      try {
+        await ensureOwner();
+        const [catalogRes, configRes] = await Promise.all([
+          fetch('/api/v1/providers/catalog'),
+          fetch('/api/v1/providers/config'),
+        ]);
+        if (!catalogRes.ok || !configRes.ok) throw new Error('Không tải được cấu hình nhà cung cấp.');
+        const catalogData = await catalogRes.json();
+        const configData = await configRes.json();
+        if (cancelled) return;
+        setCatalog(catalogData.presets);
+        setRevision(configData.revision);
+        setConnections(toEditableConnections(configData.connections));
+        setAssignments(toEditableAssignments(configData.assignments));
+      } catch (err) {
+        if (!cancelled) setError(err.message || 'Không tải được cấu hình nhà cung cấp.');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [reloadKey]);
+
+  const llmPresets = (catalog || []).filter(p => p.capability === 'llm');
+
+  const updateConnection = (id, fields) => {
+    setConnections(current => current.map(c => (c.id === id ? { ...c, ...fields } : c)));
+  };
+
+  const addConnection = () => {
+    const id = newConnectionId();
+    setConnections(current => [...current, {
+      id, preset_id: 'groq', label: '', base_url: null, region: null,
+      secret_ref: '', allowed_models: [], secret_configured: false,
+    }]);
+  };
+
+  const removeConnection = id => {
+    setConnections(current => current.filter(c => c.id !== id));
+    setAssignments(current => current.map(a => ({
+      ...a,
+      primary_connection_id: a.primary_connection_id === id ? '' : a.primary_connection_id,
+      fallback_connection_id: a.fallback_connection_id === id ? null : a.fallback_connection_id,
+    })));
+  };
+
+  const updateAssignment = (task, fields) => {
+    setAssignments(current => current.map(a => (a.task === task ? { ...a, ...fields } : a)));
+  };
+
+  const handleSave = async event => {
+    event.preventDefault();
+    setSaving(true);
+    setError('');
+    try {
+      const payloadConnections = connections.map(({ secret_configured, ...rest }) => ({
+        ...rest,
+        allowed_models: rest.allowed_models.filter(Boolean),
+      }));
+      const payloadAssignments = assignments
+        .filter(a => a.primary_connection_id && a.primary_model)
+        .map(({ task, primary_connection_id, primary_model, fallback_connection_id, fallback_model, enabled }) => ({
+          task, primary_connection_id, primary_model,
+          fallback_connection_id: fallback_connection_id || null,
+          fallback_model: fallback_model || null,
+          enabled,
+        }));
+      const response = await postJson('/api/v1/providers/config', {
+        expected_revision: revision,
+        connections: payloadConnections,
+        assignments: payloadAssignments,
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        if (result.detail?.code === 'provider_config_conflict') {
+          throw new Error(`${result.detail.message} (bấm "Tải lại" rồi áp lại thay đổi của bạn.)`);
+        }
+        throw new Error(result.detail?.message || 'Không lưu được cấu hình nhà cung cấp.');
+      }
+      setRevision(result.revision);
+      setConnections(toEditableConnections(result.connections));
+      setAssignments(toEditableAssignments(result.assignments));
+    } catch (err) {
+      setError(err.message || 'Không lưu được cấu hình nhà cung cấp.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) return <p className="wb-meta">Đang tải cấu hình nhà cung cấp…</p>;
+
+  return (
+    <form className="wb-form" onSubmit={handleSave} aria-label="Định tuyến nhà cung cấp (nâng cao)">
+      <p className="wb-meta">
+        Hiện chỉ Google Gemini và Groq thực sự chạy được; các preset khác trong danh mục chưa được nối tới máy chủ.
+        Mỗi Kết nối tham chiếu TÊN một biến môi trường trên máy (ví dụ <code>MY_GROQ_KEY</code>) — không dán khóa API vào đây.
+      </p>
+      {error && <p role="alert" className="wb-error-text">{error}</p>}
+
+      <h4 className="wb-label">Kết nối</h4>
+      {connections.length === 0 && <p className="wb-meta">Chưa có kết nối nào.</p>}
+      {connections.map(conn => (
+        <div className="wb-form-row" key={conn.id}>
+          <select
+            value={conn.preset_id}
+            onChange={e => updateConnection(conn.id, { preset_id: e.target.value })}
+            aria-label="Preset"
+          >
+            {llmPresets.map(p => (
+              <option key={p.id} value={p.id}>
+                {p.id}{DISPATCHABLE_PRESETS.has(p.id) ? '' : ' (chưa nối)'}
+              </option>
+            ))}
+          </select>
+          <input
+            placeholder="Nhãn (tuỳ chọn)"
+            value={conn.label}
+            onChange={e => updateConnection(conn.id, { label: e.target.value })}
+          />
+          <input
+            placeholder="Tên biến môi trường, ví dụ MY_GROQ_KEY"
+            value={conn.secret_ref}
+            onChange={e => updateConnection(conn.id, { secret_ref: e.target.value.toUpperCase() })}
+          />
+          <input
+            placeholder="Model cho phép, phân tách bởi dấu phẩy"
+            value={conn.allowed_models.join(', ')}
+            onChange={e => updateConnection(conn.id, {
+              allowed_models: e.target.value.split(',').map(s => s.trim()),
+            })}
+          />
+          <span className="wb-meta">{conn.secret_configured ? '✅ đã đặt biến' : '❌ chưa đặt biến'}</span>
+          <button type="button" className="wb-btn wb-btn--quiet" onClick={() => removeConnection(conn.id)}>Xoá</button>
+        </div>
+      ))}
+      <button type="button" className="wb-btn" onClick={addConnection}>Thêm kết nối</button>
+
+      <h4 className="wb-label">Định tuyến theo nhiệm vụ</h4>
+      {assignments.map(a => (
+        <div className="wb-form-row" key={a.task}>
+          <label className="wb-check-label">
+            <input
+              type="checkbox"
+              checked={a.enabled}
+              onChange={e => updateAssignment(a.task, { enabled: e.target.checked })}
+            />
+            <span>{TASKS.find(t => t.id === a.task)?.label}</span>
+          </label>
+          <select
+            value={a.primary_connection_id}
+            onChange={e => updateAssignment(a.task, { primary_connection_id: e.target.value })}
+            aria-label="Kết nối chính"
+          >
+            <option value="">— chọn kết nối chính —</option>
+            {connections.map(c => (
+              <option key={c.id} value={c.id}>{c.label || c.id} ({c.preset_id})</option>
+            ))}
+          </select>
+          <input
+            placeholder="Model chính"
+            value={a.primary_model}
+            onChange={e => updateAssignment(a.task, { primary_model: e.target.value })}
+          />
+          <select
+            value={a.fallback_connection_id || ''}
+            onChange={e => updateAssignment(a.task, { fallback_connection_id: e.target.value || null })}
+            aria-label="Kết nối dự phòng"
+          >
+            <option value="">— không có dự phòng —</option>
+            {connections.map(c => (
+              <option key={c.id} value={c.id}>{c.label || c.id} ({c.preset_id})</option>
+            ))}
+          </select>
+          <input
+            placeholder="Model dự phòng"
+            value={a.fallback_model || ''}
+            onChange={e => updateAssignment(a.task, { fallback_model: e.target.value || null })}
+          />
+        </div>
+      ))}
+
+      <div className="wb-form-row">
+        <button type="submit" className="wb-btn wb-btn--primary" disabled={saving}>
+          {saving ? 'Đang lưu…' : 'Lưu định tuyến nhà cung cấp'}
+        </button>
+        <button type="button" className="wb-btn" onClick={() => setReloadKey(k => k + 1)} disabled={saving}>
+          Tải lại
+        </button>
+      </div>
+    </form>
+  );
+}

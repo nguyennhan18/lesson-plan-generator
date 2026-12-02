@@ -4,7 +4,7 @@ export function ensureOwner() {
   return ownerPromise;
 }
 export async function postJson(url,payload,options={}) {
-  if(/^\/api\/v1\/(chat|quality|visuals)/.test(url))await ensureOwner();
+  if(/^\/api\/v1\/(chat|quality|visuals|providers)/.test(url))await ensureOwner();
   const response=await fetch(url,{...options,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
   if(response.status===401)ownerPromise=null;
   return response;
