@@ -4716,7 +4716,9 @@
             "enum": [
               "existing",
               "planned",
-              "blocked-design"
+              "blocked-design",
+              "contract-tested",
+              "live-verified"
             ],
             "title": "Support Status"
           },
