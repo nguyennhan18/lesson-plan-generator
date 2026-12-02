@@ -63,3 +63,4 @@ app/backend/dist/
 # Bằng chứng thực nghiệm: mặc định không công bố, chỉ giữ thư mục được ADR hoặc issue dẫn chiếu
 reports/*
 !reports/math12-benchmark-baseline-20261122-DDw4sJ/
+!reports/t01-t02-probe-2026-12-03/

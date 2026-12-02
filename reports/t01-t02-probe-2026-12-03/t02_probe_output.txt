@@ -1,0 +1,32 @@
+
+=== Kịch bản 1: crash THẬT (SIGKILL) sau khi gửi, trước khi lưu ===
+--- state right before kill: {"revision": 2, "counter": 1, "steps": {"s1": {"status": "in_flight", "owner": "A", "pid": 11219, "lease_token": "2ffa34db-be2b-4f9a-9cb6-6f8b1ab268b5", "claimed_at": 1796243108.264111, "result": null}}}
+worker A pid 11219 killed with SIGKILL (real OS signal, not simulated)
+--- state right after kill (counter must still show the sent call): {"revision": 2, "counter": 1, "steps": {"s1": {"status": "in_flight", "owner": "A", "pid": 11219, "lease_token": "2ffa34db-be2b-4f9a-9cb6-6f8b1ab268b5", "claimed_at": 1796243108.264111, "result": null}}}
+reconcile() reverted: ['s1']
+--- state after reconcile: {"revision": 3, "counter": 1, "steps": {"s1": {"status": "pending", "owner": null, "pid": null, "lease_token": null, "claimed_at": null, "result": null}}}
+[A2] claimed s1, sent to provider, counter now 2 (not saved yet)
+[A2] SAVED result for s1
+--- FINAL state: {"revision": 6, "counter": 2, "steps": {"s1": {"status": "done", "owner": "A2", "pid": 11230, "lease_token": "6753b31e-2b6d-4bf3-8b24-dcb6e3087049", "claimed_at": 1796243109.099586, "result": "result-by-A2"}}}
+VERDICT: counter đúng = 2 lượt gửi thật (không hoàn lại lượt đã mất); step done đúng 1 lần, không chạy trùng.
+
+=== Kịch bản 2: hai TIẾN TRÌNH THẬT tranh một bước cùng lúc ===
+A: [A] claimed s1, sent to provider, counter now 1 (not saved yet)
+[A] SAVED result for s1
+B: [B] LOST RACE — could not claim s1
+--- FINAL state: {"revision": 3, "counter": 1, "steps": {"s1": {"status": "done", "owner": "A", "pid": 11261, "lease_token": "7e060b9d-4eb5-40cd-97a7-a79b932241b5", "claimed_at": 1796243111.1568608, "result": "result-by-A"}}}
+VERDICT: đúng một tiến trình giành được quyền xử lý (claim atomically qua revision), tiến trình kia bị từ chối ngay, không gửi provider, không tốn lượt gọi.
+
+=== Kịch bản 3: worker CHẬM nhưng còn sống — bị thu hồi quyền theo TTL, kết quả về sau bị bỏ ===
+--- state after A claims (A is alive, just slow): {"revision": 2, "counter": 1, "steps": {"s1": {"status": "in_flight", "owner": "A", "pid": 11292, "lease_token": "a64dd645-6b69-42f8-a451-5d35399c31b6", "claimed_at": 1796243113.214489, "result": null}}}
+reconcile() (TTL-based, A still alive pid=11292) reverted: ['s1']
+--- state after TTL reconcile: {"revision": 3, "counter": 1, "steps": {"s1": {"status": "pending", "owner": null, "pid": null, "lease_token": null, "claimed_at": null, "result": null}}}
+B: [B] claimed s1, sent to provider, counter now 2 (not saved yet)
+[B] SAVED result for s1
+--- state after B saves: {"revision": 6, "counter": 2, "steps": {"s1": {"status": "done", "owner": "B", "pid": 11317, "lease_token": "9bba6811-993a-4936-a77a-7a6ccaed7a1e", "claimed_at": 1796243114.526536, "result": "result-by-B"}}}
+A (woke up late): [A] claimed s1, sent to provider, counter now 1 (not saved yet)
+[A] LATE RESULT DISCARDED for s1 — no longer the owner
+--- FINAL state: {"revision": 6, "counter": 2, "steps": {"s1": {"status": "done", "owner": "B", "pid": 11317, "lease_token": "9bba6811-993a-4936-a77a-7a6ccaed7a1e", "claimed_at": 1796243114.526536, "result": "result-by-B"}}}
+VERDICT: A vẫn SỐNG (không bị kill) nhưng lease đã bị thu hồi theo TTL; khi kết quả của A về sau, bị phát hiện không còn là owner và bị BỎ QUA — không ghi đè kết quả của B.
+
+✅ Cả 3 kịch bản PASS với tiến trình OS thật + file lock thật + SIGKILL thật.
