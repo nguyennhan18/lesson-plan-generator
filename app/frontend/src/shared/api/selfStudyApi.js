@@ -71,6 +71,11 @@ export const scenesTarget = ({ lessonId, outlineVersionId, items, sceneId = null
 /** valid | revoked | unknown for each piece of evidence; only `valid` (the math gate re-proved it for THIS question version) counts. */
 export const verifyAssessment = question => call('POST', `${BASE}/assessment/verify`, { question_fingerprint: question.question_fingerprint, evidence: question.evidence });
 
+/** Teacher confirmation: only an owner session may write it (the server refuses without one). */
+export const createConfirmation = ({ scope, lessonId, versionId, subjectId, contentFingerprint }) =>
+  call('POST', `${BASE}/confirmations`, { scope, lesson_id: lessonId, version_id: versionId, subject_id: subjectId, content_fingerprint: contentFingerprint });
+export const verifyConfirmations = items => call('POST', `${BASE}/confirmations/verify`, { items });
+
 export const estimate = targets => call('POST', `${BASE}/tasks/estimate`, { targets });
 export const createTask = input => call('POST', `${BASE}/tasks`, input);
 export const listTasks = (limit = 10) => call('GET', `${BASE}/tasks?limit=${limit}`);

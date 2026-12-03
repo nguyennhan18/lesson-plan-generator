@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  activeVersion, addOutlineItem, applyGeneratedScenes, confirmOutline, moveScene, newSelfStudyLesson, questionFingerprint, removeScene, reopenOutline, sealFingerprints, updateQuestion, updateScene,
+  activeVersion, addOutlineItem, applyGeneratedScenes, confirmOutline, moveScene, newSelfStudyLesson, confirmScene, questionFingerprint, removeScene, reopenOutline, reviewState, sealFingerprints, updateQuestion, updateScene,
 } from '../src/shared/storage/selfStudy.js';
 import { scenesTarget } from '../src/shared/api/selfStudyApi.js';
 
@@ -114,4 +114,75 @@ test('sửa đề hoặc đáp án thu hồi bằng chứng, sửa lại về c�
   assert.notEqual(activeVersion(sealed).scenes[0].blocks[0].question.question_fingerprint, before);
   assert.throws(() => updateQuestion(next, 's1', 'q', { answer_option_id: 'z' }), /bốn phương án/);
   assert.throws(() => updateQuestion(next, 's1', 'q', { prompt: ' ' }), /không được để trống/);
+});
+
+async function sealedScene() {
+  const { record, a } = confirmedLesson();
+  const next = await sealFingerprints(applyGeneratedScenes(record, a, [scene('s1', a, 'definition'), scene('s2', a, 'practice')]));
+  return { next, a };
+}
+const signed = (next, sceneId = 's1') => ({ evidence_id: 'ev-1', token: 't', signer_key_id: 'k', confirmed_at: 1780000000, content_fingerprint: activeVersion(next).scenes.find(entry => entry.scene_id === sceneId).content_fingerprint });
+
+test('duyệt gắn dấu vân tay nội dung hiện tại; nguồn AI và trạng thái duyệt là hai thông tin riêng', async () => {
+  const { next } = await sealedScene();
+  assert.deepEqual(reviewState(activeVersion(next).scenes[0]), { state: 'none' });
+  const approved = confirmScene(next, 's1', signed(next));
+  const first = activeVersion(approved).scenes[0];
+  assert.equal(first.origin, 'ai'); // approving does not turn an AI scene into a human one
+  assert.equal(reviewState(first).state, 'confirmed');
+  assert.equal(first.confirmation.content_fingerprint, first.content_fingerprint);
+  assert.equal(reviewState(activeVersion(approved).scenes[1]).state, 'none'); // the other scene is untouched
+});
+
+test('xác nhận gửi cho nội dung cũ, cảnh bị chặn hoặc chưa lưu bị từ chối', async () => {
+  const { next } = await sealedScene();
+  assert.throws(() => confirmScene(next, 's1', { ...signed(next), content_fingerprint: 'cu' }), /đã đổi sau khi gửi/);
+  const blocked = applyGeneratedScenes(next, activeVersion(next).items[0].item_id, [scene('b', activeVersion(next).items[0].item_id, 'visual', { status: 'blocked' })]);
+  assert.throws(() => confirmScene(blocked, 'b', { ...signed(next), content_fingerprint: 'x' }), /bị chặn/);
+  const { record, a } = confirmedLesson();
+  const unsaved = applyGeneratedScenes(record, a, [scene('u', a, 'visual')]);
+  assert.throws(() => confirmScene(unsaved, 'u', { evidence_id: 'e', token: 't', signer_key_id: 'k', confirmed_at: 1, content_fingerprint: 'x' }), /lưu Bài học/);
+});
+
+test('sửa sau khi duyệt thu hồi ngay, ghi thời điểm duyệt và thu hồi, và hiện rõ chứ không giữ nhãn cũ', async () => {
+  const { next } = await sealedScene();
+  const approved = confirmScene(next, 's1', signed(next));
+  const edited = updateScene(approved, 's1', { texts: ['Sửa sau khi duyệt'] });
+  const first = activeVersion(edited).scenes[0];
+  assert.equal(first.confirmation, null);
+  const review = reviewState(first);
+  assert.deepEqual([review.state, review.reason, typeof review.at, review.confirmedAt], ['revoked', 'content_edited', 'string', new Date(1780000000 * 1000).toISOString()]);
+  assert.equal(first.confirmation_history.length, 1);
+  const again = confirmScene(await sealFingerprints(edited), 's1', signed(await sealFingerprints(edited)));
+  assert.equal(reviewState(activeVersion(again).scenes[0]).state, 'confirmed');
+  assert.equal(activeVersion(again).scenes[0].confirmation_history.length, 1); // history is kept after re-approval
+});
+
+test('sửa câu hỏi trong cảnh đã duyệt cũng thu hồi; thay cảnh bằng bản AI giữ lịch sử duyệt', async () => {
+  const { next, a } = await sealedScene();
+  const quizBlock = { kind: 'question', question: { question_id: 'q', kind: 'single_choice', prompt: 'Đề', conditions: [], hints: [], solution_steps: [], evidence: [],
+    options: ['a', 'b', 'c', 'd'].map(option_id => ({ option_id, text: option_id })), answer_option_id: 'a', question_fingerprint: '' } };
+  const withQuestion = await sealFingerprints(applyGeneratedScenes(next, a, [scene('q1', a, 'practice', { blocks: [quizBlock] })]));
+  const approved = confirmScene(withQuestion, 'q1', signed(withQuestion, 'q1'));
+  assert.equal(reviewState(activeVersion(updateQuestion(approved, 'q1', 'q', { answer_option_id: 'b' })).scenes.at(-1)).state, 'revoked');
+  const replaced = applyGeneratedScenes(approved, a, [scene('n', a, 'practice', { origin: 'ai' })], { replaceSceneId: 'q1' });
+  const fresh = activeVersion(replaced).scenes.at(-1);
+  assert.deepEqual([fresh.scene_id, fresh.confirmation ?? null, reviewState(fresh).state, fresh.confirmation_history.length], ['q1', null, 'revoked', 1]);
+});
+
+test('nội dung bị đổi ngoài ứng dụng: khi lưu, xác nhận cũ tự thu hồi; nhiều phiên bản giữ đúng xác nhận theo nội dung', async () => {
+  const { next } = await sealedScene();
+  const approved = confirmScene(next, 's1', signed(next));
+  const tampered = structuredClone(approved);
+  activeVersion(tampered).scenes[0].title = 'Bị sửa ngoài ứng dụng';
+  const resealed = await sealFingerprints(tampered);
+  assert.equal(reviewState(activeVersion(resealed).scenes[0]).reason, 'content_changed');
+  const reopened = reopenOutline(approved); // a new draft version has the same scene content: its approval still covers it
+  assert.equal(reopened.versions.length, 2);
+  assert.equal(reviewState(reopened.versions[0].scenes[0]).state, 'confirmed');
+  const draftScene = reopened.versions[1].scenes[0];
+  assert.equal(reviewState(draftScene).state, 'confirmed');
+  const editedDraft = updateScene(reopened, 's1', { title: 'Bản nháp mới' });
+  assert.equal(reviewState(editedDraft.versions[1].scenes[0]).state, 'revoked');
+  assert.equal(reviewState(editedDraft.versions[0].scenes[0]).state, 'confirmed'); // the confirmed version keeps its own approval
 });

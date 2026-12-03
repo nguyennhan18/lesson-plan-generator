@@ -10,6 +10,7 @@ import uuid
 from datetime import datetime, timezone
 
 from lessonai.schemas.math_spec_schema import MathClaim, MathFunction
+from lessonai.services.self_study import confirmations
 from lessonai.services.math.math_spec import verify_claim
 
 
@@ -65,8 +66,14 @@ def verify_evidence(request):
     items = []
     for evidence in request.evidence:
         item = {"evidence_id": evidence.evidence_id, "status": "unknown", "reason": None, "statement": None, "scope": None}
-        if evidence.kind != "machine_proof":
-            item["reason"] = "Chưa kiểm được chữ ký giáo viên ở phiên bản này."
+        if evidence.kind == "teacher_confirmation":
+            state = confirmations.state_of(evidence.signature or "", "question", evidence.question_id, request.question_fingerprint, evidence.evidence_id)
+            if evidence.question_fingerprint != request.question_fingerprint:
+                item["reason"] = "Bằng chứng thuộc phiên bản cũ của câu hỏi."
+            elif state == "valid":
+                item["status"] = "valid"
+            else:
+                item["reason"] = "Chữ ký xác nhận của giáo viên không còn hiệu lực cho câu này." if state == "invalid" else "Xác nhận được ký bằng khóa không có trên máy này."
         elif evidence.question_fingerprint != request.question_fingerprint:
             item["reason"] = "Bằng chứng thuộc phiên bản cũ của câu hỏi."
         elif evidence.check is None or evidence.claim_hash is None:

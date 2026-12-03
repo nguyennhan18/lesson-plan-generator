@@ -47,3 +47,43 @@ class EvidenceStatus(Strict):
 
 class VerifyResponse(Strict):
     evidence: list[EvidenceStatus]
+
+
+# ---- teacher confirmation (T09 #71): signed by the machine-local key (ADR 0005), only through an owner session ----
+
+Sha256Hex = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class ConfirmRequest(Strict):
+    scope: Literal["scene", "question"]
+    lesson_id: str = Field(min_length=1, max_length=100)
+    version_id: str = Field(min_length=1, max_length=100)
+    subject_id: str = Field(min_length=1, max_length=100)  # scene_id or question_id
+    content_fingerprint: str = Sha256Hex
+
+
+class ConfirmResponse(Strict):
+    evidence_id: str
+    confirmed_at: int
+    signer_key_id: str
+    token: str
+
+
+class ConfirmationCheck(Strict):
+    token: str = Field(max_length=4000)
+    scope: Literal["scene", "question"]
+    subject_id: str = Field(min_length=1, max_length=100)
+    content_fingerprint: str = Sha256Hex
+
+
+class ConfirmationVerifyRequest(Strict):
+    items: list[ConfirmationCheck] = Field(max_length=50)
+
+
+class ConfirmationStatus(Strict):
+    subject_id: str
+    status: Literal["valid", "invalid", "key_changed"]
+
+
+class ConfirmationVerifyResponse(Strict):
+    items: list[ConfirmationStatus]

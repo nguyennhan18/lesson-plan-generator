@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  activeVersion, addOutlineItem, applyGeneratedScenes, buildSelfStudyBackup, confirmOutline, moveOutlineItem, newSelfStudyLesson,
+  activeVersion, addOutlineItem, applyGeneratedScenes, buildSelfStudyBackup, confirmOutline, confirmScene, moveOutlineItem, newSelfStudyLesson,
   outlineProblem, removeOutlineItem, reopenOutline, setOutlineItems, updateLessonInfo, updateOutlineItem,
 } from '../../shared/storage/selfStudy.js';
 import { importSelfStudyBackup, listSelfStudyLessons, loadSelfStudyLesson, saveSelfStudyLesson } from '../../shared/storage/selfStudyStore.js';
@@ -115,6 +115,15 @@ function Editor({ initial, onBack }) {
     }
   }, [save]);
 
+  const confirmSceneContent = useCallback(async (sceneId, signed) => {
+    try {
+      return await save(confirmScene(recordRef.current, sceneId, signed));
+    } catch (failure) {
+      setError(messageOf(failure));
+      return false;
+    }
+  }, [save]);
+
   const confirm = async () => {
     try {
       await save(confirmOutline(recordRef.current));
@@ -181,7 +190,7 @@ function Editor({ initial, onBack }) {
           {version.items.length === 0 && <p className="ss-note">Chưa có Mục nào. Thêm Mục đầu tiên cho Dàn ý.</p>}
           <button type="button" className="wb-btn" disabled={locked} onClick={() => apply(current => addOutlineItem(current, {}))}>Thêm Mục</button>
         </section>
-        {locked && <SelfStudyScenes record={record} onEdit={apply} onApplyScenes={applyScenes} />}
+        {locked && <SelfStudyScenes record={record} saved={saveState === 'saved'} onEdit={apply} onApplyScenes={applyScenes} onConfirmScene={confirmSceneContent} />}
         {locked && <p className="ss-note">Dàn ý đã xác nhận được giữ nguyên. "Sửa tiếp" tạo một bản nháp mới; bản đã xác nhận vẫn còn.</p>}
       </main>
     </div>

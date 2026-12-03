@@ -25,7 +25,7 @@ test('Tự tạo và học: gợi ý từng mức, lời giải, câu tương đ
   const learn = page.getByLabel('Học', { exact: true });
   await expect(learn.getByText('Phần 1/1')).toBeVisible();
   await expect(learn.getByText('Bước 1/2')).toBeVisible();
-  await expect(learn.getByText('Do AI tạo, chưa được giáo viên xác nhận')).toBeVisible();
+  await expect(learn.getByText('Nguồn: AI tạo · chưa có giáo viên duyệt')).toBeVisible();
 
   await learn.getByRole('button', { name: 'Tiếp' }).click();
   await expect(learn.getByText('Bước 2/2')).toBeVisible();
@@ -116,4 +116,33 @@ test('sửa câu thu hồi trạng thái đã kiểm chứng: câu về luyện 
   await expect(learn.getByText('Luyện tập · Đáp án chưa xác minh')).toBeVisible();
   await expect(learn.getByRole('region', { name: 'Đánh giá và Luyện tập' }).getByText('Chưa đủ dữ liệu đánh giá')).toBeVisible();
   await expect(learn.getByText(/\b0%/)).toHaveCount(0);
+});
+
+test('Xác nhận chuyên môn gắn nội dung: Learn tách nguồn AI khỏi duyệt, sửa sau khi duyệt thu hồi và nói rõ', async ({ page }) => {
+  await lessonWithScenes(page);
+  const card = page.getByRole('listitem', { name: 'Cảnh Cảnh: Sự biến thiên' });
+  await expect(card.getByText('Nguồn: AI tạo')).toBeVisible();
+  await expect(card.getByText('Chưa có giáo viên duyệt bản này.')).toBeVisible();
+  await card.getByRole('button', { name: 'Xác nhận chuyên môn Cảnh Cảnh: Sự biến thiên' }).click();
+  await expect(card.getByText(/Giáo viên đã duyệt bản này lúc/)).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Học', exact: true }).click();
+  const learn = page.getByLabel('Học', { exact: true });
+  await expect(learn.getByText(/Nguồn: AI tạo · giáo viên đã duyệt bản này/)).toBeVisible(); // nguồn và duyệt là hai thông tin riêng
+  await expect(learn.getByRole('region', { name: 'Đánh giá và Luyện tập' }).getByText('1/1 Cảnh được giáo viên duyệt')).toBeVisible();
+  await learn.getByRole('button', { name: 'Về workspace' }).click();
+
+  await card.getByLabel('Nội dung 1 của Cảnh Cảnh: Sự biến thiên').fill('Nội dung đã sửa sau khi duyệt');
+  await expect(card.getByText(/Đã thu hồi xác nhận chuyên môn .* vì nội dung đã đổi\. Cần duyệt lại\./)).toBeVisible();
+  await expect(card.getByText(/Giáo viên đã duyệt bản này/)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Học', exact: true }).click();
+  await expect(learn.getByText(/xác nhận cũ đã thu hồi .* vì nội dung đã sửa, chưa duyệt lại/)).toBeVisible();
+  await expect(learn.getByRole('region', { name: 'Đánh giá và Luyện tập' }).getByText('0/1 Cảnh được giáo viên duyệt')).toBeVisible();
+  await learn.getByRole('button', { name: 'Về workspace' }).click();
+  await card.getByRole('button', { name: 'Xác nhận chuyên môn Cảnh Cảnh: Sự biến thiên' }).click(); // duyệt lại đúng bản mới
+  await expect(card.getByText(/Giáo viên đã duyệt bản này lúc/)).toBeVisible();
 });

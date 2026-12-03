@@ -34,7 +34,7 @@ test('tạo Cảnh cho từng Mục, sửa tay rồi tạo lại: bản sửa ta
   await expect(panel.getByText('Đã áp dụng 2 kết quả Cảnh do AI tạo')).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Áp dụng Cảnh AI' })).toHaveCount(0);
   const first = panel.getByRole('listitem', { name: 'Cảnh Cảnh: Điểm cực trị' });
-  await expect(first.getByText('Bản nháp AI')).toBeVisible();
+  await expect(first.getByText('Nguồn: AI tạo')).toBeVisible();
   await expect(panel.getByRole('listitem', { name: 'Cảnh Cảnh: Điều kiện đủ' })).toBeVisible();
 
   await first.getByLabel('Nội dung 1 của Cảnh Cảnh: Điểm cực trị').fill('Tôi tự viết lại');

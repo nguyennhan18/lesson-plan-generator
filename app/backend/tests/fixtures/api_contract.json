@@ -2071,6 +2071,90 @@
           }
         }
       }
+    },
+    "/api/v1/self-study/confirmations": {
+      "post": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Confirm Content",
+        "description": "Teacher confirmation of one content version. Owner session only; no generation or learner path calls this.",
+        "operationId": "confirm_content_api_v1_self_study_confirmations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/confirmations/verify": {
+      "post": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Verify Confirmations",
+        "description": "Stateless: valid only for exactly this scope, subject and content version, signed by this machine's key.",
+        "operationId": "verify_confirmations_api_v1_self_study_confirmations_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmationVerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationVerifyResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2411,6 +2495,176 @@
           "advanced"
         ],
         "title": "ClassProficiency"
+      },
+      "ConfirmRequest": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "scene",
+              "question"
+            ],
+            "title": "Scope"
+          },
+          "lesson_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Lesson Id"
+          },
+          "version_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Version Id"
+          },
+          "subject_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Subject Id"
+          },
+          "content_fingerprint": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Content Fingerprint"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "scope",
+          "lesson_id",
+          "version_id",
+          "subject_id",
+          "content_fingerprint"
+        ],
+        "title": "ConfirmRequest"
+      },
+      "ConfirmResponse": {
+        "properties": {
+          "evidence_id": {
+            "type": "string",
+            "title": "Evidence Id"
+          },
+          "confirmed_at": {
+            "type": "integer",
+            "title": "Confirmed At"
+          },
+          "signer_key_id": {
+            "type": "string",
+            "title": "Signer Key Id"
+          },
+          "token": {
+            "type": "string",
+            "title": "Token"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "evidence_id",
+          "confirmed_at",
+          "signer_key_id",
+          "token"
+        ],
+        "title": "ConfirmResponse"
+      },
+      "ConfirmationCheck": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Token"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "scene",
+              "question"
+            ],
+            "title": "Scope"
+          },
+          "subject_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Subject Id"
+          },
+          "content_fingerprint": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Content Fingerprint"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "token",
+          "scope",
+          "subject_id",
+          "content_fingerprint"
+        ],
+        "title": "ConfirmationCheck"
+      },
+      "ConfirmationStatus": {
+        "properties": {
+          "subject_id": {
+            "type": "string",
+            "title": "Subject Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid",
+              "key_changed"
+            ],
+            "title": "Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "subject_id",
+          "status"
+        ],
+        "title": "ConfirmationStatus"
+      },
+      "ConfirmationVerifyRequest": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ConfirmationCheck"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Items"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ConfirmationVerifyRequest"
+      },
+      "ConfirmationVerifyResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ConfirmationStatus"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ConfirmationVerifyResponse"
       },
       "EstimateRequest": {
         "properties": {

@@ -10,7 +10,10 @@ from lessonai.schemas.self_study_tasks import (
 )
 from lessonai.services.self_study.tasks import TaskConflict, TaskService, TransitionError
 
-from lessonai.schemas.self_study_assessment import VerifyRequest, VerifyResponse
+from lessonai.schemas.self_study_assessment import (
+    ConfirmRequest, ConfirmResponse, ConfirmationVerifyRequest, ConfirmationVerifyResponse, VerifyRequest, VerifyResponse,
+)
+from lessonai.services.self_study import confirmations
 from lessonai.services.self_study.assessment import verify_evidence
 
 router = APIRouter(prefix="/api/v1/self-study", tags=["Self-study"])
@@ -103,3 +106,15 @@ def receipt(task_id: str, result_id: str, body: ReceiptRequest, owner: str = Dep
 def verify_assessment(body: VerifyRequest):
     """Stateless and LLM-free: `valid` only after the math gate re-proves the claim for this question version."""
     return verify_evidence(body)
+
+
+@router.post("/confirmations", response_model=ConfirmResponse)
+def confirm_content(body: ConfirmRequest, owner: str = Depends(require_owner)):
+    """Teacher confirmation of one content version. Owner session only; no generation or learner path calls this."""
+    return confirmations.confirm(body, owner)
+
+
+@router.post("/confirmations/verify", response_model=ConfirmationVerifyResponse)
+def verify_confirmations(body: ConfirmationVerifyRequest):
+    """Stateless: valid only for exactly this scope, subject and content version, signed by this machine's key."""
+    return confirmations.verify_all(body)

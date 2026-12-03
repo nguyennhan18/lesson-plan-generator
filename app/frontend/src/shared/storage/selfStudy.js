@@ -149,10 +149,27 @@ export async function sealFingerprints(record) {
   for (const version of next.versions) {
     for (const item of version.items) item.input_fingerprint = await itemFingerprint(item);
     for (const scene of version.scenes ?? []) {
-      for (const block of scene.blocks ?? []) if (block?.kind === 'question') block.question.question_fingerprint = await questionFingerprint(block.question);
+      if (!isRecord(scene) || !Array.isArray(scene.blocks) || !scene.blocks.every(isRecord)) continue; // malformed: validation reports it, nothing is sealed over it
+      for (const block of scene.blocks) if (block.kind === 'question' && isRecord(block.question)) block.question.question_fingerprint = await questionFingerprint(block.question);
+      scene.content_fingerprint = await sceneFingerprint(scene);
+      // a confirmation made for other content than what is stored now (edited outside the editor) stops counting, and says so
+      if (scene.confirmation && scene.confirmation.content_fingerprint !== scene.content_fingerprint) withdrawConfirmation(scene, 'content_changed');
     }
   }
   return next;
+}
+
+/** What a teacher confirmation covers: the scene's title, stage and blocks (questions with their hints), not the evidence or the order. */
+export const sceneFingerprint = scene => sha256Hex(canonical({
+  rules: FINGERPRINT_RULES_VERSION, title: scene.title, stage: scene.stage,
+  blocks: scene.blocks.map(block => (block.kind === 'question' ? { ...block, question: { ...block.question, evidence: undefined } } : block)),
+}));
+
+/** Moves the current confirmation into the scene's history with the moment it stopped counting. */
+function withdrawConfirmation(scene, reason) {
+  if (!scene.confirmation) return;
+  scene.confirmation_history = [...(scene.confirmation_history ?? []), { ...scene.confirmation, revoked_at: now(), reason }];
+  scene.confirmation = null;
 }
 
 /** Same bytes as the server (tasks.fingerprint): prompt, conditions, ordered options, answer and solution; hints take no part. */
@@ -339,7 +356,9 @@ export function applyGeneratedScenes(record, itemId, scenes, { replaceSceneId = 
     if (at < 0) throw new SelfStudyDataError('Cảnh cần thay không còn tồn tại.');
     if (version.scenes[at].origin === 'manual' && !force) throw new SelfStudyDataError('Cảnh này đã được sửa tay nên không bị thay. Chọn thay thế rõ ràng nếu muốn.');
     if (scenes.length !== 1) throw new SelfStudyDataError('Cần đúng một Cảnh để thay.');
-    version.scenes[at] = { ...scenes[0], scene_id: replaceSceneId };
+    const old = version.scenes[at];
+    withdrawConfirmation(old, 'scene_replaced'); // the approval belonged to the text that is being replaced; its history stays
+    version.scenes[at] = { ...scenes[0], scene_id: replaceSceneId, confirmation_history: old.confirmation_history ?? [] };
     return next;
   }
   const known = new Set(version.scenes.map(scene => scene.scene_id));
@@ -359,7 +378,7 @@ export function updateScene(record, sceneId, { title, texts }) {
     for (const block of scene.blocks) if (block.kind === 'text' && at < texts.length) block.text = String(texts[at++]);
   }
   scene.origin = 'manual';
-  scene.confirmation = null;
+  withdrawConfirmation(scene, 'content_edited');
   if (scene.status !== 'blocked') scene.status = 'needs_review';
   scene.problems = [...(scene.problems ?? []).filter(text => text !== 'Đã sửa tay, chưa kiểm lại.'), 'Đã sửa tay, chưa kiểm lại.'];
   return next;
@@ -409,8 +428,36 @@ export function updateQuestion(record, sceneId, questionId, { prompt, answer_opt
   }
   question.evidence = [];
   scene.origin = 'manual';
-  scene.confirmation = null;
+  withdrawConfirmation(scene, 'content_edited');
   if (scene.status !== 'blocked') scene.status = 'needs_review';
   scene.problems = [...(scene.problems ?? []).filter(text => text !== 'Đã sửa tay, chưa kiểm lại.'), 'Đã sửa tay, chưa kiểm lại.'];
   return next;
+}
+
+const MANUAL_NOTE = 'Đã sửa tay, chưa kiểm lại.';
+
+/**
+ * Stores a teacher confirmation the server signed for this scene's saved content. Refuses a blocked scene and any
+ * content that changed after the fingerprint was sealed. The teacher's act clears only the "edited by hand" note.
+ */
+export function confirmScene(record, sceneId, signed) {
+  const next = clone(record);
+  const scene = findScene(sceneVersion(next), sceneId);
+  if (scene.status === 'blocked') throw new SelfStudyDataError('Cảnh bị chặn vì lỗi đã phát hiện nên chưa thể xác nhận chuyên môn.');
+  if (!isFilled(scene.content_fingerprint)) throw new SelfStudyDataError('Hãy lưu Bài học trước khi xác nhận chuyên môn.');
+  if (signed.content_fingerprint !== scene.content_fingerprint) throw new SelfStudyDataError('Nội dung Cảnh đã đổi sau khi gửi xác nhận; hãy lưu rồi xác nhận lại.');
+  scene.confirmation = {
+    evidence_id: signed.evidence_id, token: signed.token, signer_key_id: signed.signer_key_id,
+    confirmed_at: new Date(signed.confirmed_at * 1000).toISOString(), content_fingerprint: scene.content_fingerprint, version_id: record.lesson.active_version_id,
+  };
+  scene.problems = (scene.problems ?? []).filter(text => text !== MANUAL_NOTE);
+  if (scene.status === 'needs_review' && scene.problems.length === 0) scene.status = 'ready';
+  return next;
+}
+
+/** Review state apart from origin: none | confirmed | revoked (the last confirmation was withdrawn, with when and why). */
+export function reviewState(scene) {
+  if (scene.confirmation) return { state: 'confirmed', at: scene.confirmation.confirmed_at };
+  const last = (scene.confirmation_history ?? []).at(-1);
+  return last ? { state: 'revoked', at: last.revoked_at, confirmedAt: last.confirmed_at, reason: last.reason } : { state: 'none' };
 }

@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  applyCompletedStep, connectOnce, createTask, estimate, getResult, getTask, listTasks, scenesTarget, taskAction,
+  applyCompletedStep, connectOnce, createConfirmation, createTask, estimate, getResult, getTask, listTasks, scenesTarget, taskAction,
 } from '../../shared/api/selfStudyApi.js';
-import { activeVersion, moveScene, removeScene, updateQuestion, updateScene } from '../../shared/storage/selfStudy.js';
+import { activeVersion, moveScene, removeScene, reviewState, updateQuestion, updateScene } from '../../shared/storage/selfStudy.js';
 import { ACTIVE, PAUSE_TEXT, POLL_MS, STATE_TEXT, STEP_TEXT, messageOf } from './SelfStudyTasks.jsx';
 
 const STAGE_TEXT = { visual: 'Trực quan', definition: 'Định nghĩa / công thức', example: 'Ví dụ có hướng dẫn', practice: 'Luyện cơ bản', application: 'Vận dụng', advanced: 'Nâng cao (tùy chọn)' };
@@ -16,21 +16,33 @@ function BlockView({ block }) {
   return null;
 }
 
-function SceneCard({ scene, index, count, disabled, onEdit, onEditQuestion, onMove, onRemove, onRegenerate }) {
+function ReviewLine({ scene }) {
+  const review = reviewState(scene);
+  const at = value => new Date(value).toLocaleString('vi-VN');
+  if (review.state === 'confirmed') return <p className="ss-note">{`Giáo viên đã duyệt bản này lúc ${at(review.at)}.`}</p>;
+  if (review.state === 'revoked') return <p className="ss-error" role="status">{`Đã thu hồi xác nhận chuyên môn (duyệt lúc ${at(review.confirmedAt)}) lúc ${at(review.at)} vì nội dung đã đổi. Cần duyệt lại.`}</p>;
+  return <p className="ss-note">Chưa có giáo viên duyệt bản này.</p>;
+}
+
+function SceneCard({ scene, index, count, disabled, canConfirm, onConfirm, onEdit, onEditQuestion, onMove, onRemove, onRegenerate }) {
   const texts = scene.blocks.filter(block => block.kind === 'text').map(block => block.text);
   return (
     <li className="ss-item" aria-label={`Cảnh ${scene.title}`}>
       <div className="ss-item-head">
         <strong>{STAGE_TEXT[scene.stage] ?? 'Cảnh'}</strong>
         <span className="ss-status">{STATUS_TEXT[scene.status]}</span>
-        <span className="ss-status">{scene.origin === 'manual' ? 'Đã sửa tay' : 'Bản nháp AI'}</span>
+        <span className="ss-status">{scene.origin === 'manual' ? 'Đã sửa tay' : 'Nguồn: AI tạo'}</span>
         <button type="button" className="wb-btn wb-btn--quiet" disabled={index === 0} aria-label={`Đưa Cảnh ${scene.title} lên`} onClick={() => onMove(-1)}>Lên</button>
         <button type="button" className="wb-btn wb-btn--quiet" disabled={index === count - 1} aria-label={`Đưa Cảnh ${scene.title} xuống`} onClick={() => onMove(1)}>Xuống</button>
         <button type="button" className="wb-btn wb-btn--quiet" disabled={disabled} aria-label={`Tạo lại Cảnh ${scene.title}`} onClick={onRegenerate}>Tạo lại</button>
         <button type="button" className="wb-btn wb-btn--quiet" aria-label={`Xóa Cảnh ${scene.title}`} onClick={onRemove}>Xóa</button>
       </div>
+      <ReviewLine scene={scene} />
       {scene.status === 'blocked' && <p className="ss-error" role="alert">Cảnh này bị chặn vì lỗi đã phát hiện; các Cảnh khác vẫn dùng được. {scene.problems.join(' ')}</p>}
       {scene.status === 'needs_review' && scene.problems?.length > 0 && <p className="ss-note">{scene.problems.join(' ')}</p>}
+      {scene.status !== 'blocked' && !scene.confirmation && (
+        <button type="button" className="wb-btn" disabled={!canConfirm} title={canConfirm ? undefined : 'Lưu Bài học trước khi xác nhận chuyên môn'} aria-label={`Xác nhận chuyên môn Cảnh ${scene.title}`} onClick={onConfirm}>Xác nhận chuyên môn</button>
+      )}
       <label className="ss-field">Tên Cảnh
         <input value={scene.title} onChange={event => onEdit({ title: event.target.value })} />
       </label>
@@ -61,7 +73,7 @@ function SceneCard({ scene, index, count, disabled, onEdit, onEditQuestion, onMo
 }
 
 /** Scenes of the confirmed Dàn ý: generate per Mục as a recoverable task, apply each finished step on its own. */
-export default function SelfStudyScenes({ record, onEdit, onApplyScenes }) {
+export default function SelfStudyScenes({ record, saved, onEdit, onApplyScenes, onConfirmScene }) {
   const version = activeVersion(record);
   const lessonId = record.lesson.lesson_id;
   const [session, setSession] = useState('starting');
@@ -177,6 +189,11 @@ export default function SelfStudyScenes({ record, onEdit, onApplyScenes }) {
     await refresh(task.task_id);
   });
 
+  const confirm = scene => guard(async () => {
+    const signed = await createConfirmation({ scope: 'scene', lessonId, versionId: version.version_id, subjectId: scene.scene_id, contentFingerprint: scene.content_fingerprint });
+    if (!(await onConfirmScene(scene.scene_id, { ...signed, content_fingerprint: scene.content_fingerprint }))) throw new Error('Chưa lưu được xác nhận vào trình duyệt.');
+  });
+
   const titleOf = itemId => version.items.find(item => item.item_id === itemId)?.title || 'Mục';
   const showRun = task && !(task.state === 'completed' && doneSteps.length === 0 && task.steps.every(step => step.state === 'completed'));
 
@@ -254,7 +271,7 @@ export default function SelfStudyScenes({ record, onEdit, onApplyScenes }) {
                 {scenes.length === 0 && <p className="ss-note">Chưa có Cảnh.</p>}
                 <ol className="ss-items">
                   {scenes.map((scene, index) => (
-                    <SceneCard key={scene.scene_id} scene={scene} index={index} count={scenes.length} disabled={busy || Boolean(task && ACTIVE.includes(task.state))}
+                    <SceneCard key={scene.scene_id} scene={scene} index={index} count={scenes.length} disabled={busy || Boolean(task && ACTIVE.includes(task.state))} canConfirm={saved && session === 'ready' && !busy} onConfirm={() => confirm(scene)}
                       onEdit={changes => onEdit(current => updateScene(current, scene.scene_id, changes))}
                       onEditQuestion={(questionId, changes) => onEdit(current => updateQuestion(current, scene.scene_id, questionId, changes))}
                       onMove={delta => onEdit(current => moveScene(current, scene.scene_id, delta))}

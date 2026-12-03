@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { verifyAssessment } from '../../shared/api/selfStudyApi.js';
-import { questionFingerprint } from '../../shared/storage/selfStudy.js';
+import { verifyAssessment, verifyConfirmations } from '../../shared/api/selfStudyApi.js';
+import { questionFingerprint, reviewState, sceneFingerprint } from '../../shared/storage/selfStudy.js';
 import MathText from '../../shared/math/MathText.jsx';
 import {
   assessmentSummary, emptyHistory, learnScenes, learnVersion, loadHistory, moveTo, openHint, openSolution, questionHistory, resolvePosition, saveHistory, submitAttempt, visibleBlocks,
@@ -68,12 +68,22 @@ function Question({ scene, question, history, verified, proof, verifying, onChan
   );
 }
 
-function Summary({ summary }) {
+function reviewText(scene, serverValid) {
+  const review = reviewState(scene);
+  const at = value => new Date(value).toLocaleDateString('vi-VN');
+  if (review.state === 'confirmed' && serverValid) return `giáo viên đã duyệt bản này (${at(review.at)})`;
+  if (review.state === 'confirmed') return 'xác nhận của giáo viên chưa kiểm lại được, coi là chưa duyệt';
+  if (review.state === 'revoked') return `xác nhận cũ đã thu hồi (${at(review.at)}) vì nội dung đã sửa, chưa duyệt lại`;
+  return 'chưa có giáo viên duyệt';
+}
+
+function Summary({ summary, approvedCount, total }) {
   return (
     <section className="ss-form" aria-label="Đánh giá và Luyện tập">
       <p><strong>Đánh giá:</strong> {summary.verified === 0 ? 'Chưa đủ dữ liệu đánh giá'
         : summary.answered === 0 ? `Chưa trả lời câu đánh giá nào (${summary.verified} câu đã kiểm chứng)`
           : `${summary.correct}/${summary.answered} câu đúng ở lần tự giải đầu (trên ${summary.verified} câu đã kiểm chứng)`}</p>
+      <p><strong>Duyệt:</strong> {approvedCount}/{total} Cảnh được giáo viên duyệt; phần còn lại là bản nháp do AI hoặc người tạo, vẫn học được.</p>
       <p><strong>Luyện tập:</strong> {summary.practiceAttempts} lượt làm, không chấm điểm và không tính vào Đánh giá.</p>
     </section>
   );
@@ -92,6 +102,7 @@ export default function SelfStudyLearn({ record, onClose }) {
   const [verifiedKeys, setVerifiedKeys] = useState(() => new Set());
   const [verifyNote, setVerifyNote] = useState('');
   const [proofs, setProofs] = useState({});
+  const [approved, setApproved] = useState({}); // scene_id -> true only when the server re-checked the teacher's signature for this content
   const [verifying, setVerifying] = useState(true);
   const latest = useRef(null);
   const chain = useRef(Promise.resolve());
@@ -124,6 +135,14 @@ export default function SelfStudyLearn({ record, onClose }) {
         } catch { if (alive) setVerifyNote('Chưa kiểm tra lại được bằng chứng đáp án với máy chủ; các câu đó tạm tính là luyện tập.'); }
       }
       if (alive) { setVerifiedKeys(keys); setProofs(shown); setVerifying(false); }
+      try {
+        const checks = [];
+        for (const entry of scenes) {
+          if (entry.confirmation && await sceneFingerprint(entry) === entry.content_fingerprint) checks.push({ token: entry.confirmation.token, scope: 'scene', subject_id: entry.scene_id, content_fingerprint: entry.content_fingerprint });
+        }
+        const { items } = checks.length ? await verifyConfirmations(checks) : { items: [] };
+        if (alive) setApproved(Object.fromEntries(items.filter(item => item.status === 'valid').map(item => [item.subject_id, true])));
+      } catch { if (alive) setVerifyNote(previous => previous || 'Chưa kiểm tra lại được xác nhận của giáo viên với máy chủ; các Cảnh được coi là chưa duyệt.'); }
     })();
     return () => { alive = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -168,7 +187,7 @@ export default function SelfStudyLearn({ record, onClose }) {
         {note && <p className="ss-note" role="status">{note}</p>}
         {saveError && <div className="ss-error" role="alert"><p>{saveError}</p></div>}
         {verifyNote && <p className="ss-note" role="status">{verifyNote}</p>}
-        {scenes.length > 0 && <Summary summary={assessmentSummary(history, scenes, verifiedKeys)} />}
+        {scenes.length > 0 && <Summary summary={assessmentSummary(history, scenes, verifiedKeys)} approvedCount={scenes.filter(entry => approved[entry.scene_id]).length} total={scenes.length} />}
         {scenes.length === 0 && <p className="ss-note">Chưa có Cảnh nào học được. Dựng Cảnh ở workspace trước.</p>}
         {scene && (
           <>
@@ -179,7 +198,8 @@ export default function SelfStudyLearn({ record, onClose }) {
             </nav>
             <article aria-label={`Phần ${scene.title}`}>
               <h2>{scene.title}</h2>
-              <p className="ss-note">{STAGE_TEXT[scene.stage] ?? ''}{scene.status === 'needs_review' ? ' · Bản nháp, chưa được kiểm hết' : ''}{scene.origin === 'ai' ? ' · Do AI tạo, chưa được giáo viên xác nhận' : ''}</p>
+              <p className="ss-note">{STAGE_TEXT[scene.stage] ?? ''}{scene.status === 'needs_review' ? ' · Bản nháp, chưa được kiểm hết' : ''}</p>
+              <p className="ss-note" aria-label="Nguồn gốc và duyệt">{`Nguồn: ${scene.origin === 'ai' ? 'AI tạo' : scene.origin === 'manual' ? 'đã sửa tay' : 'nhập từ bài cũ'} · ${reviewText(scene, approved[scene.scene_id])}`}</p>
               {block?.kind === 'question'
                 ? <Question key={block.question.question_id} scene={scene} question={block.question} history={history} verified={!block.question.equivalent_of && verifiedKeys.has(`${block.question.question_id}:${block.question.question_fingerprint}`)} proof={proofs[block.question.question_id]} verifying={verifying} onChange={change} />
                 : block && <Block block={block} />}
