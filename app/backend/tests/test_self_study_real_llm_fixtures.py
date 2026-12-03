@@ -64,3 +64,19 @@ def test_prompt_v2_answers_get_figures_through_and_claims_judged_per_question(ca
     got = {"proved": sum(bool(q["evidence"]) for q in questions), "blocked": sum(bool(q.get("blocked")) for q in questions),
            "practice": sum(not q["evidence"] and not q.get("blocked") for q in questions)}
     assert got == case["expect_questions"]
+
+
+def test_a_claim_with_the_wrong_kind_blocks_only_that_question_and_binding_cannot_tell_it_apart():
+    """Real answer: «Đạo hàm bậc hai của y = x^5» with the right answer 20x^3 but the claim labelled `derivative` (first derivative).
+    The gate proves that claim false, so the question is blocked alone (T08.AC04). The binding check cannot save it: the prompt names
+    the function, says "đạo hàm", and the option shows exactly the claimed expression. Order and spec are unchanged (owner decision, see handoff)."""
+    from lessonai.services.self_study.assessment import assess_question, binding_problem
+    case = next(c for c in RESPONSES if c["call"] == "v2-1")
+    draft = ScenesDraft.model_validate_json(cleaned(case))
+    question = next(b.question.model_dump() for s in draft.scenes for b in s.blocks
+                    if b.kind == "question" and "bậc hai" in b.question.prompt)
+    claim = next(o["claim"] for o in question["options"] if o["option_id"] == question["answer_option_id"])
+    assert claim["kind"] == "derivative" and claim["expression"] == "20*x^3"
+    assert binding_problem(question, claim) is None
+    problem, proof = assess_question(question)
+    assert proof is None and problem.startswith("Đáp án: Cổng toán chứng minh là sai")
