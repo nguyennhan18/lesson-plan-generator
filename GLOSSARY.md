@@ -150,3 +150,63 @@ _Avoid_: worksheet, phiếu bài tập
 **Nguồn đã duyệt**:
 Đơn vị nội dung SGK mà một người duyệt thật đã chấp thuận; chỉ nguồn này mới được đưa vào ngữ cảnh cho AI.
 _Avoid_: corpus, dữ liệu RAG
+
+## Tự học — thuật ngữ đã thống nhất cho định hướng mới
+
+Các thuật ngữ dưới đây ghi nhận hướng tự học đã thống nhất ngày 02/12/2026. Các định nghĩa Bài giảng, Mục dàn ý và Hoạt động ở trên vẫn mô tả sản phẩm soạn dạy hiện hành; việc thay thế chúng đang được thảo luận trong [hồ sơ thiết kế tự học](project-management/phases/discussion_flexible_course_generation_2026-12-02.md).
+
+**Bài học**:
+Đơn vị nội dung học có mục tiêu và kiến thức đầu vào, có thể học độc lập hoặc thuộc một **Khóa học**; không bắt buộc tương ứng một tiết dạy hay một thời lượng cố định.
+_Avoid_: tiết học (khi nói về đơn vị nội dung), slide
+
+**Khóa học**:
+Tập hợp có thứ tự các **Bài học**, cùng phục vụ mục tiêu học tập chung và nêu các kiến thức cần biết trước.
+_Avoid_: Bộ slide, kho tài liệu nguồn
+
+**Trợ giảng AI**:
+Vai trò AI tạo hoặc giải thích nội dung học; nguồn tạo bởi Trợ giảng AI vẫn được ghi nhận khi nội dung có **Xác nhận chuyên môn** của giáo viên.
+_Avoid_: Giáo viên AI (trong định hướng hiện tại), giáo viên đã duyệt
+
+**Tiến độ học**:
+Thông tin về các phần của **Bài học** người học đã đi qua và các hoạt động đã thực hiện; khác với kết luận người học đã nắm vững kiến thức.
+_Avoid_: tiến độ soạn bài, độ thành thạo
+
+**Lượt trả lời**:
+Một lần người học đưa ra câu trả lời cho một câu hỏi, được phân biệt với các lần trả lời khác và với việc đã xem **Gợi ý** hay **Lời giải**.
+_Avoid_: phiếu bình chọn của lớp, kết quả cuối cùng (khi nói về cả quá trình)
+
+**Gợi ý**:
+Hướng dẫn từng mức giúp người học tự tìm bước tiếp theo trước khi xem **Lời giải** đầy đủ.
+_Avoid_: đáp án, lời giải đầy đủ
+
+**Lời giải**:
+Các bước giải thích cách đi từ đề bài và điều kiện đến đáp án; việc đã xem Lời giải không chứng minh người học tự giải được bài.
+_Avoid_: đáp án (khi chỉ có kết quả cuối cùng), bằng chứng đã thành thạo
+
+**Chế độ học (Learn)**:
+Chế độ toàn màn hình để học **Bài học** đang mở từ Bàn làm việc; người học quay lại Bàn làm việc rồi tiếp tục học với **Tiến độ học** và ngữ cảnh đã giữ.
+_Avoid_: khóa học thứ hai, bản sao bài học
+
+**Ảnh trích nguồn**:
+Hình lấy từ tài liệu nguồn, gồm ảnh nhúng hoặc vùng cắt từ trang gốc, để sử dụng trong **Bài học**; phải giữ thông tin nguồn và vị trí khi xác định được, nhưng không mặc nhiên là hình đã được duyệt hay kiểm chứng.
+_Avoid_: ảnh đã kiểm chứng, hình AI
+
+**Ảnh minh họa AI**:
+Ảnh do AI tạo để minh họa nội dung; ảnh có số liệu, nhãn hoặc sơ đồ kiến thức mang trạng thái “Minh họa, cần đối chiếu nguồn” cho đến khi có người xác nhận.
+_Avoid_: Hình tương tác, hình toán đã kiểm chứng
+
+**Xác nhận đề bài**:
+Việc người học xem, sửa và xác nhận hàm số, miền xét và các điều kiện mà hệ thống đã hiểu trước khi tính toán; không thay thế **Xác nhận chuyên môn** hoặc trạng thái **`verified`** của kết quả.
+_Avoid_: đã xác nhận (khi không rõ xác nhận đầu vào hay kết quả), máy đã kiểm chứng
+
+**Tác vụ tạo bài**:
+Công việc tạo một phạm vi **Bài học** và nội dung đã chọn, có trạng thái và các phần đã hoàn tất để tiếp tục theo dõi hoặc thử lại phần lỗi mà không tạo lại phần đã xong.
+_Avoid_: lượt mở trang, lượt học, một lần gọi AI
+
+**Đáp án chưa xác minh**:
+Đáp án chưa đủ căn cứ máy kiểm chứng trong phạm vi hỗ trợ hoặc giáo viên duyệt; người học vẫn có thể luyện và lưu **Lượt trả lời**, nhưng kết quả không được tính là đúng, sai hoặc không điểm trong đánh giá.
+_Avoid_: đáp án sai, 0 điểm, kết quả đã kiểm chứng
+
+**Đã xem lời giải**:
+Dấu ghi nhận người học đã mở phần **Lời giải** khi hệ thống thực sự ghi nhận được hành động đó; không suy ra từ việc đã nộp bài, đã chấm hoặc lời giải có sẵn trên trang, và không chứng minh người học đã hiểu.
+_Avoid_: đã chấm, đã nắm bài, đã tự giải đúng

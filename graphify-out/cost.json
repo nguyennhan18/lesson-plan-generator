@@ -1,0 +1,26 @@
+{
+  "runs": [
+    {
+      "date": "2026-11-27T02:38:45.101166+00:00",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "subagent_total_tokens": 705703,
+      "note": "input/output split not available from subagent usage; total across 3 extraction subagents",
+      "files": 208
+    },
+    {
+      "date": "2026-11-27T02:58:11.780665+00:00",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "files": 208
+    },
+    {
+      "date": "2026-11-27T08:11:29.384228+00:00",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "files": 208
+    }
+  ],
+  "total_input_tokens": 0,
+  "total_output_tokens": 0
+}

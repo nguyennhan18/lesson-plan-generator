@@ -1,0 +1,1250 @@
+{
+  ".github/workflows/ci.yml": {
+    "mtime": 1795638082.7004416,
+    "seen": 1795747125.096844,
+    "ast_hash": "a776f403f0d23777bedff69a793e3cea",
+    "semantic_hash": "a776f403f0d23777bedff69a793e3cea"
+  },
+  "app/backend/pyproject.toml": {
+    "mtime": 1795645071.9696088,
+    "seen": 1795747125.096849,
+    "ast_hash": "9c47eb8ce3b782b5bd21f1a7db97bf19",
+    "semantic_hash": "9c47eb8ce3b782b5bd21f1a7db97bf19"
+  },
+  "app/backend/src/lessonai/__init__.py": {
+    "mtime": 1793595040.8845422,
+    "seen": 1795747125.0968509,
+    "ast_hash": "d99263992191214d2fe3edb3690ddafd",
+    "semantic_hash": "d99263992191214d2fe3edb3690ddafd"
+  },
+  "app/backend/src/lessonai/api/__init__.py": {
+    "mtime": 1793595041.031148,
+    "seen": 1795747125.096852,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "app/backend/src/lessonai/api/routes/__init__.py": {
+    "mtime": 1793595041.0782053,
+    "seen": 1795747125.096853,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "app/backend/src/lessonai/api/routes/chat.py": {
+    "mtime": 1795644780.249107,
+    "seen": 1795747125.096854,
+    "ast_hash": "52680aa69b7b139ebe64eae71da32228",
+    "semantic_hash": "52680aa69b7b139ebe64eae71da32228"
+  },
+  "app/backend/src/lessonai/api/routes/curriculum.py": {
+    "mtime": 1795619681.3352928,
+    "seen": 1795747125.096855,
+    "ast_hash": "8b6c074ef35c6c78071be66a08fea4ca",
+    "semantic_hash": "8b6c074ef35c6c78071be66a08fea4ca"
+  },
+  "app/backend/src/lessonai/api/routes/exports.py": {
+    "mtime": 1795644780.252567,
+    "seen": 1795747125.096855,
+    "ast_hash": "6ad172027a5ed62a31aaa635edd90071",
+    "semantic_hash": "6ad172027a5ed62a31aaa635edd90071"
+  },
+  "app/backend/src/lessonai/api/routes/geometry.py": {
+    "mtime": 1795619681.3359041,
+    "seen": 1795747125.096856,
+    "ast_hash": "e62fb1e6187e3dad0e638b74893fe52a",
+    "semantic_hash": "e62fb1e6187e3dad0e638b74893fe52a"
+  },
+  "app/backend/src/lessonai/api/routes/ingest.py": {
+    "mtime": 1795644780.2543185,
+    "seen": 1795747125.096857,
+    "ast_hash": "60d7ab3c752af36c64f2e6b76c24c428",
+    "semantic_hash": "60d7ab3c752af36c64f2e6b76c24c428"
+  },
+  "app/backend/src/lessonai/api/routes/lesson_plan.py": {
+    "mtime": 1795634030.6888833,
+    "seen": 1795747125.096858,
+    "ast_hash": "44914212dfef7bc07fb9cf88fee524dc",
+    "semantic_hash": "44914212dfef7bc07fb9cf88fee524dc"
+  },
+  "app/backend/src/lessonai/api/routes/math_spec.py": {
+    "mtime": 1795644780.2555559,
+    "seen": 1795747125.096859,
+    "ast_hash": "75700a5ed23500234a51571f61195b8f",
+    "semantic_hash": "75700a5ed23500234a51571f61195b8f"
+  },
+  "app/backend/src/lessonai/api/routes/presentation.py": {
+    "mtime": 1795644324.7653637,
+    "seen": 1795747125.096859,
+    "ast_hash": "37063348e605b56285052eb0b0413e3b",
+    "semantic_hash": "37063348e605b56285052eb0b0413e3b"
+  },
+  "app/backend/src/lessonai/api/routes/quality.py": {
+    "mtime": 1795644851.1064758,
+    "seen": 1795747125.09686,
+    "ast_hash": "ca78bd2cb21e64dc17f599c43f253d7f",
+    "semantic_hash": "ca78bd2cb21e64dc17f599c43f253d7f"
+  },
+  "app/backend/src/lessonai/api/routes/slides.py": {
+    "mtime": 1795644780.2641091,
+    "seen": 1795747125.096861,
+    "ast_hash": "abd3627e226abc60ffdca4e8db7448c6",
+    "semantic_hash": "abd3627e226abc60ffdca4e8db7448c6"
+  },
+  "app/backend/src/lessonai/api/routes/system.py": {
+    "mtime": 1795633882.9731836,
+    "seen": 1795747125.0968618,
+    "ast_hash": "49ce9ae165605cd44ec6ce5bb39499a4",
+    "semantic_hash": "49ce9ae165605cd44ec6ce5bb39499a4"
+  },
+  "app/backend/src/lessonai/api/routes/validation.py": {
+    "mtime": 1795667940.1348352,
+    "seen": 1795747125.0968618,
+    "ast_hash": "0e339eaadf5071397f3443b6baf60931",
+    "semantic_hash": "0e339eaadf5071397f3443b6baf60931"
+  },
+  "app/backend/src/lessonai/api/routes/visuals.py": {
+    "mtime": 1795644780.272474,
+    "seen": 1795747125.096863,
+    "ast_hash": "dbcb1fdea89787df8bcc31bcd6f13664",
+    "semantic_hash": "dbcb1fdea89787df8bcc31bcd6f13664"
+  },
+  "app/backend/src/lessonai/api/routes/web.py": {
+    "mtime": 1793595041.0771909,
+    "seen": 1795747125.096864,
+    "ast_hash": "cfa9642757f007c58f94f6eaae599dba",
+    "semantic_hash": "cfa9642757f007c58f94f6eaae599dba"
+  },
+  "app/backend/src/lessonai/core/__init__.py": {
+    "mtime": 1793595040.8945234,
+    "seen": 1795747125.096865,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "app/backend/src/lessonai/core/config.py": {
+    "mtime": 1795638015.7197957,
+    "seen": 1795747125.096865,
+    "ast_hash": "650aa07848e58426769161cd82ab2b9e",
+    "semantic_hash": "650aa07848e58426769161cd82ab2b9e"
+  },
+  "app/backend/src/lessonai/core/feature_availability.py": {
+    "mtime": 1793601765.7787638,
+    "seen": 1795747125.0968661,
+    "ast_hash": "6a7a8d50105fcca416df85f9c805b2e6",
+    "semantic_hash": "6a7a8d50105fcca416df85f9c805b2e6"
+  },
+  "app/backend/src/lessonai/core/hashing.py": {
+    "mtime": 1795633882.973464,
+    "seen": 1795747125.096867,
+    "ast_hash": "0ef530ded057cf3ef97feb4d509ab0e0",
+    "semantic_hash": "0ef530ded057cf3ef97feb4d509ab0e0"
+  },
+  "app/backend/src/lessonai/core/ingress.py": {
+    "mtime": 1795619681.337483,
+    "seen": 1795747125.096868,
+    "ast_hash": "f6fc88a63ef98f19849ced4b93433825",
+    "semantic_hash": "f6fc88a63ef98f19849ced4b93433825"
+  },
+  "app/backend/src/lessonai/core/ownership.py": {
+    "mtime": 1795619681.337758,
+    "seen": 1795747125.096868,
+    "ast_hash": "0a02d15c9ed1ae4f17102ca1c0f9faf5",
+    "semantic_hash": "0a02d15c9ed1ae4f17102ca1c0f9faf5"
+  },
+  "app/backend/src/lessonai/core/render_runtime.py": {
+    "mtime": 1793601765.7811232,
+    "seen": 1795747125.0968692,
+    "ast_hash": "fe486675caf9b5a212fd6f46ba3b6fa9",
+    "semantic_hash": "fe486675caf9b5a212fd6f46ba3b6fa9"
+  },
+  "app/backend/src/lessonai/core/signing.py": {
+    "mtime": 1795633882.9738975,
+    "seen": 1795747125.09687,
+    "ast_hash": "39d5522e067b9bb1eaee32bd171badfb",
+    "semantic_hash": "39d5522e067b9bb1eaee32bd171badfb"
+  },
+  "app/backend/src/lessonai/exporters/__init__.py": {
+    "mtime": 1793595040.9718835,
+    "seen": 1795747125.096871,
+    "ast_hash": "a0788449f4edd87fa016d4101e6fe73a",
+    "semantic_hash": "a0788449f4edd87fa016d4101e6fe73a"
+  },
+  "app/backend/src/lessonai/exporters/docx_exporter.py": {
+    "mtime": 1795644886.2426271,
+    "seen": 1795747125.096871,
+    "ast_hash": "c152bd259ae700277b4334e5a5ec1a50",
+    "semantic_hash": "c152bd259ae700277b4334e5a5ec1a50"
+  },
+  "app/backend/src/lessonai/exporters/dual_package_exporter.py": {
+    "mtime": 1795644780.2941995,
+    "seen": 1795747125.0968719,
+    "ast_hash": "bbab87b70769cd92a76694d16f5dc633",
+    "semantic_hash": "bbab87b70769cd92a76694d16f5dc633"
+  },
+  "app/backend/src/lessonai/exporters/slide_exporter.py": {
+    "mtime": 1795644841.9771495,
+    "seen": 1795747125.096873,
+    "ast_hash": "daad6c83e956788291321368dfd08048",
+    "semantic_hash": "daad6c83e956788291321368dfd08048"
+  },
+  "app/backend/src/lessonai/llm/__init__.py": {
+    "mtime": 1793595040.8941333,
+    "seen": 1795747125.096873,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "app/backend/src/lessonai/llm/gateway.py": {
+    "mtime": 1795634030.9862645,
+    "seen": 1795747125.096874,
+    "ast_hash": "59159a59a92da51d5fcca8e0f5489764",
+    "semantic_hash": "59159a59a92da51d5fcca8e0f5489764"
+  },
+  "app/backend/src/lessonai/llm/tracing.py": {
+    "mtime": 1795634030.7256877,
+    "seen": 1795747125.096875,
+    "ast_hash": "620f5c6f3fdbaba59061824ee585a440",
+    "semantic_hash": "620f5c6f3fdbaba59061824ee585a440"
+  },
+  "app/backend/src/lessonai/main.py": {
+    "mtime": 1795644780.3401687,
+    "seen": 1795747125.0968761,
+    "ast_hash": "e8feb6f217c1cf43e60cc05131ec582c",
+    "semantic_hash": "e8feb6f217c1cf43e60cc05131ec582c"
+  },
+  "app/backend/src/lessonai/parsers/__init__.py": {
+    "mtime": 1793595040.886935,
+    "seen": 1795747125.0968761,
+    "ast_hash": "8247fd996f96886f9f5d8a09dea1eb01",
+    "semantic_hash": "8247fd996f96886f9f5d8a09dea1eb01"
+  },
+  "app/backend/src/lessonai/parsers/common.py": {
+    "mtime": 1793595040.8893633,
+    "seen": 1795747125.096877,
+    "ast_hash": "d36ccf76714dbda2541d1e1b8d9abe85",
+    "semantic_hash": "d36ccf76714dbda2541d1e1b8d9abe85"
+  },
+  "app/backend/src/lessonai/parsers/docx_parser.py": {
+    "mtime": 1795638452.5841808,
+    "seen": 1795747125.096878,
+    "ast_hash": "1554235d1e7af6804b065d46c8038ef2",
+    "semantic_hash": "1554235d1e7af6804b065d46c8038ef2"
+  },
+  "app/backend/src/lessonai/parsers/office_math.py": {
+    "mtime": 1795633882.983599,
+    "seen": 1795747125.096878,
+    "ast_hash": "34e4903972371bed357382b1d159978d",
+    "semantic_hash": "34e4903972371bed357382b1d159978d"
+  },
+  "app/backend/src/lessonai/parsers/pptx_parser.py": {
+    "mtime": 1795638452.5846443,
+    "seen": 1795747125.096879,
+    "ast_hash": "8fc5a9010afba1552803154d98dbb7eb",
+    "semantic_hash": "8fc5a9010afba1552803154d98dbb7eb"
+  },
+  "app/backend/src/lessonai/prompts/__init__.py": {
+    "mtime": 1793595041.0179272,
+    "seen": 1795747125.0968802,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "app/backend/src/lessonai/prompts/lesson_plan.py": {
+    "mtime": 1793595041.0190854,
+    "seen": 1795747125.096881,
+    "ast_hash": "5dc9747d2cd81305e704b31213bf8eba",
+    "semantic_hash": "5dc9747d2cd81305e704b31213bf8eba"
+  },
+  "app/backend/src/lessonai/prompts/roles.py": {
+    "mtime": 1795716360.5214124,
+    "seen": 1795747125.096881,
+    "ast_hash": "ec8d944c06206f877eedef10a557fbc1",
+    "semantic_hash": "ec8d944c06206f877eedef10a557fbc1"
+  },
+  "app/backend/src/lessonai/prompts/slides.py": {
+    "mtime": 1795619681.3406124,
+    "seen": 1795747125.0968819,
+    "ast_hash": "02c5588ece4bd5944b9b93f1f905f8d9",
+    "semantic_hash": "02c5588ece4bd5944b9b93f1f905f8d9"
+  },
+  "app/backend/src/lessonai/prompts/validation.py": {
+    "mtime": 1793595041.0309875,
+    "seen": 1795747125.096883,
+    "ast_hash": "c4e9dd117da9a1b19aef0b2c7ebdf2c1",
+    "semantic_hash": "c4e9dd117da9a1b19aef0b2c7ebdf2c1"
+  },
+  "app/backend/src/lessonai/rag/__init__.py": {
+    "mtime": 1793595041.0102499,
+    "seen": 1795747125.096884,
+    "ast_hash": "d4ad4d0591ceb13d00e9769865f1b0fc",
+    "semantic_hash": "d4ad4d0591ceb13d00e9769865f1b0fc"
+  },
+  "app/backend/src/lessonai/rag/content_units.py": {
+    "mtime": 1795633882.9776351,
+    "seen": 1795747125.096885,
+    "ast_hash": "006a3bddcfa35f606a99e0903e35783f",
+    "semantic_hash": "006a3bddcfa35f606a99e0903e35783f"
+  },
+  "app/backend/src/lessonai/rag/context_builder.py": {
+    "mtime": 1795619681.3411965,
+    "seen": 1795747125.096885,
+    "ast_hash": "ef5db22602483eb59f4342d1691424a6",
+    "semantic_hash": "ef5db22602483eb59f4342d1691424a6"
+  },
+  "app/backend/src/lessonai/rag/curriculum_registry.py": {
+    "mtime": 1795619681.3415935,
+    "seen": 1795747125.096886,
+    "ast_hash": "15e3451179ddaac0764feb3efa59528b",
+    "semantic_hash": "15e3451179ddaac0764feb3efa59528b"
+  },
+  "app/backend/src/lessonai/rag/retriever.py": {
+    "mtime": 1795633882.9779706,
+    "seen": 1795747125.096887,
+    "ast_hash": "b942881235207acc9de040db98760fec",
+    "semantic_hash": "b942881235207acc9de040db98760fec"
+  },
+  "app/backend/src/lessonai/schemas/__init__.py": {
+    "mtime": 1795637001.5695696,
+    "seen": 1795747125.096887,
+    "ast_hash": "e32e60f2200b26fe9a756c52c54f49da",
+    "semantic_hash": "e32e60f2200b26fe9a756c52c54f49da"
+  },
+  "app/backend/src/lessonai/schemas/chain_schemas.py": {
+    "mtime": 1795634030.7700677,
+    "seen": 1795747125.096888,
+    "ast_hash": "7faa503dbb7b1d86a2b4bcded5695da8",
+    "semantic_hash": "7faa503dbb7b1d86a2b4bcded5695da8"
+  },
+  "app/backend/src/lessonai/schemas/content_blocks.py": {
+    "mtime": 1795619681.342468,
+    "seen": 1795747125.096889,
+    "ast_hash": "b73e86496762ce0088fd85edeeca1d14",
+    "semantic_hash": "b73e86496762ce0088fd85edeeca1d14"
+  },
+  "app/backend/src/lessonai/schemas/lesson_review.py": {
+    "mtime": 1795619681.3425596,
+    "seen": 1795747125.0968902,
+    "ast_hash": "7d5d1a8ba063d7114bc44146ca79f1a9",
+    "semantic_hash": "7d5d1a8ba063d7114bc44146ca79f1a9"
+  },
+  "app/backend/src/lessonai/schemas/math_spec_schema.py": {
+    "mtime": 1795633882.9786499,
+    "seen": 1795747125.0968902,
+    "ast_hash": "21c016194b7982e6b01d95c0f7c78e7e",
+    "semantic_hash": "21c016194b7982e6b01d95c0f7c78e7e"
+  },
+  "app/backend/src/lessonai/schemas/provenance.py": {
+    "mtime": 1795619681.3426583,
+    "seen": 1795747125.096891,
+    "ast_hash": "482d0837bbfa3aec2611710ab18b4448",
+    "semantic_hash": "482d0837bbfa3aec2611710ab18b4448"
+  },
+  "app/backend/src/lessonai/schemas/schemas.py": {
+    "mtime": 1795634030.7877343,
+    "seen": 1795747125.0968919,
+    "ast_hash": "9cf96f01056635dfa28c20ebf7e6fa56",
+    "semantic_hash": "9cf96f01056635dfa28c20ebf7e6fa56"
+  },
+  "app/backend/src/lessonai/schemas/slide_schema.py": {
+    "mtime": 1795644324.7699907,
+    "seen": 1795747125.0968919,
+    "ast_hash": "82668b93bfa677fae0ae76b46379eb3d",
+    "semantic_hash": "82668b93bfa677fae0ae76b46379eb3d"
+  },
+  "app/backend/src/lessonai/schemas/workbench_outline.py": {
+    "mtime": 1795644324.7704165,
+    "seen": 1795747125.0968928,
+    "ast_hash": "975131e92be86bb1009a65981e9532b7",
+    "semantic_hash": "975131e92be86bb1009a65981e9532b7"
+  },
+  "app/backend/src/lessonai/schemas/workbench_slides.py": {
+    "mtime": 1795633882.979492,
+    "seen": 1795747125.096894,
+    "ast_hash": "df4f27563fa8658c6b0d1ea203d89c78",
+    "semantic_hash": "df4f27563fa8658c6b0d1ea203d89c78"
+  },
+  "app/backend/src/lessonai/services/__init__.py": {
+    "mtime": 1793595041.0376894,
+    "seen": 1795747125.096895,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "app/backend/src/lessonai/services/analytics.py": {
+    "mtime": 1795619681.3438854,
+    "seen": 1795747125.096895,
+    "ast_hash": "df997cfcd2ff688d02a6b5c32542967a",
+    "semantic_hash": "df997cfcd2ff688d02a6b5c32542967a"
+  },
+  "app/backend/src/lessonai/services/assistant/__init__.py": {
+    "mtime": 1795644765.5219793,
+    "seen": 1795747125.096896,
+    "ast_hash": "ef0eb253e88e9b70d5fb1c70fd960918",
+    "semantic_hash": "ef0eb253e88e9b70d5fb1c70fd960918"
+  },
+  "app/backend/src/lessonai/services/assistant/copilot.py": {
+    "mtime": 1795644780.4101467,
+    "seen": 1795747125.0968971,
+    "ast_hash": "21a2ace94efafb5073abc85e9b2fa8f0",
+    "semantic_hash": "21a2ace94efafb5073abc85e9b2fa8f0"
+  },
+  "app/backend/src/lessonai/services/assistant/workbench_assistant.py": {
+    "mtime": 1795644324.773129,
+    "seen": 1795747125.0968971,
+    "ast_hash": "8267153d829ac72a70ceabbd9aa7999f",
+    "semantic_hash": "8267153d829ac72a70ceabbd9aa7999f"
+  },
+  "app/backend/src/lessonai/services/generation/__init__.py": {
+    "mtime": 1793595041.063557,
+    "seen": 1795747125.096898,
+    "ast_hash": "6c6936fd2adb2383f215ee03cdfec5d9",
+    "semantic_hash": "6c6936fd2adb2383f215ee03cdfec5d9"
+  },
+  "app/backend/src/lessonai/services/generation/lesson_plan.py": {
+    "mtime": 1795644780.4201484,
+    "seen": 1795747125.096899,
+    "ast_hash": "76e515d8d10d6e754f68c37fdf52c3b7",
+    "semantic_hash": "76e515d8d10d6e754f68c37fdf52c3b7"
+  },
+  "app/backend/src/lessonai/services/generation/outline.py": {
+    "mtime": 1795634030.8245382,
+    "seen": 1795747125.096899,
+    "ast_hash": "7970530a40f4fb4c63d8266474cd9885",
+    "semantic_hash": "7970530a40f4fb4c63d8266474cd9885"
+  },
+  "app/backend/src/lessonai/services/generation/outline_contract.py": {
+    "mtime": 1795644780.424902,
+    "seen": 1795747125.0969,
+    "ast_hash": "5acfc8c6d47f945936d1e034cb65a454",
+    "semantic_hash": "5acfc8c6d47f945936d1e034cb65a454"
+  },
+  "app/backend/src/lessonai/services/generation/slides.py": {
+    "mtime": 1795644780.4326887,
+    "seen": 1795747125.0969012,
+    "ast_hash": "c2ce14f7716b06ad09612d4c24d3e526",
+    "semantic_hash": "c2ce14f7716b06ad09612d4c24d3e526"
+  },
+  "app/backend/src/lessonai/services/generation/workbench_lesson_plan.py": {
+    "mtime": 1795716360.5223868,
+    "seen": 1795747125.096902,
+    "ast_hash": "81a12e4a6dac004933b6767f58021b05",
+    "semantic_hash": "81a12e4a6dac004933b6767f58021b05"
+  },
+  "app/backend/src/lessonai/services/generation/workbench_outline.py": {
+    "mtime": 1795644780.4366965,
+    "seen": 1795747125.096902,
+    "ast_hash": "0f6761f643f69e983afbc28d9081fd1a",
+    "semantic_hash": "0f6761f643f69e983afbc28d9081fd1a"
+  },
+  "app/backend/src/lessonai/services/generation/workbench_slides.py": {
+    "mtime": 1795716360.5228486,
+    "seen": 1795747125.0969028,
+    "ast_hash": "938750e6b73ff9b5abd6a9240e13e379",
+    "semantic_hash": "938750e6b73ff9b5abd6a9240e13e379"
+  },
+  "app/backend/src/lessonai/services/jobs.py": {
+    "mtime": 1795644780.4431388,
+    "seen": 1795747125.096904,
+    "ast_hash": "c3c9219ba5b2a7953f0ffa1de5a2f511",
+    "semantic_hash": "c3c9219ba5b2a7953f0ffa1de5a2f511"
+  },
+  "app/backend/src/lessonai/services/math/__init__.py": {
+    "mtime": 1795644765.5191097,
+    "seen": 1795747125.096904,
+    "ast_hash": "94855190ad5f9b47864e9b8e24935203",
+    "semantic_hash": "94855190ad5f9b47864e9b8e24935203"
+  },
+  "app/backend/src/lessonai/services/math/math_expression.py": {
+    "mtime": 1793649882.6114476,
+    "seen": 1795747125.096905,
+    "ast_hash": "fe871e1c3b0f29abb5cc655006489c39",
+    "semantic_hash": "fe871e1c3b0f29abb5cc655006489c39"
+  },
+  "app/backend/src/lessonai/services/math/math_spec.py": {
+    "mtime": 1795644780.450669,
+    "seen": 1795747125.096906,
+    "ast_hash": "290634aceceb9198d98df3e69fbce0e9",
+    "semantic_hash": "290634aceceb9198d98df3e69fbce0e9"
+  },
+  "app/backend/src/lessonai/services/math/math_worker.py": {
+    "mtime": 1795644780.4645934,
+    "seen": 1795747125.096907,
+    "ast_hash": "43055ecd14dc51d70869da60d5ce0ffd",
+    "semantic_hash": "43055ecd14dc51d70869da60d5ce0ffd"
+  },
+  "app/backend/src/lessonai/services/quality/__init__.py": {
+    "mtime": 1795644765.5133095,
+    "seen": 1795747125.096907,
+    "ast_hash": "70f8ad2ec873149bb4c3e5eb28be4c86",
+    "semantic_hash": "70f8ad2ec873149bb4c3e5eb28be4c86"
+  },
+  "app/backend/src/lessonai/services/quality/acceptance.py": {
+    "mtime": 1795644826.6575375,
+    "seen": 1795747125.096908,
+    "ast_hash": "6a0e91be3f92e9d3361fc0ad8deb0662",
+    "semantic_hash": "6a0e91be3f92e9d3361fc0ad8deb0662"
+  },
+  "app/backend/src/lessonai/services/quality/artifact_provenance.py": {
+    "mtime": 1795644780.4661071,
+    "seen": 1795747125.096909,
+    "ast_hash": "8f1a5d5c112d2ec7fe69435820c48909",
+    "semantic_hash": "8f1a5d5c112d2ec7fe69435820c48909"
+  },
+  "app/backend/src/lessonai/services/quality/content_blocks.py": {
+    "mtime": 1795619681.3443623,
+    "seen": 1795747125.09691,
+    "ast_hash": "796c5c6395a5467f8a895ce2c73269bf",
+    "semantic_hash": "796c5c6395a5467f8a895ce2c73269bf"
+  },
+  "app/backend/src/lessonai/services/quality/content_quality.py": {
+    "mtime": 1795644780.4694834,
+    "seen": 1795747125.09691,
+    "ast_hash": "d5ea7b3639500184e7b21b50d4e628af",
+    "semantic_hash": "d5ea7b3639500184e7b21b50d4e628af"
+  },
+  "app/backend/src/lessonai/services/quality/expert_confirmation.py": {
+    "mtime": 1795633882.9802988,
+    "seen": 1795747125.0969112,
+    "ast_hash": "4b1aa5e4baaf7824ed4f40ea3213cf5d",
+    "semantic_hash": "4b1aa5e4baaf7824ed4f40ea3213cf5d"
+  },
+  "app/backend/src/lessonai/services/quality/lesson_quality.py": {
+    "mtime": 1795644780.472411,
+    "seen": 1795747125.096912,
+    "ast_hash": "1be9a12afc63e751cd6ad4723be43016",
+    "semantic_hash": "1be9a12afc63e751cd6ad4723be43016"
+  },
+  "app/backend/src/lessonai/services/quality/validation.py": {
+    "mtime": 1795644780.4890864,
+    "seen": 1795747125.096912,
+    "ast_hash": "b3355eeaa5f9376b03635effd3210000",
+    "semantic_hash": "b3355eeaa5f9376b03635effd3210000"
+  },
+  "app/backend/src/lessonai/services/quality/visual_requirements.py": {
+    "mtime": 1795644780.4923964,
+    "seen": 1795747125.0969138,
+    "ast_hash": "070dbd168a32df9cc235509bb66ea7a2",
+    "semantic_hash": "070dbd168a32df9cc235509bb66ea7a2"
+  },
+  "app/backend/src/lessonai/services/quality/workbench_quality.py": {
+    "mtime": 1795644780.496588,
+    "seen": 1795747125.0969138,
+    "ast_hash": "b1c5bd82c6a2cc0ea0fffbf353b6aa8c",
+    "semantic_hash": "b1c5bd82c6a2cc0ea0fffbf353b6aa8c"
+  },
+  "app/backend/src/lessonai/services/uploads.py": {
+    "mtime": 1795644780.4991536,
+    "seen": 1795747125.096915,
+    "ast_hash": "4b81f44cf37abb761020e397c79cb154",
+    "semantic_hash": "4b81f44cf37abb761020e397c79cb154"
+  },
+  "app/backend/src/lessonai/services/visuals/__init__.py": {
+    "mtime": 1795644765.5168421,
+    "seen": 1795747125.096916,
+    "ast_hash": "cdc34d7265235a656f5d7b468942925f",
+    "semantic_hash": "cdc34d7265235a656f5d7b468942925f"
+  },
+  "app/backend/src/lessonai/services/visuals/geometry_scene.py": {
+    "mtime": 1795644780.5027313,
+    "seen": 1795747125.096916,
+    "ast_hash": "f87d6371e3d80cd0e0ddea3259e21633",
+    "semantic_hash": "f87d6371e3d80cd0e0ddea3259e21633"
+  },
+  "app/backend/src/lessonai/services/visuals/graph_generator.py": {
+    "mtime": 1795644780.5050101,
+    "seen": 1795747125.096917,
+    "ast_hash": "10ab84d1f9aab162daf166e5ce025aa4",
+    "semantic_hash": "10ab84d1f9aab162daf166e5ce025aa4"
+  },
+  "app/backend/src/lessonai/services/visuals/latex_render.py": {
+    "mtime": 1795644841.9767241,
+    "seen": 1795747125.096918,
+    "ast_hash": "ec20611fa9eedbb17a38b4bb1110ae61",
+    "semantic_hash": "ec20611fa9eedbb17a38b4bb1110ae61"
+  },
+  "app/backend/src/lessonai/services/visuals/rendering.py": {
+    "mtime": 1795644780.5059907,
+    "seen": 1795747125.096919,
+    "ast_hash": "2d6245ff9c4d670a36bf84a71c7f208b",
+    "semantic_hash": "2d6245ff9c4d670a36bf84a71c7f208b"
+  },
+  "app/backend/src/lessonai/services/visuals/workbench_visuals.py": {
+    "mtime": 1795644780.5172987,
+    "seen": 1795747125.096919,
+    "ast_hash": "cfb02eddd020c9dde3096e9e2b8b2ff6",
+    "semantic_hash": "cfb02eddd020c9dde3096e9e2b8b2ff6"
+  },
+  "app/backend/src/lessonai/tooling/__init__.py": {
+    "mtime": 1795638452.5226777,
+    "seen": 1795747125.09692,
+    "ast_hash": "2addf76ebcfbdd761c48dbb538c00280",
+    "semantic_hash": "2addf76ebcfbdd761c48dbb538c00280"
+  },
+  "app/backend/src/lessonai/tooling/deck_lint.py": {
+    "mtime": 1793595041.040917,
+    "seen": 1795747125.0969212,
+    "ast_hash": "373343548c29c439d758f81a31c2ac8b",
+    "semantic_hash": "373343548c29c439d758f81a31c2ac8b"
+  },
+  "app/backend/src/lessonai/tooling/manifest_corpus_check.py": {
+    "mtime": 1795638452.58508,
+    "seen": 1795747125.0969212,
+    "ast_hash": "97e00a85fffdd5da4261ea3fd92f7f8a",
+    "semantic_hash": "97e00a85fffdd5da4261ea3fd92f7f8a"
+  },
+  "app/backend/src/lessonai/tooling/rag_question_triage.py": {
+    "mtime": 1795633882.9839735,
+    "seen": 1795747125.0969222,
+    "ast_hash": "85d909a136268f2304ecb0111211f8b8",
+    "semantic_hash": "85d909a136268f2304ecb0111211f8b8"
+  },
+  "app/backend/src/lessonai/tooling/retrieval_fixture.py": {
+    "mtime": 1795638467.3890707,
+    "seen": 1795747125.0969229,
+    "ast_hash": "ec301ab2e101e700060df5d48bc12e1e",
+    "semantic_hash": "ec301ab2e101e700060df5d48bc12e1e"
+  },
+  "app/backend/src/lessonai/tooling/retrieval_fixture_runner.py": {
+    "mtime": 1795638452.5851986,
+    "seen": 1795747125.0969238,
+    "ast_hash": "09c4471de3de8e2bbb3f9103dd46ef9c",
+    "semantic_hash": "09c4471de3de8e2bbb3f9103dd46ef9c"
+  },
+  "app/backend/src/lessonai/tooling/slide_remediation.py": {
+    "mtime": 1795638452.585384,
+    "seen": 1795747125.0969238,
+    "ast_hash": "02f0d4aec1ff18865be25b23a641d875",
+    "semantic_hash": "02f0d4aec1ff18865be25b23a641d875"
+  },
+  "app/backend/src/lessonai/utils/__init__.py": {
+    "mtime": 1793595040.983909,
+    "seen": 1795747125.096925,
+    "ast_hash": "a24da3f6707e31bcb2f016ffe0748f5b",
+    "semantic_hash": "a24da3f6707e31bcb2f016ffe0748f5b"
+  },
+  "app/backend/src/lessonai/utils/temp_file_cleaner.py": {
+    "mtime": 1793602458.9932828,
+    "seen": 1795747125.096926,
+    "ast_hash": "fb479c17a61641c6b72cc96e1992afb5",
+    "semantic_hash": "fb479c17a61641c6b72cc96e1992afb5"
+  },
+  "app/backend/src/lessonai/utils/xml_text.py": {
+    "mtime": 1795644826.654118,
+    "seen": 1795747125.096926,
+    "ast_hash": "c2360581de9e4e045f9ccd01e4ea4751",
+    "semantic_hash": "c2360581de9e4e045f9ccd01e4ea4751"
+  },
+  "app/backend/src/main.py": {
+    "mtime": 1793595019.91243,
+    "seen": 1795747125.096927,
+    "ast_hash": "e933b47748ba879aa54df2f975a9ff27",
+    "semantic_hash": "e933b47748ba879aa54df2f975a9ff27"
+  },
+  "app/backend/tests/fixtures/api_contract.json": {
+    "mtime": 1795667949.954027,
+    "seen": 1795747125.096928,
+    "ast_hash": "d65eea21d617432021eb456c91385dfc",
+    "semantic_hash": "d65eea21d617432021eb456c91385dfc"
+  },
+  "app/backend/tests/test_confirmation_signing_key.py": {
+    "mtime": 1795633882.9859374,
+    "seen": 1795747125.096929,
+    "ast_hash": "0b62e9303fab2efa0b122d49820e2cdc",
+    "semantic_hash": "0b62e9303fab2efa0b122d49820e2cdc"
+  },
+  "app/backend/tests/test_day3_parsers.py": {
+    "mtime": 1795633882.986204,
+    "seen": 1795747125.096929,
+    "ast_hash": "f97cd1735e4404614604da4eb96dfdf3",
+    "semantic_hash": "f97cd1735e4404614604da4eb96dfdf3"
+  },
+  "app/backend/tests/test_math_spec_verify.py": {
+    "mtime": 1795633882.986487,
+    "seen": 1795747125.09693,
+    "ast_hash": "fef7ecb8823bee65e7479dee29046220",
+    "semantic_hash": "fef7ecb8823bee65e7479dee29046220"
+  },
+  "app/backend/tests/test_office_math.py": {
+    "mtime": 1795638467.389262,
+    "seen": 1795747125.096931,
+    "ast_hash": "3ed74e6869b7a4359b42323f8a7f8fe5",
+    "semantic_hash": "3ed74e6869b7a4359b42323f8a7f8fe5"
+  },
+  "app/backend/tests/test_phase3_pedagogical_rag.py": {
+    "mtime": 1795635877.2811038,
+    "seen": 1795747125.096931,
+    "ast_hash": "36df3bbac096ead7dfb2aa101161b047",
+    "semantic_hash": "36df3bbac096ead7dfb2aa101161b047"
+  },
+  "app/backend/tests/test_prompt_chaining_and_tracing.py": {
+    "mtime": 1795635224.9172473,
+    "seen": 1795747125.0969322,
+    "ast_hash": "defcd5d8314b6cdc066570ef9fb795db",
+    "semantic_hash": "defcd5d8314b6cdc066570ef9fb795db"
+  },
+  "app/backend/tests/test_rag_question_triage.py": {
+    "mtime": 1795638452.585745,
+    "seen": 1795747125.0969331,
+    "ast_hash": "19a915d080e473d814316c81b362201b",
+    "semantic_hash": "19a915d080e473d814316c81b362201b"
+  },
+  "app/backend/tests/test_remediation_workflows.py": {
+    "mtime": 1795644780.5731578,
+    "seen": 1795747125.0969331,
+    "ast_hash": "5fe6c4a8b595edac2f53a0e115b64ffc",
+    "semantic_hash": "5fe6c4a8b595edac2f53a0e115b64ffc"
+  },
+  "app/backend/tests/test_retrieval_fixture.py": {
+    "mtime": 1795638467.3894396,
+    "seen": 1795747125.0969338,
+    "ast_hash": "37ad4e34a5eb4d720694008bc1f4de0c",
+    "semantic_hash": "37ad4e34a5eb4d720694008bc1f4de0c"
+  },
+  "app/backend/tests/test_workbench_features.py": {
+    "mtime": 1795644780.5841358,
+    "seen": 1795747125.0969348,
+    "ast_hash": "d77a1746e21731017a09d7f8d209a554",
+    "semantic_hash": "d77a1746e21731017a09d7f8d209a554"
+  },
+  "app/backend/tests/test_workbench_outline.py": {
+    "mtime": 1795633882.9890492,
+    "seen": 1795747125.096936,
+    "ast_hash": "71720a097c8c723838ad4bb1383331b9",
+    "semantic_hash": "71720a097c8c723838ad4bb1383331b9"
+  },
+  "app/backend/tests/test_workbench_slides.py": {
+    "mtime": 1795633882.9894454,
+    "seen": 1795747125.096936,
+    "ast_hash": "d29425ebe170a5fe76da6ad7db189768",
+    "semantic_hash": "d29425ebe170a5fe76da6ad7db189768"
+  },
+  "app/frontend/e2e/ban-lam-viec.spec.js": {
+    "mtime": 1795644324.7757766,
+    "seen": 1795747125.096937,
+    "ast_hash": "30f6d1700a67876605ae62436fbac93f",
+    "semantic_hash": "30f6d1700a67876605ae62436fbac93f"
+  },
+  "app/frontend/package.json": {
+    "mtime": 1795633542.1441183,
+    "seen": 1795747125.096938,
+    "ast_hash": "0033f321b4b88cfcd5ff199ecba25662",
+    "semantic_hash": "0033f321b4b88cfcd5ff199ecba25662"
+  },
+  "app/frontend/playwright.config.js": {
+    "mtime": 1795619681.349568,
+    "seen": 1795747125.096939,
+    "ast_hash": "fda20abe4f986dc5abd9a2584c74c72d",
+    "semantic_hash": "fda20abe4f986dc5abd9a2584c74c72d"
+  },
+  "app/frontend/postcss.config.js": {
+    "mtime": 1792075788.306171,
+    "seen": 1795747125.096939,
+    "ast_hash": "ef3ba2a81ba19f8ea5ddf625521e96f0",
+    "semantic_hash": "ef3ba2a81ba19f8ea5ddf625521e96f0"
+  },
+  "app/frontend/src/App.jsx": {
+    "mtime": 1795644324.7761962,
+    "seen": 1795747125.09694,
+    "ast_hash": "4b1a8dda5560e7cca671d18aedeaa879",
+    "semantic_hash": "4b1a8dda5560e7cca671d18aedeaa879"
+  },
+  "app/frontend/src/features/analytics/AnalyticsScreen.jsx": {
+    "mtime": 1795619681.3501902,
+    "seen": 1795747125.096941,
+    "ast_hash": "9cc2f8e077d2cabd71beb7c20506bef1",
+    "semantic_hash": "9cc2f8e077d2cabd71beb7c20506bef1"
+  },
+  "app/frontend/src/features/lesson-plan/LessonPlanEditor.jsx": {
+    "mtime": 1795619681.353347,
+    "seen": 1795747125.096941,
+    "ast_hash": "f1050a366df6fc10cc36a8aee4a68c08",
+    "semantic_hash": "f1050a366df6fc10cc36a8aee4a68c08"
+  },
+  "app/frontend/src/features/workbench/OutlineRequest.jsx": {
+    "mtime": 1795633882.9931738,
+    "seen": 1795747125.0969422,
+    "ast_hash": "cd3d9845654e1bf862d141bf676754ec",
+    "semantic_hash": "cd3d9845654e1bf862d141bf676754ec"
+  },
+  "app/frontend/src/features/workbench/SlideCanvas.jsx": {
+    "mtime": 1795644324.7766507,
+    "seen": 1795747125.0969431,
+    "ast_hash": "b3ad952394ed5f1339ff6b5ceb5a58aa",
+    "semantic_hash": "b3ad952394ed5f1339ff6b5ceb5a58aa"
+  },
+  "app/frontend/src/features/workbench/Workbench.jsx": {
+    "mtime": 1795644324.777409,
+    "seen": 1795747125.0969431,
+    "ast_hash": "3684f3a7846092a66b97a0299b7c1c8b",
+    "semantic_hash": "3684f3a7846092a66b97a0299b7c1c8b"
+  },
+  "app/frontend/src/features/workbench/WorkbenchPresenter.jsx": {
+    "mtime": 1795644324.7779143,
+    "seen": 1795747125.096944,
+    "ast_hash": "97ef8846793245a93b5261a02def9c77",
+    "semantic_hash": "97ef8846793245a93b5261a02def9c77"
+  },
+  "app/frontend/src/features/workbench/WorkbenchVisuals.jsx": {
+    "mtime": 1795644324.7782288,
+    "seen": 1795747125.0969448,
+    "ast_hash": "c62fb7f729b72128d1fd120a9a4ffe69",
+    "semantic_hash": "c62fb7f729b72128d1fd120a9a4ffe69"
+  },
+  "app/frontend/src/features/workbench/workbenchActions.js": {
+    "mtime": 1795644324.778855,
+    "seen": 1795747125.096946,
+    "ast_hash": "af0d0166b81742316dcd0c9d2a9d37f3",
+    "semantic_hash": "af0d0166b81742316dcd0c9d2a9d37f3"
+  },
+  "app/frontend/src/main.jsx": {
+    "mtime": 1795619681.3558009,
+    "seen": 1795747125.096946,
+    "ast_hash": "9ca68ecef6adafac860349275d702eac",
+    "semantic_hash": "9ca68ecef6adafac860349275d702eac"
+  },
+  "app/frontend/src/shared/api/client.js": {
+    "mtime": 1795619681.3561397,
+    "seen": 1795747125.096947,
+    "ast_hash": "b4cae77ba44460a03a63ea81cc37039f",
+    "semantic_hash": "b4cae77ba44460a03a63ea81cc37039f"
+  },
+  "app/frontend/src/shared/math/MathLiveModal.jsx": {
+    "mtime": 1795619681.3572638,
+    "seen": 1795747125.096948,
+    "ast_hash": "0cf69b5e7c4491b4159841a1a2aeaca3",
+    "semantic_hash": "0cf69b5e7c4491b4159841a1a2aeaca3"
+  },
+  "app/frontend/src/shared/math/MathText.jsx": {
+    "mtime": 1793594591.8083076,
+    "seen": 1795747125.096948,
+    "ast_hash": "8478a260f33ccad0bcdb4aa12e09aec0",
+    "semantic_hash": "8478a260f33ccad0bcdb4aa12e09aec0"
+  },
+  "app/frontend/src/shared/math/latexValidator.js": {
+    "mtime": 1793594591.804699,
+    "seen": 1795747125.096949,
+    "ast_hash": "84e23e265d52df1351fedc057894c415",
+    "semantic_hash": "84e23e265d52df1351fedc057894c415"
+  },
+  "app/frontend/src/shared/storage/lessonProject.js": {
+    "mtime": 1795644324.7792356,
+    "seen": 1795747125.09695,
+    "ast_hash": "6ea4e77c4a4fcfff8cfcd12d7e03cf89",
+    "semantic_hash": "6ea4e77c4a4fcfff8cfcd12d7e03cf89"
+  },
+  "app/frontend/src/shared/storage/projectStore.js": {
+    "mtime": 1795633882.9992738,
+    "seen": 1795747125.096951,
+    "ast_hash": "a2bdaec444b79852c77531d9de8d01a8",
+    "semantic_hash": "a2bdaec444b79852c77531d9de8d01a8"
+  },
+  "app/frontend/tailwind.config.js": {
+    "mtime": 1793454384.2553658,
+    "seen": 1795747125.096951,
+    "ast_hash": "bce07a4d4139f8a7b19344ec55faf29e",
+    "semantic_hash": "bce07a4d4139f8a7b19344ec55faf29e"
+  },
+  "app/frontend/tests/lesson-project-v3.test.js": {
+    "mtime": 1795644324.7797785,
+    "seen": 1795747125.096952,
+    "ast_hash": "0a59efc0b367f200a39bea732ce869ab",
+    "semantic_hash": "0a59efc0b367f200a39bea732ce869ab"
+  },
+  "app/frontend/vite.config.js": {
+    "mtime": 1795619681.3581834,
+    "seen": 1795747125.0969532,
+    "ast_hash": "ac8936a8e7cca037557d6e43d9a6ea67",
+    "semantic_hash": "ac8936a8e7cca037557d6e43d9a6ea67"
+  },
+  "data/fixtures/golden_set.json": {
+    "mtime": 1795716360.4524493,
+    "seen": 1795747125.0969532,
+    "ast_hash": "05320be61072eaed71f71684101b5af1",
+    "semantic_hash": "05320be61072eaed71f71684101b5af1"
+  },
+  "data/fixtures/math12_benchmark_suite.json": {
+    "mtime": 1795716360.452603,
+    "seen": 1795747125.096954,
+    "ast_hash": "b9ffb7b11c0c7aa19dc796c3bc7bf0a6",
+    "semantic_hash": "b9ffb7b11c0c7aa19dc796c3bc7bf0a6"
+  },
+  "reports/math12-benchmark-baseline-20261122-DDw4sJ/canonical-run-v2.json": {
+    "mtime": 1795633883.006909,
+    "seen": 1795747125.0969548,
+    "ast_hash": "751e2eb3e99d4cfa66019543cb2ec127",
+    "semantic_hash": "751e2eb3e99d4cfa66019543cb2ec127"
+  },
+  "reports/math12-benchmark-baseline-20261122-DDw4sJ/canonical-run.json": {
+    "mtime": 1795633883.0071094,
+    "seen": 1795747125.096956,
+    "ast_hash": "efccc4efa87e7a94af79ab29e677022e",
+    "semantic_hash": "efccc4efa87e7a94af79ab29e677022e"
+  },
+  "reports/math12-benchmark-baseline-20261122-DDw4sJ/measure_repeats.py": {
+    "mtime": 1795633883.007303,
+    "seen": 1795747125.096956,
+    "ast_hash": "75d67588ab57b2e26c2c2234b28aafd2",
+    "semantic_hash": "75d67588ab57b2e26c2c2234b28aafd2"
+  },
+  "reports/math12-benchmark-baseline-20261122-DDw4sJ/repeated-3x-v2.json": {
+    "mtime": 1795633883.0075154,
+    "seen": 1795747125.096957,
+    "ast_hash": "409af9f380e16ee42aae867f6372f2b4",
+    "semantic_hash": "409af9f380e16ee42aae867f6372f2b4"
+  },
+  "reports/math12-benchmark-baseline-20261122-DDw4sJ/repeated-3x.json": {
+    "mtime": 1795633883.0077758,
+    "seen": 1795747125.096958,
+    "ast_hash": "59005148b2f396e9826969f1720f96dd",
+    "semantic_hash": "59005148b2f396e9826969f1720f96dd"
+  },
+  "reports/math12-benchmark-baseline-20261122-DDw4sJ/source-manifest-v2.json": {
+    "mtime": 1795633883.0080264,
+    "seen": 1795747125.096958,
+    "ast_hash": "0d16cfbdb22efec7c2c0e16090e1c918",
+    "semantic_hash": "0d16cfbdb22efec7c2c0e16090e1c918"
+  },
+  "scripts/data/build_packaged_data.py": {
+    "mtime": 1795716360.452777,
+    "seen": 1795747125.0969589,
+    "ast_hash": "56c73e963411a2af7c2ca37b615cb5cf",
+    "semantic_hash": "56c73e963411a2af7c2ca37b615cb5cf"
+  },
+  "scripts/data/enrich_chapter3_questions.py": {
+    "mtime": 1795716360.4530036,
+    "seen": 1795747125.09696,
+    "ast_hash": "10d06132a6fe9e87e135f6da2cb7cd2e",
+    "semantic_hash": "10d06132a6fe9e87e135f6da2cb7cd2e"
+  },
+  "scripts/data/fetch_all_gdrive_xml.py": {
+    "mtime": 1795716360.453124,
+    "seen": 1795747125.096961,
+    "ast_hash": "b31374fcbb69fc2d7431977fa3d56b00",
+    "semantic_hash": "b31374fcbb69fc2d7431977fa3d56b00"
+  },
+  "scripts/data/inventory_data.py": {
+    "mtime": 1795716360.4532492,
+    "seen": 1795747125.096962,
+    "ast_hash": "eb55a95afc1d27e6474c730b417b2b6a",
+    "semantic_hash": "eb55a95afc1d27e6474c730b417b2b6a"
+  },
+  "scripts/data/parse_gdrive_kntt12.py": {
+    "mtime": 1795716360.4534206,
+    "seen": 1795747125.096962,
+    "ast_hash": "39418b27f1b3972e151d83e51686b65c",
+    "semantic_hash": "39418b27f1b3972e151d83e51686b65c"
+  },
+  "scripts/quality/measure_rag_latency.py": {
+    "mtime": 1795633883.0083477,
+    "seen": 1795747125.0969632,
+    "ast_hash": "ac8ed62427013e50220e0fd1eb36583d",
+    "semantic_hash": "ac8ed62427013e50220e0fd1eb36583d"
+  },
+  "scripts/quality/prepare-source-review.py": {
+    "mtime": 1795638452.5866385,
+    "seen": 1795747125.0969641,
+    "ast_hash": "6a89fff429121b7b818354b682b65c94",
+    "semantic_hash": "6a89fff429121b7b818354b682b65c94"
+  },
+  "scripts/quality/run_benchmark_suite.py": {
+    "mtime": 1795644780.6464915,
+    "seen": 1795747125.0969641,
+    "ast_hash": "a81b3fa709b60f45647527231a1af78e",
+    "semantic_hash": "a81b3fa709b60f45647527231a1af78e"
+  },
+  "scripts/quality/triage_rag_questions.py": {
+    "mtime": 1795638452.5868375,
+    "seen": 1795747125.096965,
+    "ast_hash": "b3fb5773a385ebe87832970950bb8606",
+    "semantic_hash": "b3fb5773a385ebe87832970950bb8606"
+  },
+  "AGENTS.md": {
+    "mtime": 1795668015.3262258,
+    "seen": 1795747125.0969658,
+    "ast_hash": "b2cba331e5af84e91c26668abb85b625",
+    "semantic_hash": "b2cba331e5af84e91c26668abb85b625"
+  },
+  "GLOSSARY.md": {
+    "mtime": 1795716360.5205321,
+    "seen": 1795747125.096967,
+    "ast_hash": "4e1aa11b969753566a316d567db1ce12",
+    "semantic_hash": "4e1aa11b969753566a316d567db1ce12"
+  },
+  "README.md": {
+    "mtime": 1795645010.2316773,
+    "seen": 1795747125.096967,
+    "ast_hash": "4709297eb91789d8dd93aa1b45940753",
+    "semantic_hash": "4709297eb91789d8dd93aa1b45940753"
+  },
+  "app/backend/requirements-dev.txt": {
+    "mtime": 1795637932.869529,
+    "seen": 1795747125.096968,
+    "ast_hash": "c43fb389e2b39dc28e64162b75c5258b",
+    "semantic_hash": "c43fb389e2b39dc28e64162b75c5258b"
+  },
+  "app/backend/requirements-lock.txt": {
+    "mtime": 1795637932.8693848,
+    "seen": 1795747125.096969,
+    "ast_hash": "073b38e173591cfb9e2454ef3f5a0797",
+    "semantic_hash": "073b38e173591cfb9e2454ef3f5a0797"
+  },
+  "app/backend/requirements.txt": {
+    "mtime": 1795610477.9170997,
+    "seen": 1795747125.096969,
+    "ast_hash": "1cb6c4dcd4744c90eceaff6c1041f8b7",
+    "semantic_hash": "1cb6c4dcd4744c90eceaff6c1041f8b7"
+  },
+  "app/frontend/index.html": {
+    "mtime": 1795619681.3483055,
+    "seen": 1795747125.09697,
+    "ast_hash": "1124fbe5a1de3d340ff2dceaa33899c7",
+    "semantic_hash": "1124fbe5a1de3d340ff2dceaa33899c7"
+  },
+  "app/frontend/src/features/workbench/fonts/OFL.txt": {
+    "mtime": 1795633882.9959116,
+    "seen": 1795747125.096971,
+    "ast_hash": "0ff02561478c4f53f49c456359b15b49",
+    "semantic_hash": "0ff02561478c4f53f49c456359b15b49"
+  },
+  "data/README.md": {
+    "mtime": 1793595120.9803846,
+    "seen": 1795747125.096972,
+    "ast_hash": "dcd7b9d2cafc45e7c56632ea8dce0ddf",
+    "semantic_hash": "dcd7b9d2cafc45e7c56632ea8dce0ddf"
+  },
+  "docs/README.md": {
+    "mtime": 1793912192.8047137,
+    "seen": 1795747125.096972,
+    "ast_hash": "d01d2977c36f3397ae28b7863d7f09d8",
+    "semantic_hash": "d01d2977c36f3397ae28b7863d7f09d8"
+  },
+  "docs/adr/0001-zero-fallback-khi-ai-that-bai.md": {
+    "mtime": 1795633883.00047,
+    "seen": 1795747125.096973,
+    "ast_hash": "f392e275afc95036b912ab8d2aa3361f",
+    "semantic_hash": "f392e275afc95036b912ab8d2aa3361f"
+  },
+  "docs/adr/0002-dan-y-la-nguon-chung.md": {
+    "mtime": 1795633883.0009444,
+    "seen": 1795747125.0969741,
+    "ast_hash": "d3b13d5d504400b093eaf8289d75aad3",
+    "semantic_hash": "d3b13d5d504400b093eaf8289d75aad3"
+  },
+  "docs/adr/0003-hinh-tuong-tac-chi-tu-yeu-cau-truc-quan.md": {
+    "mtime": 1795633883.0012531,
+    "seen": 1795747125.096975,
+    "ast_hash": "d63164a393128991f0ed29fb71aed6de",
+    "semantic_hash": "d63164a393128991f0ed29fb71aed6de"
+  },
+  "docs/adr/0004-slide-canvas-16-9-bo-cuc-mau.md": {
+    "mtime": 1795633883.001641,
+    "seen": 1795747125.0969758,
+    "ast_hash": "fd52801c59f8468cb7bd59e14ecb2252",
+    "semantic_hash": "fd52801c59f8468cb7bd59e14ecb2252"
+  },
+  "docs/adr/0005-xac-nhan-hinh-khong-het-han.md": {
+    "mtime": 1795633883.0020878,
+    "seen": 1795747125.096977,
+    "ast_hash": "347468193451cf396ed56ee0f2e0b4df",
+    "semantic_hash": "347468193451cf396ed56ee0f2e0b4df"
+  },
+  "docs/adr/0006-do-thi-server-tinh-trinh-duyet-ve.md": {
+    "mtime": 1795633883.0023863,
+    "seen": 1795747125.096978,
+    "ast_hash": "baf0baf04fca445c77c6d858767ceaae",
+    "semantic_hash": "baf0baf04fca445c77c6d858767ceaae"
+  },
+  "docs/adr/0007-pham-vi-yeu-cau-truc-quan-toan-12.md": {
+    "mtime": 1795633883.0026867,
+    "seen": 1795747125.096978,
+    "ast_hash": "cb6464783ef8d4880aedc86eeb5afdd5",
+    "semantic_hash": "cb6464783ef8d4880aedc86eeb5afdd5"
+  },
+  "docs/adr/0008-verified-chi-do-may-chung-minh.md": {
+    "mtime": 1795633883.0029273,
+    "seen": 1795747125.096979,
+    "ast_hash": "bc322eff68fa47808c8e589a8f86735c",
+    "semantic_hash": "bc322eff68fa47808c8e589a8f86735c"
+  },
+  "docs/adr/0009-dung-bo-slide-bang-code.md": {
+    "mtime": 1795633883.003325,
+    "seen": 1795747125.0969799,
+    "ast_hash": "feb2065f5f559fc30bf321fb577824a3",
+    "semantic_hash": "feb2065f5f559fc30bf321fb577824a3"
+  },
+  "docs/adr/0010-sinh-noi-dung-bang-to-hop-vai-tro.md": {
+    "mtime": 1795598513.9334028,
+    "seen": 1795747125.0969799,
+    "ast_hash": "409269877c4c1a011608612f8dd48b14",
+    "semantic_hash": "409269877c4c1a011608612f8dd48b14"
+  },
+  "docs/adr/0011-luat-tang-do-may-cuong-che.md": {
+    "mtime": 1795645355.24227,
+    "seen": 1795747125.096981,
+    "ast_hash": "061a2eec913f20e853bbc1aec4e10f97",
+    "semantic_hash": "061a2eec913f20e853bbc1aec4e10f97"
+  },
+  "docs/adr/0012-track-mac-dinh-chan-noi-dung-rieng-tu.md": {
+    "mtime": 1795635843.671044,
+    "seen": 1795747125.096982,
+    "ast_hash": "b3ac01b9544fc3c0b01f6e7c41409064",
+    "semantic_hash": "b3ac01b9544fc3c0b01f6e7c41409064"
+  },
+  "docs/agents/domain.md": {
+    "mtime": 1795144529.8038526,
+    "seen": 1795747125.096983,
+    "ast_hash": "a46cc63ed3558b249de67392894c4220",
+    "semantic_hash": "a46cc63ed3558b249de67392894c4220"
+  },
+  "docs/agents/issue-tracker.md": {
+    "mtime": 1795144529.8035936,
+    "seen": 1795747125.096983,
+    "ast_hash": "7230a521baa10d3a546a07f3581c7c09",
+    "semantic_hash": "7230a521baa10d3a546a07f3581c7c09"
+  },
+  "docs/agents/triage-labels.md": {
+    "mtime": 1795144529.8037221,
+    "seen": 1795747125.0969841,
+    "ast_hash": "8fc6955963428230a79ec26449ae90f1",
+    "semantic_hash": "8fc6955963428230a79ec26449ae90f1"
+  },
+  "docs/architecture/api-dict-contracts.md": {
+    "mtime": 1795645044.826726,
+    "seen": 1795747125.096985,
+    "ast_hash": "db130d3fae4abcc90a1e377a4e66b5ec",
+    "semantic_hash": "db130d3fae4abcc90a1e377a4e66b5ec"
+  },
+  "docs/architecture/frontend-architecture.md": {
+    "mtime": 1793595120.990939,
+    "seen": 1795747125.096985,
+    "ast_hash": "9b4a615aecabf484e0b788470c8dbfec",
+    "semantic_hash": "9b4a615aecabf484e0b788470c8dbfec"
+  },
+  "docs/architecture/math-expert-prompt-draft.md": {
+    "mtime": 1795645044.828904,
+    "seen": 1795747125.096986,
+    "ast_hash": "c46f0e3c103728dd786aa71ef5baea43",
+    "semantic_hash": "c46f0e3c103728dd786aa71ef5baea43"
+  },
+  "docs/architecture/multi-role-generation-decisions.md": {
+    "mtime": 1795645044.8279178,
+    "seen": 1795747125.0969868,
+    "ast_hash": "267ba06516ff466bc9b3826e730078a1",
+    "semantic_hash": "267ba06516ff466bc9b3826e730078a1"
+  },
+  "docs/architecture/repository.md": {
+    "mtime": 1795667171.6486027,
+    "seen": 1795747125.096988,
+    "ast_hash": "2702f040df7100ccae9c5f1e37adb17e",
+    "semantic_hash": "2702f040df7100ccae9c5f1e37adb17e"
+  },
+  "docs/architecture/role-orchestrator-design.md": {
+    "mtime": 1795602832.2968392,
+    "seen": 1795747125.096988,
+    "ast_hash": "53ee4e0a59e352c8d8ecc50b1f5639c2",
+    "semantic_hash": "53ee4e0a59e352c8d8ecc50b1f5639c2"
+  },
+  "docs/architecture/tai_lieu_ky_thuat_pedagogical_rag.md": {
+    "mtime": 1793595120.9994411,
+    "seen": 1795747125.096989,
+    "ast_hash": "1b38e3b87535258ef93490a641d387f7",
+    "semantic_hash": "1b38e3b87535258ef93490a641d387f7"
+  },
+  "docs/design/DESIGN.md": {
+    "mtime": 1793595120.9885974,
+    "seen": 1795747125.0969899,
+    "ast_hash": "edc4d3b107c1a3f92dd01a8f5c350196",
+    "semantic_hash": "edc4d3b107c1a3f92dd01a8f5c350196"
+  },
+  "docs/design/FRONTEND_DESIGN_CONCEPT.md": {
+    "mtime": 1793595120.9874687,
+    "seen": 1795747125.0969899,
+    "ast_hash": "74ba5334d8224b5480e0f9b1c8396431",
+    "semantic_hash": "74ba5334d8224b5480e0f9b1c8396431"
+  },
+  "docs/design/THIET_KE_GIAO_DIEN_STITCH_QUANTUM_STUDIO.md": {
+    "mtime": 1793595120.9892673,
+    "seen": 1795747125.096991,
+    "ast_hash": "264c0cd1bd5348980f5bae2299475494",
+    "semantic_hash": "264c0cd1bd5348980f5bae2299475494"
+  },
+  "docs/rag/benchmark-triage-scope.md": {
+    "mtime": 1795633883.0038965,
+    "seen": 1795747125.096992,
+    "ast_hash": "efc88c204050b60bd46bb47c350cd62e",
+    "semantic_hash": "efc88c204050b60bd46bb47c350cd62e"
+  },
+  "docs/rag/rag-performance-investigation.md": {
+    "mtime": 1795633883.0041935,
+    "seen": 1795747125.096992,
+    "ast_hash": "fde260b93f3a72aef4b7eb49bbdfa3df",
+    "semantic_hash": "fde260b93f3a72aef4b7eb49bbdfa3df"
+  },
+  "docs/rag/retrieval-fixture-validator.md": {
+    "mtime": 1795645010.232084,
+    "seen": 1795747125.096993,
+    "ast_hash": "85874acc89e7c9ddb91965542117806b",
+    "semantic_hash": "85874acc89e7c9ddb91965542117806b"
+  },
+  "infra/README.md": {
+    "mtime": 1795633883.0048323,
+    "seen": 1795747125.0969942,
+    "ast_hash": "2859bdf5782addde23605250e76306f2",
+    "semantic_hash": "2859bdf5782addde23605250e76306f2"
+  },
+  "project-management/PROGRESS-before-2026-11-14.md": {
+    "mtime": 1795616498.74448,
+    "seen": 1795747125.096995,
+    "ast_hash": "f78b7bac3e591adc20c5b67ec865b9d9",
+    "semantic_hash": "f78b7bac3e591adc20c5b67ec865b9d9"
+  },
+  "project-management/PROGRESS.md": {
+    "mtime": 1795668015.3272922,
+    "seen": 1795747125.096995,
+    "ast_hash": "e4352980e073da30e01dd337825bad72",
+    "semantic_hash": "e4352980e073da30e01dd337825bad72"
+  },
+  "project-management/decisions/DECISIONS.md": {
+    "mtime": 1795644324.7806056,
+    "seen": 1795747125.096996,
+    "ast_hash": "8e9eb120348fea2c4c67797c8dc064d4",
+    "semantic_hash": "8e9eb120348fea2c4c67797c8dc064d4"
+  },
+  "project-management/phases/historical/plan_math12_pedagogical_rag.md": {
+    "mtime": 1793595120.9902453,
+    "seen": 1795747125.096997,
+    "ast_hash": "aee114b02911e0e3bca9021fe0f33848",
+    "semantic_hash": "aee114b02911e0e3bca9021fe0f33848"
+  },
+  "project-management/phases/historical/plan_multi_provider.md": {
+    "mtime": 1793595120.9921129,
+    "seen": 1795747125.096998,
+    "ast_hash": "58b626028859255c2b02eecac347b670",
+    "semantic_hash": "58b626028859255c2b02eecac347b670"
+  },
+  "project-management/phases/historical/plan_v2.md": {
+    "mtime": 1793595120.992953,
+    "seen": 1795747125.096998,
+    "ast_hash": "bf0bfdc022644012d24bd242c4c3642b",
+    "semantic_hash": "bf0bfdc022644012d24bd242c4c3642b"
+  },
+  "project-management/phases/historical/plan_v3.md": {
+    "mtime": 1793595120.9941206,
+    "seen": 1795747125.096999,
+    "ast_hash": "d6f338fccab50fad9ce319e0da601d75",
+    "semantic_hash": "d6f338fccab50fad9ce319e0da601d75"
+  },
+  "project-management/release-gates/remediation-acceptance-2026-11-03.md": {
+    "mtime": 1795637447.1284397,
+    "seen": 1795747125.097,
+    "ast_hash": "a9e7d3a7b48623cddf64c21d059bbb03",
+    "semantic_hash": "a9e7d3a7b48623cddf64c21d059bbb03"
+  },
+  "reports/math12-benchmark-baseline-20261122-DDw4sJ/FINAL.md": {
+    "mtime": 1795633883.0062516,
+    "seen": 1795747125.097,
+    "ast_hash": "942f94b80803aeb797551b355d9b87f4",
+    "semantic_hash": "942f94b80803aeb797551b355d9b87f4"
+  },
+  "reports/math12-benchmark-baseline-20261122-DDw4sJ/README.md": {
+    "mtime": 1795633883.006565,
+    "seen": 1795747125.097001,
+    "ast_hash": "01e5cd29d70432c2129ee0a5ae4aa544",
+    "semantic_hash": "01e5cd29d70432c2129ee0a5ae4aa544"
+  }
+}
