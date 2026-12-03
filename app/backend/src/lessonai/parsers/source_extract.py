@@ -133,11 +133,12 @@ def extract_pptx(content, pdf_bytes=None):
     width, height = presentation.slide_width, presentation.slide_height
     pdf = pdfium.PdfDocument(pdf_bytes) if pdf_bytes else None
     for index, slide in enumerate(presentation.slides, start=1):
-        has_text = any(unit["locator"]["index"] == index for unit in units)
+        slide_text = " ".join(unit["text"] for unit in units if unit["locator"]["index"] == index and unit["kind"] == "paragraph")
+        has_text = bool(slide_text) or any(unit["locator"]["index"] == index for unit in units)
         for kind, shape, parents in _walk(slide.shapes, []):
             box = _shape_box(shape, parents)
             figure = {"figure_kind": kind, "locator": {"kind": "slide", "index": index}, "candidates": [], "box": None, "image": None,
-                      "crop_png": None, "page_index": index, "nearby_text": None}
+                      "crop_png": None, "page_index": index, "nearby_text": slide_text[:160] or None}
             if box is None:
                 figure.update(status="needs_location_review", reason="Hình bị xoay hoặc lật nên không xác định được vùng chính xác.")
                 figures.append(figure)

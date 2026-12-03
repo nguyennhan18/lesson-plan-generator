@@ -1,0 +1,188 @@
+import React, { useState } from 'react';
+import { connectOnce, importSource, resolveSource, sourceAssetUrl } from '../../shared/api/selfStudyApi.js';
+import { activeVersion } from '../../shared/storage/selfStudy.js';
+import { addSourceText, attachSourceFigure, figureProblem, unitProblem } from '../../shared/storage/sourceFigures.js';
+
+const STATUS_TEXT = {
+  resolved: 'Đã đối chiếu', needs_location_review: 'Vị trí chưa rõ — cần đối chiếu nguồn', needs_condition_review: 'Điều kiện chưa đối chiếu', blocked: 'Bị chặn',
+};
+const messageOf = error => error?.message || 'Có lỗi không xác định.';
+const where = locator => (locator ? `${locator.kind === 'slide' ? 'Slide' : 'Trang'} ${locator.index}` : 'vị trí chưa rõ');
+
+/** The original place of a figure: the page or slide as displayed with the crop outlined, so the person can check axes, labels and conditions. */
+export function SourceViewer({ figure, onClose }) {
+  const pageAsset = figure.page_asset_id;
+  const crop = figure.crop;
+  return (
+    <div className="ss-viewer" role="dialog" aria-label={`Nguồn gốc của hình ${figure.display_name ?? ''}`.trim()}>
+      <p><strong>{figure.display_name}</strong> · {where(figure.locator)}</p>
+      {figure.nearby_text && <p className="ss-note">{`Đoạn quanh hình: ${figure.nearby_text}`}</p>}
+      {pageAsset
+        ? (
+          <div style={{ position: 'relative', display: 'inline-block', maxWidth: '100%' }}>
+            <img alt={`${where(figure.locator)} của ${figure.display_name}`} src={sourceAssetUrl(figure.source_id, pageAsset)} style={{ maxWidth: '100%' }} />
+            {crop && <div aria-hidden="true" style={{ position: 'absolute', border: '2px solid #d33', left: `${crop.x * 100}%`, top: `${crop.y * 100}%`, width: `${crop.width * 100}%`, height: `${crop.height * 100}%` }} />}
+          </div>
+        )
+        : <p className="ss-note">Không có bản dựng trang. Mở tệp gốc để đối chiếu.</p>}
+      <p><a href={sourceAssetUrl(figure.source_id, figure.original_asset_id)} target="_blank" rel="noreferrer">Tải tệp gốc</a></p>
+      {onClose && <button type="button" className="wb-btn" onClick={onClose}>Đóng nguồn</button>}
+    </div>
+  );
+}
+
+/** A figure inside a scene: the cut region, where it comes from, and the plain statement that the source is not maths-verified. */
+export function SourceFigure({ block }) {
+  const [open, setOpen] = useState(false);
+  const [failed, setFailed] = useState(false);
+  return (
+    <figure aria-label={`Hình từ nguồn ${block.display_name}`}>
+      {failed
+        ? <p className="ss-error" role="alert">Không mở được ảnh nguồn (cần kết nối máy chủ và đúng phiên làm việc).</p>
+        : <img alt={`Hình từ ${block.display_name}, ${where(block.locator)}`} src={sourceAssetUrl(block.source_id, block.crop.asset_id)} style={{ maxWidth: '100%' }} onError={() => setFailed(true)} />}
+      <figcaption className="ss-note">{`Hình từ nguồn: ${block.display_name}, ${where(block.locator)}. Chưa được kiểm chứng Toán và chưa có giáo viên duyệt.`}</figcaption>
+      <button type="button" className="wb-btn wb-btn--quiet" onClick={() => setOpen(!open)}>{open ? 'Đóng nguồn gốc' : 'Mở nguồn gốc'}</button>
+      {open && <SourceViewer figure={block} />}
+    </figure>
+  );
+}
+
+function RefCard({ source, reference, onResolved, onAttach, scenes, disabled }) {
+  const [viewer, setViewer] = useState(false);
+  const [picked, setPicked] = useState(reference.locator ? String(reference.locator.index) : '');
+  const [conditions, setConditions] = useState(false);
+  const [sceneId, setSceneId] = useState('');
+  const [depends, setDepends] = useState([]);
+  const [error, setError] = useState('');
+  const problem = figureProblem(reference);
+  const scene = scenes.find(entry => entry.scene_id === sceneId);
+  const confirm = async () => {
+    setError('');
+    try {
+      const chosen = reference.candidates.find(entry => String(entry.index) === picked) ?? reference.locator;
+      onResolved(await resolveSource({ sourceId: source.source_id, originalSha256: source.content_sha256, reference: { ...reference, locator: chosen }, conditionsConfirmed: conditions }));
+    } catch (failure) { setError(messageOf(failure)); }
+  };
+  const label = `Hình ${reference.ref_id.slice(0, 4)}`;
+  return (
+    <li className="ss-item" aria-label={label}>
+      <p><strong>{where(reference.locator)}</strong> · {STATUS_TEXT[reference.status]}</p>
+      {reference.crop && <img alt={`Vùng cắt ${label}`} src={sourceAssetUrl(source.source_id, reference.crop.asset_id)} style={{ maxWidth: '12rem' }} />}
+      {reference.reason && <p className="ss-note">{reference.reason}</p>}
+      <button type="button" className="wb-btn wb-btn--quiet" onClick={() => setViewer(!viewer)}>{viewer ? 'Đóng nguồn' : `Mở nguồn gốc ${label}`}</button>
+      {viewer && <SourceViewer figure={{ ...reference, source_id: source.source_id, display_name: source.display_name, original_asset_id: source.original_asset_id }} />}
+      {reference.status !== 'resolved' && (
+        <>
+          {!reference.locator && reference.candidates.length > 0 && (
+            <label className="ss-field">{`Chọn đúng vị trí của ${label}`}
+              <select value={picked} onChange={event => setPicked(event.target.value)}>
+                <option value="">— chọn —</option>
+                {reference.candidates.map(entry => <option key={entry.index} value={entry.index}>{where(entry)}</option>)}
+              </select>
+            </label>
+          )}
+          <label><input type="checkbox" checked={conditions} onChange={event => setConditions(event.target.checked)} /> {`Tôi đã đối chiếu với nguồn gốc: các điều kiện của ${label} nằm trong vùng cắt hoặc đã ghi ở Cảnh`}</label>
+          <button type="button" className="wb-btn" disabled={disabled || !conditions || (!reference.locator && !picked)} onClick={confirm}>{`Xác nhận ${label}`}</button>
+        </>
+      )}
+      {error && <p className="ss-error" role="alert">{error}</p>}
+      {problem && reference.status === 'resolved' && <p className="ss-error" role="alert">{problem}</p>}
+      {!problem && (
+        <div className="ss-form">
+          <label className="ss-field">{`Gắn ${label} vào Cảnh`}
+            <select value={sceneId} onChange={event => { setSceneId(event.target.value); setDepends([]); }}>
+              <option value="">— chọn Cảnh —</option>
+              {scenes.map(entry => <option key={entry.scene_id} value={entry.scene_id}>{entry.title}</option>)}
+            </select>
+          </label>
+          {scene && (
+            <fieldset className="ss-field"><legend>Phần của Cảnh chỉ đúng khi hình đúng (chờ khi hình chưa đối chiếu)</legend>
+              {scene.blocks.map((block, at) => (block.kind === 'source_figure' ? null : (
+                <label key={at}><input type="checkbox" checked={depends.includes(at)} onChange={event => setDepends(event.target.checked ? [...depends, at] : depends.filter(i => i !== at))} /> {`Khối ${at + 1}: ${block.kind === 'text' ? block.text.slice(0, 40) : block.kind}`}</label>
+              )))}
+            </fieldset>
+          )}
+          <button type="button" className="wb-btn wb-btn--primary" disabled={!scene} onClick={() => onAttach(scene.scene_id, reference, { dependsOn: depends })}>{`Gắn hình ${reference.ref_id.slice(0, 4)}`}</button>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function UnitCard({ unit, scenes, onAdd }) {
+  const [text, setText] = useState(unit.text);
+  const [sceneId, setSceneId] = useState('');
+  const [reviewed, setReviewed] = useState(false);
+  const problem = unitProblem(unit, reviewed ? text : null);
+  return (
+    <li className="ss-item" aria-label={`Đoạn nguồn ${unit.unit_id.slice(0, 4)}`}>
+      <p><strong>{unit.kind === 'table' ? 'Bảng' : 'Đoạn'}</strong> · {where(unit.locator)} · {unit.status === 'clear' ? 'Đọc rõ' : `Chưa rõ${unit.reason ? `: ${unit.reason}` : ''}`}</p>
+      {unit.status === 'clear' ? <p className="ss-note">{unit.text}</p> : (
+        <>
+          <label className="ss-field">{`Nội dung đúng theo nguồn (${unit.unit_id.slice(0, 4)})`}
+            <textarea rows={2} value={text} onChange={event => setText(event.target.value)} />
+          </label>
+          <label><input type="checkbox" checked={reviewed} onChange={event => setReviewed(event.target.checked)} /> Tôi đã đối chiếu và sửa theo nguồn gốc</label>
+        </>
+      )}
+      <label className="ss-field">{`Thêm đoạn ${unit.unit_id.slice(0, 4)} vào Cảnh`}
+        <select value={sceneId} onChange={event => setSceneId(event.target.value)}>
+          <option value="">— chọn Cảnh —</option>
+          {scenes.map(entry => <option key={entry.scene_id} value={entry.scene_id}>{entry.title}</option>)}
+        </select>
+      </label>
+      <button type="button" className="wb-btn" disabled={!sceneId || Boolean(problem)} title={problem ?? undefined} onClick={() => onAdd(sceneId, unit, unit.status === 'clear' ? null : text)}>{`Thêm đoạn ${unit.unit_id.slice(0, 4)}`}</button>
+    </li>
+  );
+}
+
+/** Import a source, check where its figures are, and put only confirmed figures and clear (or person-corrected) text into scenes. */
+export default function SelfStudySources({ record, onEdit }) {
+  const version = activeVersion(record);
+  const [imported, setImported] = useState(null); // { source, references, units, warnings }
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const scenes = version.scenes;
+
+  const run = async work => {
+    setBusy(true); setError('');
+    try { await work(); } catch (failure) { setError(messageOf(failure)); } finally { setBusy(false); }
+  };
+  const choose = file => file && run(async () => {
+    await connectOnce();
+    setImported(await importSource(file));
+  });
+  const edit = change => { try { onEdit(change); setError(''); } catch (failure) { setError(messageOf(failure)); } };
+
+  return (
+    <section className="ss-form" aria-label="Nguồn tài liệu">
+      <h2>Nguồn tài liệu</h2>
+      <p className="ss-note">Nhập DOCX, PPTX hoặc PDF có lớp chữ (không OCR). Hình chỉ vào Cảnh sau khi bạn đối chiếu vị trí và điều kiện với nguồn gốc. Hình nguồn không tự thành đã kiểm chứng.</p>
+      <label className="ss-field">Chọn tệp nguồn
+        <input type="file" accept=".docx,.pptx,.pdf" disabled={busy} onChange={event => { choose(event.target.files?.[0]); event.target.value = ''; }} />
+      </label>
+      {error && <div className="ss-error" role="alert"><p>{error}</p></div>}
+      {imported && (
+        <div aria-label={`Nguồn ${imported.source.display_name}`}>
+          <h3>{imported.source.display_name}</h3>
+          {imported.warnings.map((warning, at) => <p key={at} className="ss-note" role="status">{warning}</p>)}
+          <h4>Hình</h4>
+          {imported.references.length === 0 && <p className="ss-note">Không thấy hình nào trong nguồn.</p>}
+          <ol className="ss-items">
+            {imported.references.map(reference => (
+              <RefCard key={reference.ref_id} source={imported.source} reference={reference} scenes={scenes} disabled={busy}
+                onResolved={updated => setImported(current => ({ ...current, references: current.references.map(entry => (entry.ref_id === updated.ref_id ? updated : entry)) }))}
+                onAttach={(sceneId, ref, options) => edit(current => attachSourceFigure(current, sceneId, ref, imported.source, options))} />
+            ))}
+          </ol>
+          <h4>Chữ, công thức và bảng</h4>
+          <ol className="ss-items">
+            {imported.units.map(unit => (
+              <UnitCard key={unit.unit_id} unit={unit} scenes={scenes} onAdd={(sceneId, entry, text) => edit(current => addSourceText(current, sceneId, imported.source, entry, text))} />
+            ))}
+          </ol>
+        </div>
+      )}
+    </section>
+  );
+}

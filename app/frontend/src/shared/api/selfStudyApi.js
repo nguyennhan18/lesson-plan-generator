@@ -84,6 +84,26 @@ export async function verifyClaim({ expression, kind, label }) {
   return claims[0];
 }
 
+/** T10.1 source import. Multipart, so it does not go through the JSON helper; errors keep the same envelope. */
+export async function importSource(file) {
+  const body = new FormData();
+  body.append('file', file);
+  let response;
+  try { response = await fetch(`${BASE}/sources`, { method: 'POST', body }); } catch {
+    throw new SelfStudyApiError(0, 'network_error', 'Mất kết nối tới máy chủ nên chưa nhập được nguồn.');
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = data?.detail ?? {};
+    throw new SelfStudyApiError(response.status, detail.code || `http_${response.status}`, detail.message || `Máy chủ trả lỗi ${response.status}.`, detail.request_id);
+  }
+  return data;
+}
+/** The server re-checks the file identity and that the chosen position is one it found; `resolved` only comes back once conditions are confirmed. */
+export const resolveSource = ({ sourceId, originalSha256, reference, conditionsConfirmed }) =>
+  call('POST', `${BASE}/sources/${sourceId}/resolve`, { request_id: crypto.randomUUID(), original_sha256: originalSha256, reference, conditions_confirmed: Boolean(conditionsConfirmed) });
+export const sourceAssetUrl = (sourceId, assetId) => `${BASE}/sources/${sourceId}/assets/${assetId}`;
+
 export const estimate = targets => call('POST', `${BASE}/tasks/estimate`, { targets });
 export const createTask = input => call('POST', `${BASE}/tasks`, input);
 export const listTasks = (limit = 10) => call('GET', `${BASE}/tasks?limit=${limit}`);

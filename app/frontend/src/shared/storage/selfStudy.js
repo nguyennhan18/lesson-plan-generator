@@ -166,7 +166,7 @@ export const sceneFingerprint = scene => sha256Hex(canonical({
 }));
 
 /** Moves the current confirmation into the scene's history with the moment it stopped counting. */
-function withdrawConfirmation(scene, reason) {
+export function withdrawConfirmation(scene, reason) {
   if (!scene.confirmation) return;
   scene.confirmation_history = [...(scene.confirmation_history ?? []), { ...scene.confirmation, revoked_at: now(), reason }];
   scene.confirmation = null;
@@ -328,13 +328,13 @@ export function setOutlineItems(record, items) {
 export const SCENE_STAGES = ['visual', 'definition', 'example', 'practice', 'application', 'advanced'];
 const stageRank = stage => { const at = SCENE_STAGES.indexOf(stage); return at < 0 ? SCENE_STAGES.length : at; };
 
-function sceneVersion(record) {
+export function sceneVersion(record) {
   const version = activeVersion(record);
   if (!version) throw new SelfStudyDataError('Không tìm thấy phiên bản Bài học đang dùng.');
   return version;
 }
 
-function findScene(version, sceneId) {
+export function findScene(version, sceneId) {
   const scene = version.scenes.find(entry => entry.scene_id === sceneId);
   if (!scene) throw new SelfStudyDataError('Không tìm thấy Cảnh.');
   return scene;

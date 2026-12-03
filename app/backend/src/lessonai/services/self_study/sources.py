@@ -98,9 +98,9 @@ def _extract(content, fmt, warnings):
         pdf, sha = render()
         return source_extract.extract_docx(content, pdf, sha), pdf, sha
     result = source_extract.extract_pptx(content)
-    if any(f["figure_kind"] == "vector_group" and f["box"] for f in result["figures"]):
+    if result["figures"]:  # the rendered slide is also what lets a person open the source and see the conditions around a figure
         pdf, sha = render()
-        if pdf:
+        if pdf and any(f["figure_kind"] == "vector_group" and f["box"] for f in result["figures"]):
             result = source_extract.extract_pptx(content, pdf)
     return result, pdf, sha
 

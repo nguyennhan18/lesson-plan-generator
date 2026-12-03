@@ -6,6 +6,7 @@ import {
 import { importSelfStudyBackup, listSelfStudyLessons, loadSelfStudyLesson, saveSelfStudyLesson } from '../../shared/storage/selfStudyStore.js';
 import SelfStudyLearn from './SelfStudyLearn.jsx';
 import SelfStudyScenes from './SelfStudyScenes.jsx';
+import SelfStudySources from './SelfStudySources.jsx';
 import SelfStudyTasks from './SelfStudyTasks.jsx';
 import '../workbench/workbench.css';
 import './selfStudy.css';
@@ -191,6 +192,7 @@ function Editor({ initial, onBack }) {
           <button type="button" className="wb-btn" disabled={locked} onClick={() => apply(current => addOutlineItem(current, {}))}>Thêm Mục</button>
         </section>
         {locked && <SelfStudyScenes record={record} saved={saveState === 'saved'} onEdit={apply} onApplyScenes={applyScenes} onConfirmScene={confirmSceneContent} />}
+        {locked && <SelfStudySources record={record} onEdit={apply} />}
         {locked && <p className="ss-note">Dàn ý đã xác nhận được giữ nguyên. "Sửa tiếp" tạo một bản nháp mới; bản đã xác nhận vẫn còn.</p>}
       </main>
     </div>

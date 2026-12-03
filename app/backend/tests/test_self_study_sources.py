@@ -294,3 +294,18 @@ def test_no_llm_is_involved_in_importing():
     for module in (source_extract, sources):
         text = inspect.getsource(module)
         assert "llm_gateway" not in text and "generate_structured" not in text
+
+
+@needs_soffice
+def test_a_pptx_raster_figure_also_gets_its_rendered_slide_so_conditions_around_it_can_be_read():
+    def build(presentation):
+        slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+        slide.shapes.add_picture(io.BytesIO(picture("#43bf69")), PInches(1), PInches(1), PInches(2), PInches(1.2))
+        slide.shapes.add_textbox(PInches(1), PInches(4), PInches(5), PInches(1)).text_frame.text = "Điều kiện: x > 0"
+
+    client = enrolled()
+    body = upload(client, "bai.pptx", pptx_bytes(build)).json()
+    [ref] = body["references"]
+    assert ref["nearby_text"] == "Điều kiện: x > 0" and ref["page_asset_id"] and body["source"]["render_snapshot"]
+    page = client.get(f"{BASE}/sources/{body['source']['source_id']}/assets/{ref['page_asset_id']}")
+    assert page.headers["content-type"] == "image/png" and Image.open(io.BytesIO(page.content)).size[0] > 200

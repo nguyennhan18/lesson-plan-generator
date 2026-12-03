@@ -3,16 +3,27 @@ import {
   applyCompletedStep, connectOnce, createConfirmation, createTask, estimate, getResult, getTask, listTasks, scenesTarget, taskAction,
 } from '../../shared/api/selfStudyApi.js';
 import { activeVersion, moveScene, removeScene, reviewState, updateQuestion, updateScene } from '../../shared/storage/selfStudy.js';
+import { SourceFigure } from './SelfStudySources.jsx';
+import { flagFigureForReview } from '../../shared/storage/sourceFigures.js';
 import { ACTIVE, PAUSE_TEXT, POLL_MS, STATE_TEXT, STEP_TEXT, messageOf } from './SelfStudyTasks.jsx';
 
 const STAGE_TEXT = { visual: 'Trực quan', definition: 'Định nghĩa / công thức', example: 'Ví dụ có hướng dẫn', practice: 'Luyện cơ bản', application: 'Vận dụng', advanced: 'Nâng cao (tùy chọn)' };
 const STATUS_TEXT = { ready: 'Sẵn sàng', needs_review: 'Cần xem lại', blocked: 'Bị chặn' };
 
-function BlockView({ block }) {
+function BlockView({ block, onFlag }) {
   if (block.kind === 'formula') return <p className="ss-note">Công thức: <code>{block.latex}</code>{block.conditions?.length ? ` (điều kiện: ${block.conditions.join('; ')})` : ''}</p>;
   if (block.kind === 'worked_example') return <p className="ss-note">Ví dụ: {block.problem} ({block.steps.length} bước)</p>;
   if (block.kind === 'table') return <p className="ss-note">Bảng {block.rows.length} dòng</p>;
   if (block.kind === 'visual') return <p className="ss-note">Hình toán: {block.visual.kind}</p>;
+  if (block.kind === 'source_figure') {
+    return (
+      <div>
+        <SourceFigure block={block} />
+        <p className="ss-note">{block.status === 'resolved' ? 'Hình nguồn đã đối chiếu.' : 'Hình nguồn chờ đối chiếu lại: phần phụ thuộc đang chờ, phần độc lập vẫn học được.'}</p>
+        {block.status === 'resolved' && <button type="button" className="wb-btn wb-btn--quiet" onClick={onFlag}>Đánh dấu hình cần đối chiếu lại</button>}
+      </div>
+    );
+  }
   return null;
 }
 
@@ -24,7 +35,7 @@ function ReviewLine({ scene }) {
   return <p className="ss-note">Chưa có giáo viên duyệt bản này.</p>;
 }
 
-function SceneCard({ scene, index, count, disabled, canConfirm, onConfirm, onEdit, onEditQuestion, onMove, onRemove, onRegenerate }) {
+function SceneCard({ scene, index, count, disabled, canConfirm, onConfirm, onEdit, onEditQuestion, onFlag, onMove, onRemove, onRegenerate }) {
   const texts = scene.blocks.filter(block => block.kind === 'text').map(block => block.text);
   return (
     <li className="ss-item" aria-label={`Cảnh ${scene.title}`}>
@@ -67,7 +78,7 @@ function SceneCard({ scene, index, count, disabled, canConfirm, onConfirm, onEdi
             <p className="ss-note">Sửa đề hoặc đáp án sẽ thu hồi bằng chứng đã kiểm; câu phải được kiểm chứng lại.</p>
           </fieldset>
         )
-        : <BlockView key={at} block={block} />))}
+        : <BlockView key={at} block={block} onFlag={() => onFlag(block.block_id)} />))}
     </li>
   );
 }
@@ -274,6 +285,7 @@ export default function SelfStudyScenes({ record, saved, onEdit, onApplyScenes, 
                     <SceneCard key={scene.scene_id} scene={scene} index={index} count={scenes.length} disabled={busy || Boolean(task && ACTIVE.includes(task.state))} canConfirm={saved && session === 'ready' && !busy} onConfirm={() => confirm(scene)}
                       onEdit={changes => onEdit(current => updateScene(current, scene.scene_id, changes))}
                       onEditQuestion={(questionId, changes) => onEdit(current => updateQuestion(current, scene.scene_id, questionId, changes))}
+                      onFlag={blockId => onEdit(current => flagFigureForReview(current, scene.scene_id, blockId))}
                       onMove={delta => onEdit(current => moveScene(current, scene.scene_id, delta))}
                       onRemove={() => onEdit(current => removeScene(current, scene.scene_id))}
                       onRegenerate={() => ask(targetFor([item], scene.scene_id), 'Tạo lại Cảnh')} />

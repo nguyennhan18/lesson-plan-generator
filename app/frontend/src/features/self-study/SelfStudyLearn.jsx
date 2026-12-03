@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { verifyAssessment, verifyClaim, verifyConfirmations } from '../../shared/api/selfStudyApi.js';
 import { questionFingerprint, reviewState, sceneFingerprint } from '../../shared/storage/selfStudy.js';
 import { checkLabel, checkState, CLAIM_KINDS, confirmProblem, problemFingerprint, recordCheck } from '../../shared/storage/machineCheck.js';
+import { SourceFigure } from './SelfStudySources.jsx';
 import MathText from '../../shared/math/MathText.jsx';
 import {
   assessmentSummary, emptyHistory, learnScenes, learnVersion, loadHistory, moveTo, openHint, openSolution, questionHistory, resolvePosition, saveHistory, submitAttempt, visibleBlocks,
@@ -17,6 +18,8 @@ function Block({ block }) {
   if (block.kind === 'formula') return <div><MathText block text={block.latex} />{block.conditions?.length ? <p className="ss-note">Điều kiện: {block.conditions.join('; ')}</p> : null}</div>;
   if (block.kind === 'worked_example') return <div><p><MathText text={block.problem} /></p><ol>{block.steps.map((text, at) => <li key={at}><MathText text={text} /></li>)}</ol></div>;
   if (block.kind === 'table') return <table><thead><tr>{block.header.map((cell, at) => <th key={at}>{cell}</th>)}</tr></thead><tbody>{block.rows.map((row, r) => <tr key={r}>{row.map((cell, c) => <td key={c}>{cell}</td>)}</tr>)}</tbody></table>;
+  if (block.kind === 'source_figure') return block.status === 'resolved' ? <SourceFigure block={block} /> : <p className="ss-note" role="status">{`Hình nguồn (${block.display_name}) chờ đối chiếu nên chưa hiển thị.`}</p>;
+  if (block.kind === 'pending_source') return <p className="ss-note" role="status">{`Phần này chờ đối chiếu hình nguồn (${block.figure_name}) nên chưa hiển thị. Các phần khác vẫn học được.`}</p>;
   if (block.kind === 'visual') return <p className="ss-note">Hình toán ({block.visual.kind}) sẽ hiển thị ở bản kế tiếp.</p>;
   return null;
 }

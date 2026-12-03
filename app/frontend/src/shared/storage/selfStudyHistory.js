@@ -89,9 +89,14 @@ export function questionHistory(history, question) {
 /** A question marked as equivalent re-tests a base question: it appears only after the base's solution was opened. */
 export function visibleBlocks(scene, history) {
   const bases = new Map(scene.blocks.filter(block => block.kind === 'question').map(block => [block.question.question_id, block.question]));
+  const figures = new Map(scene.blocks.filter(block => block.kind === 'source_figure').map(block => [block.block_id, block]));
   return scene.blocks.filter(block => {
     const base = block.kind === 'question' ? bases.get(block.question.equivalent_of) : null;
     return !block.question?.equivalent_of || (base && solutionSeen(history, base));
+  }).map(block => {
+    // a part that depends on a source figure waits until that figure is confirmed; the independent parts stay usable
+    const figure = block.depends_on_figure ? figures.get(block.depends_on_figure) : null;
+    return figure && figure.status !== 'resolved' ? { kind: 'pending_source', figure_name: figure.display_name } : block;
   });
 }
 
