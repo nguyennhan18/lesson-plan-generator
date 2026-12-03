@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { activeVersion, questionFingerprint, updateQuestion } from '../src/shared/storage/selfStudy.js';
-import { assessmentSummary, emptyHistory, learnScenes, submitAttempt, visibleBlocks } from '../src/shared/storage/selfStudyHistory.js';
+import { assessmentSummary, emptyHistory, learnScenes, proofBindsQuestion, submitAttempt, visibleBlocks } from '../src/shared/storage/selfStudyHistory.js';
 
 const fixture = JSON.parse(readFileSync(new URL('../../backend/tests/fixtures/self_study_math_parts.json', import.meta.url), 'utf8'));
 
@@ -103,5 +103,25 @@ test('review #68: câu tương đương của một câu bị chặn vẫn hiệ
   const twin = { ...byPrompt(mixed, 'Câu chỉ thiếu căn cứ'), question_id: 'twin', equivalent_of: wrong.question_id };
   const scene = { ...mixed, blocks: [...mixed.blocks, { kind: 'question', question: twin }] };
   assert.ok(visibleBlocks(scene, emptyHistory('L', 'v1')).some(block => block.kind === 'question' && block.question.question_id === 'twin'));
+});
+
+// Review #70: a machine proof is re-checked against the question when Learn counts it, so an old or imported proof whose
+// question does not ask about the proven claim never scores. Same rules as backend binding_problem, locked by the shared fixture.
+const drafted = fixture.drafts.flatMap(scene => scene.blocks.filter(block => block.kind === 'question').map(block => block.question));
+const statementOf = question => {
+  const claim = question.options.find(option => option.option_id === question.answer_option_id)?.claim;
+  return claim && { function: claim.function, kind: claim.kind, expression: claim.expression };
+};
+
+test('review #70: Learn chỉ tính bằng chứng máy khi mệnh đề đã chứng minh đúng là của câu (cùng quy tắc với backend)', () => {
+  const expected = { ...fixture.expected.mismatched, [PROVEN]: 'verified' };
+  const seen = Object.fromEntries(drafted.filter(question => question.prompt in expected && statementOf(question))
+    .map(question => [question.prompt, proofBindsQuestion(question, statementOf(question)) ? 'verified' : 'practice']));
+  assert.deepEqual(seen, expected);
+});
+
+test('review #70: câu cũ "Câu hỏi về …" với phương án "Phương án A–D" không được tính dù máy chứng minh lại được mệnh đề', () => {
+  const legacy = { prompt: 'Câu hỏi về Sự biến thiên', conditions: [], answer_option_id: 'b', options: ['a', 'b', 'c', 'd'].map(id => ({ option_id: id, text: `Phương án ${id.toUpperCase()}` })) };
+  assert.equal(proofBindsQuestion(legacy, { function: { variable: 'x', parameters: [], expression: 'x^2' }, kind: 'derivative', expression: '2*x' }), false);
 });
 

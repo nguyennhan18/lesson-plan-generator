@@ -5,7 +5,7 @@ import { checkLabel, checkState, CLAIM_KINDS, confirmProblem, problemFingerprint
 import { SourceFigure } from './SelfStudySources.jsx';
 import MathText from '../../shared/math/MathText.jsx';
 import {
-  assessmentSummary, emptyHistory, historyWriter, learnScenes, learnVersion, loadHistory, moveTo, openHint, openSolution, questionHistory, resolvePosition, submitAttempt, visibleBlocks,
+  assessmentSummary, emptyHistory, historyWriter, learnScenes, learnVersion, loadHistory, moveTo, openHint, openSolution, proofBindsQuestion, questionHistory, resolvePosition, submitAttempt, visibleBlocks,
 } from '../../shared/storage/selfStudyHistory.js';
 import '../workbench/workbench.css';
 import './selfStudy.css';
@@ -204,7 +204,9 @@ export default function SelfStudyLearn({ record, onClose }) {
           const { evidence } = await verifyAssessment(question);
           // a machine proof and a teacher approval are both counted, and labelled apart; the machine's wins the label when both hold
           const kindOf = entry => question.evidence.find(stored => stored.evidence_id === entry.evidence_id)?.kind;
+          // a machine proof counts only when what the gate proved is this question's own answer (review #70)
           const valid = evidence.filter(entry => entry.status === 'valid').map(entry => ({ ...entry, kind: kindOf(entry) }))
+            .filter(entry => entry.kind !== 'machine_proof' || proofBindsQuestion(question, entry.statement))
             .sort((a, b) => (a.kind === 'machine_proof' ? -1 : 0) - (b.kind === 'machine_proof' ? -1 : 0))[0];
           if (valid) { keys.add(`${question.question_id}:${question.question_fingerprint}`); shown[question.question_id] = valid; }
         } catch { if (alive) setVerifyNote('Chưa kiểm tra lại được bằng chứng đáp án với máy chủ; các câu đó tạm tính là luyện tập.'); }
