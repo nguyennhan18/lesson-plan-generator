@@ -1,0 +1,296 @@
+"""T10.1 (#77): import DOCX/PPTX/PDF-with-text, keep where each figure sits, never guess a place. Synthetic files built here."""
+import hashlib
+import io
+import shutil
+import uuid
+
+import docx
+import pytest
+from docx.shared import Inches
+from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw
+from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE
+from pptx.util import Emu, Inches as PInches
+
+from lessonai.main import create_app
+from lessonai.parsers import office_render
+from lessonai.parsers.office_render import RenderUnavailable
+
+BASE = "/api/v1/self-study"
+needs_soffice = pytest.mark.skipif(shutil.which("soffice") is None, reason="LibreOffice (soffice) is not installed; the page-render checks need it")
+
+
+@pytest.fixture(autouse=True)
+def isolated(tmp_path, monkeypatch):
+    monkeypatch.setenv("LESSONAI_CONFIG_DIR", str(tmp_path / "config"))
+    for name in ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY"):
+        monkeypatch.setenv(name, "")
+
+
+def enrolled():
+    client = TestClient(create_app())
+    assert client.post("/api/v1/session").status_code == 200
+    assert client.post(f"{BASE}/recovery", json={"action": "enroll"}).status_code == 200
+    return client
+
+
+def picture(color):
+    image = Image.new("RGB", (40, 24), color)
+    draw = ImageDraw.Draw(image)
+    draw.line((4, 18, 35, 18), fill="black")
+    draw.line((7, 4, 7, 21), fill="black")
+    stream = io.BytesIO()
+    image.save(stream, "PNG")
+    return stream.getvalue()
+
+
+def upload(client, name, data):
+    return client.post(f"{BASE}/sources", files={"file": (name, data)})
+
+
+def pptx_bytes(build):
+    presentation = Presentation()
+    build(presentation)
+    stream = io.BytesIO()
+    presentation.save(stream)
+    return stream.getvalue()
+
+
+def docx_bytes(build):
+    document = docx.Document()
+    build(document)
+    stream = io.BytesIO()
+    document.save(stream)
+    return stream.getvalue()
+
+
+# ---------------------------------------------------------------- PPTX
+
+def test_a_pptx_picture_keeps_slide_box_embedded_original_and_is_never_resolved_on_import():
+    data = picture("#43bf69")
+
+    def build(presentation):
+        presentation.slides.add_slide(presentation.slide_layouts[6])
+        slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+        slide.shapes.add_picture(io.BytesIO(data), PInches(1), PInches(1), PInches(2), PInches(1.2))
+        slide.shapes.add_textbox(PInches(1), PInches(4), PInches(3), PInches(1)).text_frame.text = "Điều kiện: x > 0"
+
+    client = enrolled()
+    reply = upload(client, "bai.pptx", pptx_bytes(build))
+    assert reply.status_code == 201, reply.text
+    body = reply.json()
+    [ref] = body["references"]
+    assert ref["locator"] == {"kind": "slide", "index": 2, "snapshot_sha256": None} and ref["figure_kind"] == "raster"
+    assert ref["status"] == "needs_condition_review" and "mở slide/trang gốc" in ref["reason"]  # the condition text sits outside the picture
+    crop = ref["crop"]
+    assert 0 <= crop["x"] < crop["x"] + crop["width"] <= 1 and 0 <= crop["y"] < crop["y"] + crop["height"] <= 1
+    asset = client.get(f"{BASE}/sources/{body['source']['source_id']}/assets/{crop['asset_id']}")
+    assert asset.status_code == 200 and asset.headers["content-type"] == "image/png" and asset.content == data  # the embedded original
+    assert any("Điều kiện: x > 0" in unit["text"] and unit["locator"]["index"] == 2 for unit in body["units"])
+    assert all(ref["status"] != "resolved" for ref in body["references"])
+
+
+def test_a_picture_inside_a_scaled_group_is_placed_through_the_group_transform():
+    def build(presentation):
+        slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+        group = slide.shapes.add_group_shape()
+        group.shapes.add_picture(io.BytesIO(picture("#5470e8")), Emu(100), Emu(100), Emu(200), Emu(200))
+        group.left, group.top, group.width, group.height = Emu(1_000_000), Emu(500_000), Emu(400), Emu(400)  # child space 100..300 -> scaled x2
+
+    from lessonai.parsers.source_extract import extract_pptx
+
+    content = pptx_bytes(build)
+    figure = extract_pptx(content)["figures"][0]
+    width, height = Presentation(io.BytesIO(content)).slide_width, Presentation(io.BytesIO(content)).slide_height
+    assert figure["box"] == pytest.approx({"x": 1_000_000 / width, "y": 500_000 / height, "width": 400 / width, "height": 400 / height})
+
+
+def test_a_rotated_picture_has_no_region_and_needs_location_review():
+    def build(presentation):
+        slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+        shape = slide.shapes.add_picture(io.BytesIO(picture("#bf4343")), PInches(1), PInches(1), PInches(2), PInches(1))
+        shape.rotation = 30
+
+    client = enrolled()
+    [ref] = upload(client, "xoay.pptx", pptx_bytes(build)).json()["references"]
+    assert ref["status"] == "needs_location_review" and ref["crop"] is None and "xoay" in ref["reason"]
+
+
+@needs_soffice
+def test_a_vector_group_is_cut_from_the_render_and_its_labels_are_cross_checked():
+    def build(presentation):
+        slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+        group = slide.shapes.add_group_shape()
+        for number, label in enumerate(("O", "D", "x")):
+            shape = group.shapes.add_shape(MSO_SHAPE.RECTANGLE, PInches(1 + number), PInches(2), PInches(0.8), PInches(0.8))
+            shape.text_frame.text = label
+        slide.shapes.add_textbox(PInches(1), PInches(5), PInches(4), PInches(1)).text_frame.text = "Miền xét: ℝ"
+
+    client = enrolled()
+    body = upload(client, "do-thi.pptx", pptx_bytes(build)).json()
+    [ref] = [r for r in body["references"] if r["figure_kind"] == "vector_group"]
+    assert ref["status"] == "needs_condition_review" and ref["locator"]["index"] == 1 and ref["crop"] and ref["page_asset_id"]
+    png = client.get(f"{BASE}/sources/{body['source']['source_id']}/assets/{ref['crop']['asset_id']}")
+    assert png.headers["content-type"] == "image/png" and Image.open(io.BytesIO(png.content)).size[0] > 50
+    assert body["source"]["render_snapshot"]["renderer"] == "LibreOffice"
+
+
+# ---------------------------------------------------------------- DOCX
+
+def paginated_docx():
+    shared, unique = picture("#43bf69"), picture("#5470e8")
+
+    def build(document):
+        for marker, data in (("P1", shared), ("P2", unique), ("P3", shared)):
+            if marker != "P1":
+                document.add_page_break()
+            document.add_paragraph(f"Trang {marker}").add_run().add_picture(io.BytesIO(data), width=Inches(2))
+
+    return docx_bytes(build), unique
+
+
+@needs_soffice
+def test_docx_pages_come_from_the_render_one_match_is_located_and_a_repeated_image_is_not_guessed():
+    content, unique = paginated_docx()
+    client = enrolled()
+    body = upload(client, "giao-an.docx", content).json()
+    snapshot = body["source"]["render_snapshot"]
+    assert snapshot["renderer"] == "LibreOffice" and len(snapshot["sha256"]) == 64 and snapshot["renderer_version"]
+    refs = body["references"]
+    located = [r for r in refs if r["locator"]]
+    ambiguous = [r for r in refs if not r["locator"]]
+    assert len(located) == 1 and len(ambiguous) == 2
+    assert located[0]["locator"] == {"kind": "page", "index": 2, "snapshot_sha256": snapshot["sha256"]} and located[0]["status"] == "needs_condition_review"
+    assert all(r["status"] == "needs_location_review" and [c["index"] for c in r["candidates"]] == [1, 3] and r["crop"] is None for r in ambiguous)
+    assert located[0]["nearby_text"] == "Trang P2"
+
+    source_id, pick = body["source"]["source_id"], ambiguous[0]
+    request = {"request_id": str(uuid.uuid4()), "original_sha256": body["source"]["content_sha256"], "conditions_confirmed": True,
+               "reference": {**pick, "locator": {"kind": "page", "index": 3}}}
+    # the person chooses page 3 from the candidates; no crop exists for an ambiguous figure, so it still cannot be used in a scene
+    chosen = client.post(f"{BASE}/sources/{source_id}/resolve", json=request)
+    assert chosen.status_code == 200 and chosen.json()["locator"]["index"] == 3 and chosen.json()["status"] == "needs_condition_review"
+    outside = client.post(f"{BASE}/sources/{source_id}/resolve", json={**request, "reference": {**pick, "locator": {"kind": "page", "index": 2}}})
+    assert outside.status_code == 422 and outside.json()["detail"]["code"] == "source_position_unresolved"
+
+
+@needs_soffice
+def test_a_located_docx_figure_resolves_only_after_conditions_are_confirmed():
+    content, _ = paginated_docx()
+    client = enrolled()
+    body = upload(client, "giao-an.docx", content).json()
+    source_id, sha = body["source"]["source_id"], body["source"]["content_sha256"]
+    [ref] = [r for r in body["references"] if r["locator"]]
+    assert ref["crop"]
+    asked = lambda **extra: client.post(f"{BASE}/sources/{source_id}/resolve", json={"request_id": str(uuid.uuid4()), "original_sha256": sha, "reference": ref, **extra})
+    assert asked().json()["status"] == "needs_condition_review"
+    done = asked(conditions_confirmed=True)
+    assert done.status_code == 200 and done.json()["status"] == "resolved"
+    again = upload(client, "giao-an.docx", content).json()  # importing the same file again keeps what the person resolved
+    assert again["source"]["source_id"] == source_id and any(r["status"] == "resolved" for r in again["references"])
+
+
+def test_without_a_renderer_text_is_kept_and_figures_are_marked_not_guessed(monkeypatch):
+    def broken(content, suffix):
+        raise RenderUnavailable("Không tìm thấy LibreOffice (soffice) trên máy để dựng bản hiển thị trang.")
+
+    monkeypatch.setattr("lessonai.services.self_study.sources.render_pdf", broken)
+    content, _ = paginated_docx()
+    body = upload(enrolled(), "giao-an.docx", content).json()
+    assert any("Trang P1" in unit["text"] for unit in body["units"]) and body["source"]["render_snapshot"] is None
+    assert any(w.startswith("source_renderer_unavailable") for w in body["warnings"])
+    assert all(r["locator"] is None and r["status"] == "needs_location_review" and r["crop"] is None for r in body["references"])
+
+
+def test_formulas_and_tables_report_clear_or_unclear_with_the_reason():
+    def build(document):
+        document.add_paragraph("f'(x) = 2x")
+        document.add_paragraph(" x = -1")  # a legacy Symbol-font code point: not safe to read as a symbol
+        good = document.add_table(rows=2, cols=2)
+        for cell, text in zip((c for row in good.rows for c in row.cells), ("x", "f'(x)", "-1", "-2")):
+            cell.text = text
+        gap = document.add_table(rows=2, cols=2)
+        for cell, text in zip((c for row in gap.rows for c in row.cells), ("x", "f'(x)", "-1", "")):
+            cell.text = text
+
+    def renderer_off(content, suffix):
+        raise RenderUnavailable("tắt")
+
+    units = upload(enrolled(), "bang.docx", docx_bytes(build)).json()["units"]
+    by_text = {unit["text"]: unit for unit in units}
+    assert by_text["f'(x) = 2x"]["status"] == "clear"
+    assert by_text[" x = -1"]["status"] == "unclear" and "Symbol" in by_text[" x = -1"]["reason"]
+    tables = [unit for unit in units if unit["kind"] == "table"]
+    assert [t["status"] for t in tables] == ["clear", "unclear"] and "ô trống" in tables[1]["reason"]
+
+
+# ---------------------------------------------------------------- PDF
+
+def test_a_pdf_without_a_text_layer_is_refused_not_ocrd():
+    stream = io.BytesIO()
+    Image.new("RGB", (200, 200), "white").save(stream, "PDF")
+    reply = upload(enrolled(), "quet.pdf", stream.getvalue())
+    assert reply.status_code == 422 and reply.json()["detail"]["code"] == "source_no_text_layer"
+
+
+@needs_soffice
+def test_a_pdf_with_a_text_layer_keeps_page_text_and_page_images():
+    content, _ = paginated_docx()
+    pdf, _ = office_render.render_pdf(content, ".docx")
+    body = upload(enrolled(), "giao-an.pdf", pdf).json()
+    assert body["source"]["format"] == "pdf_text"
+    assert [u["locator"]["index"] for u in body["units"]] == [1, 2, 3] and "Trang P2" in body["units"][1]["text"]
+    assert [r["locator"]["index"] for r in body["references"]] == [1, 2, 3] and all(r["status"] == "needs_condition_review" and r["crop"] for r in body["references"])
+    assert any("PDF" in w for w in body["warnings"])
+
+
+# ---------------------------------------------------------------- API rules
+
+def test_bad_files_get_structured_errors_and_nothing_is_stored():
+    client = enrolled()
+    assert upload(client, "a.txt", b"x").status_code == 415
+    broken = upload(client, "hong.docx", b"khong phai docx")
+    assert broken.status_code == 422 and broken.json()["detail"]["code"] == "source_unreadable"
+    assert client.post(f"{BASE}/sources", files={"file": ("rong.pptx", b"")}).status_code == 400
+
+
+def test_sources_need_the_recovery_owner_and_are_private_to_it():
+    anonymous = TestClient(create_app())
+    assert anonymous.post("/api/v1/session").status_code == 200
+    assert upload(anonymous, "a.pptx", b"x").status_code == 401
+
+    mine, theirs = enrolled(), enrolled()
+    content = pptx_bytes(lambda p: p.slides.add_slide(p.slide_layouts[6]).shapes.add_picture(io.BytesIO(picture("#111111")), PInches(1), PInches(1)))
+    body = upload(mine, "bai.pptx", content).json()
+    asset = body["references"][0]["crop"]["asset_id"]
+    url = f"{BASE}/sources/{body['source']['source_id']}/assets/{asset}"
+    assert mine.get(url).status_code == 200 and theirs.get(url).status_code == 404
+    assert theirs.get(f"{BASE}/sources/{body['source']['source_id']}/assets/../meta.json").status_code in (404, 422)
+    assert upload(theirs, "bai.pptx", content).json()["source"]["source_id"] != body["source"]["source_id"]  # same file, another owner, another source
+
+
+def test_resolve_rejects_another_file_identity_and_unknown_figures():
+    client = enrolled()
+    content = pptx_bytes(lambda p: p.slides.add_slide(p.slide_layouts[6]).shapes.add_picture(io.BytesIO(picture("#222222")), PInches(1), PInches(1)))
+    body = upload(client, "bai.pptx", content).json()
+    source_id, [ref] = body["source"]["source_id"], body["references"]
+    request = {"request_id": str(uuid.uuid4()), "original_sha256": body["source"]["content_sha256"], "reference": ref, "conditions_confirmed": True}
+    wrong = client.post(f"{BASE}/sources/{source_id}/resolve", json={**request, "original_sha256": hashlib.sha256(b"khac").hexdigest()})
+    assert wrong.status_code == 409 and wrong.json()["detail"]["code"] == "source_identity_mismatch"
+    unknown = client.post(f"{BASE}/sources/{source_id}/resolve", json={**request, "reference": {**ref, "ref_id": str(uuid.uuid4())}})
+    assert unknown.status_code == 422
+    good = client.post(f"{BASE}/sources/{source_id}/resolve", json=request)
+    assert good.status_code == 200 and good.json()["status"] == "resolved"
+    assert client.post(f"{BASE}/sources/{uuid.uuid4()}/resolve", json=request).status_code == 404
+
+
+def test_no_llm_is_involved_in_importing():
+    import inspect
+
+    from lessonai.parsers import source_extract
+    from lessonai.services.self_study import sources
+
+    for module in (source_extract, sources):
+        text = inspect.getsource(module)
+        assert "llm_gateway" not in text and "generate_structured" not in text

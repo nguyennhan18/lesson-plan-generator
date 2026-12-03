@@ -2155,6 +2155,148 @@
           }
         }
       }
+    },
+    "/api/v1/self-study/sources": {
+      "post": {
+        "tags": [
+          "Self-study sources"
+        ],
+        "summary": "Import Source",
+        "operationId": "import_source_api_v1_self_study_sources_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_source_api_v1_self_study_sources_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/sources/{source_id}/assets/{asset_id}": {
+      "get": {
+        "tags": [
+          "Self-study sources"
+        ],
+        "summary": "Get Asset",
+        "operationId": "get_asset_api_v1_self_study_sources__source_id__assets__asset_id__get",
+        "parameters": [
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Source Id"
+            }
+          },
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Asset Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/sources/{source_id}/resolve": {
+      "post": {
+        "tags": [
+          "Self-study sources"
+        ],
+        "summary": "Resolve",
+        "operationId": "resolve_api_v1_self_study_sources__source_id__resolve_post",
+        "parameters": [
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Source Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceFigureRef"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2217,6 +2359,20 @@
           "file"
         ],
         "title": "Body_classify_grades_endpoint_api_v1_ingest_classify_grades_post"
+      },
+      "Body_import_source_api_v1_self_study_sources_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_import_source_api_v1_self_study_sources_post"
       },
       "Body_parse_document_endpoint_api_v1_ingest_parse_document_post": {
         "properties": {
@@ -2665,6 +2821,48 @@
           "items"
         ],
         "title": "ConfirmationVerifyResponse"
+      },
+      "Crop": {
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id"
+          },
+          "x": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Y"
+          },
+          "width": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Width"
+          },
+          "height": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Height"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "asset_id",
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "Crop"
       },
       "EstimateRequest": {
         "properties": {
@@ -3188,6 +3386,42 @@
         ],
         "title": "ImageBlock"
       },
+      "ImportResponse": {
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/SourceFigureRef"
+            },
+            "type": "array",
+            "title": "References"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/Unit"
+            },
+            "type": "array",
+            "title": "Units"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source",
+          "references",
+          "units"
+        ],
+        "title": "ImportResponse"
+      },
       "ItemRef": {
         "properties": {
           "item_id": {
@@ -3629,6 +3863,41 @@
         ],
         "title": "LessonReviewResponse"
       },
+      "Locator": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "slide",
+              "page"
+            ],
+            "title": "Kind"
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Index"
+          },
+          "snapshot_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Sha256"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "index"
+        ],
+        "title": "Locator"
+      },
       "MathClaim": {
         "properties": {
           "id": {
@@ -3946,6 +4215,66 @@
           "recovery_status"
         ],
         "title": "RecoveryResponse"
+      },
+      "RenderSnapshot": {
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "renderer": {
+            "type": "string",
+            "title": "Renderer"
+          },
+          "renderer_version": {
+            "type": "string",
+            "title": "Renderer Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "asset_id",
+          "sha256",
+          "renderer",
+          "renderer_version"
+        ],
+        "title": "RenderSnapshot"
+      },
+      "ResolveRequest": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Request Id"
+          },
+          "original_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Original Sha256"
+          },
+          "reference": {
+            "$ref": "#/components/schemas/SourceFigureRef"
+          },
+          "conditions_confirmed": {
+            "type": "boolean",
+            "title": "Conditions Confirmed",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "request_id",
+          "original_sha256",
+          "reference"
+        ],
+        "title": "ResolveRequest"
       },
       "ScenesTarget": {
         "properties": {
@@ -4466,6 +4795,168 @@
         "title": "SlideType",
         "description": "Phân loại các trang slide trong bài giảng"
       },
+      "Source": {
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "content_sha256": {
+            "type": "string",
+            "title": "Content Sha256"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "docx",
+              "pptx",
+              "pdf_text"
+            ],
+            "title": "Format"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "original_asset_id": {
+            "type": "string",
+            "title": "Original Asset Id"
+          },
+          "render_snapshot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RenderSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source_id",
+          "content_sha256",
+          "format",
+          "display_name",
+          "original_asset_id"
+        ],
+        "title": "Source"
+      },
+      "SourceFigureRef": {
+        "properties": {
+          "ref_id": {
+            "type": "string",
+            "title": "Ref Id"
+          },
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "original_sha256": {
+            "type": "string",
+            "title": "Original Sha256"
+          },
+          "figure_kind": {
+            "type": "string",
+            "enum": [
+              "raster",
+              "vector_group"
+            ],
+            "title": "Figure Kind"
+          },
+          "locator": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Locator"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/Locator"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Candidates"
+          },
+          "crop": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Crop"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "page_asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Asset Id"
+          },
+          "condition_locators": {
+            "items": {
+              "$ref": "#/components/schemas/Locator"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Condition Locators"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "resolved",
+              "needs_location_review",
+              "needs_condition_review",
+              "blocked"
+            ],
+            "title": "Status"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "nearby_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nearby Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ref_id",
+          "source_id",
+          "original_sha256",
+          "figure_kind",
+          "status"
+        ],
+        "title": "SourceFigureRef"
+      },
       "SourceRef": {
         "properties": {
           "source_type": {
@@ -4908,6 +5399,81 @@
           "modern_blue"
         ],
         "title": "ThemeType"
+      },
+      "Unit": {
+        "properties": {
+          "unit_id": {
+            "type": "string",
+            "title": "Unit Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "paragraph",
+              "table"
+            ],
+            "title": "Kind"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rows"
+          },
+          "locator": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Locator"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "clear",
+              "unclear"
+            ],
+            "title": "Status"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "unit_id",
+          "kind",
+          "text",
+          "status"
+        ],
+        "title": "Unit"
       },
       "ValidationError": {
         "properties": {

@@ -1,0 +1,272 @@
+"""Text, tables and figures of a source document, with where each figure sits (T10.1 #77).
+
+Never picks a page, region or condition by guessing: a figure whose place is ambiguous, unmatched or untestable is
+returned as `needs_location_review` with its candidates, and one whose conditions may lie outside the crop is
+`needs_condition_review`. Nothing leaves this module as `resolved`; a person confirms position (services/self_study/sources).
+Text comes from the existing DOCX/PPTX parsers (OMML -> LaTeX included). No LLM, no OCR.
+"""
+import hashlib
+import io
+import unicodedata
+
+import docx
+import pypdfium2 as pdfium
+import pypdfium2.raw as pdfium_raw
+from docx.oxml.ns import qn as docx_qn
+from PIL import Image
+from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE_TYPE
+from pptx.oxml.ns import qn
+
+from lessonai.parsers.docx_parser import _get_docx_paragraph_text, _iter_block_items, _table_to_rows
+from lessonai.parsers.pptx_parser import parse_pptx
+
+VECTOR_MIN_SHAPES = 3  # a top-level group needs this many drawn shapes to be offered as a vector figure
+PAD_PT = 3
+RENDER_SCALE = 3
+CONDITION_NOTE = "Điều kiện của hình có thể nằm ngoài vùng cắt; hãy mở slide/trang gốc để đối chiếu rồi xác nhận."
+
+
+class SourceUnreadable(ValueError):
+    code = "source_unreadable"
+
+
+class NoTextLayer(ValueError):
+    code = "source_no_text_layer"
+
+
+def _sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def _unit_status(text=None, rows=None):
+    """clear | unclear for a paragraph (formula text included) or a table. Unclear never gets silently repaired."""
+    pieces = [text] if text is not None else [cell for row in rows for cell in row]
+    if any(unicodedata.category(char) == "Co" or char == "�" for piece in pieces for char in piece):
+        return "unclear", "Có ký tự công thức không đọc được chắc chắn (ký hiệu cũ của font Symbol); hãy đối chiếu với nguồn."
+    if rows is not None and any(not cell.strip() for row in rows for cell in row):
+        return "unclear", "Bảng có ô trống hoặc ô bị gộp; hãy đối chiếu với nguồn."
+    return "clear", None
+
+
+def _unit(kind, locator, text=None, rows=None):
+    status, reason = _unit_status(text, rows)
+    return {"kind": kind, "text": text if text is not None else "\n".join(" | ".join(row) for row in rows), "rows": rows, "locator": locator,
+            "status": status, "reason": reason}
+
+
+# ---------------------------------------------------------------- PPTX
+
+def _shape_box(shape, parents):
+    """Box in slide EMU: own box mapped through every enclosing group's off/ext/chOff/chExt. None when a rotation or flip makes it unknowable."""
+    if getattr(shape, "rotation", 0):
+        return None
+    left, top = shape.left, shape.top
+    right, bottom = left + shape.width, top + shape.height
+    for node in reversed(parents):
+        transform = node._element.grpSpPr.find(qn("a:xfrm"))
+        if transform is None or int(transform.get("rot", 0)) % 21600000 or any(transform.get(flag) in {"true", "1"} for flag in ("flipH", "flipV")):
+            return None
+        offset, extent, child_offset, child_extent = (transform.find(qn(f"a:{tag}")) for tag in ("off", "ext", "chOff", "chExt"))
+        if any(item is None for item in (offset, extent, child_offset, child_extent)):
+            return None
+        cx, cy = int(child_extent.get("cx")), int(child_extent.get("cy"))
+        if min(cx, cy) <= 0:
+            return None
+        sx, sy = int(extent.get("cx")) / cx, int(extent.get("cy")) / cy
+        x, y = int(offset.get("x")), int(offset.get("y"))
+        child_x, child_y = int(child_offset.get("x")), int(child_offset.get("y"))
+        left, right = (x + (v - child_x) * sx for v in (left, right))
+        top, bottom = (y + (v - child_y) * sy for v in (top, bottom))
+    return left, top, right, bottom
+
+
+def _drawn_shapes(group):
+    count = 0
+    for child in group.shapes:
+        if child.shape_type == MSO_SHAPE_TYPE.GROUP:
+            count += _drawn_shapes(child)
+        elif child.shape_type in (MSO_SHAPE_TYPE.FREEFORM, MSO_SHAPE_TYPE.AUTO_SHAPE, MSO_SHAPE_TYPE.LINE):
+            count += 1
+    return count
+
+
+def _labels(group):
+    words = set()
+    for child in group.shapes:
+        if child.shape_type == MSO_SHAPE_TYPE.GROUP:
+            words |= _labels(child)
+        elif getattr(child, "has_text_frame", False):
+            words |= set(child.text_frame.text.split())
+    return words
+
+
+def _walk(shapes, parents):
+    for shape in shapes:
+        if shape.shape_type == MSO_SHAPE_TYPE.PICTURE:
+            yield "raster", shape, parents
+        elif shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+            if not parents and _drawn_shapes(shape) >= VECTOR_MIN_SHAPES:
+                yield "vector_group", shape, parents
+            yield from _walk(shape.shapes, [*parents, shape])
+
+
+def _normalized(box, slide_width, slide_height):
+    left, top, right, bottom = box
+    x, y = max(0.0, left / slide_width), max(0.0, top / slide_height)
+    return {"x": x, "y": y, "width": min(1.0, right / slide_width) - x, "height": min(1.0, bottom / slide_height) - y}
+
+
+def extract_pptx(content, pdf_bytes=None):
+    """units + figures of a PPTX. `pdf_bytes` (the LibreOffice render) is needed only to cut vector figures and cross-check their labels."""
+    try:
+        parsed = parse_pptx(content)
+        presentation = Presentation(io.BytesIO(content))
+    except Exception as error:
+        raise SourceUnreadable("Không đọc được tệp PPTX.") from error
+    units = []
+    for slide in parsed["slides"]:
+        locator = {"kind": "slide", "index": slide["slide_index"]}
+        units += [_unit("paragraph", locator, text=text) for text in ([slide["title"]] if slide["title"] else []) + slide["paragraphs"]]
+        units += [_unit("table", locator, rows=rows) for rows in slide["tables"]]
+    figures, warnings = [], []
+    width, height = presentation.slide_width, presentation.slide_height
+    pdf = pdfium.PdfDocument(pdf_bytes) if pdf_bytes else None
+    for index, slide in enumerate(presentation.slides, start=1):
+        has_text = any(unit["locator"]["index"] == index for unit in units)
+        for kind, shape, parents in _walk(slide.shapes, []):
+            box = _shape_box(shape, parents)
+            figure = {"figure_kind": kind, "locator": {"kind": "slide", "index": index}, "candidates": [], "box": None, "image": None,
+                      "crop_png": None, "page_index": index, "nearby_text": None}
+            if box is None:
+                figure.update(status="needs_location_review", reason="Hình bị xoay hoặc lật nên không xác định được vùng chính xác.")
+                figures.append(figure)
+                continue
+            figure["box"] = _normalized(box, width, height)
+            figure["status"], figure["reason"] = "needs_condition_review", (CONDITION_NOTE if has_text else None)
+            if kind == "raster":
+                figure["image"] = shape.image.blob
+            elif pdf is None:
+                figure.update(status="needs_location_review", reason="Chưa dựng được bản hiển thị slide nên chưa cắt và đối chiếu được hình vector.")
+            else:
+                _cut_vector(figure, pdf[index - 1], shape, box, width, height)
+            figures.append(figure)
+    return {"units": units, "figures": figures, "warnings": warnings, "page_count": len(presentation.slides)}
+
+
+def _cut_vector(figure, page, shape, box, slide_width, slide_height):
+    """Crop the vector group from the render and check the group's own labels really appear inside the cut."""
+    page_width, page_height = page.get_size()
+    left, top, right, bottom = box
+    x0, x1 = (v * page_width / slide_width for v in (left, right))
+    y0, y1 = (v * page_height / slide_height for v in (top, bottom))
+    x0, y0, x1, y1 = max(0, x0 - PAD_PT), max(0, y0 - PAD_PT), min(page_width, x1 + PAD_PT), min(page_height, y1 + PAD_PT)
+    expected = _labels(shape)
+    if expected:
+        recovered = set(page.get_textpage().get_text_bounded(x0, page_height - y1, x1, page_height - y0).split())
+        if not expected <= recovered:
+            figure.update(status="needs_location_review", reason="Nhãn trong hình không khớp vùng cắt từ bản hiển thị nên chưa tin vùng này.")
+            return
+    else:
+        figure["reason"] = "Hình không có chữ nên chưa đối chiếu được nhãn trong vùng cắt. " + CONDITION_NOTE
+    image = page.render(scale=RENDER_SCALE).to_pil()
+    crop = image.crop((int(x0 * RENDER_SCALE), int(y0 * RENDER_SCALE), int(x1 * RENDER_SCALE) + 1, int(y1 * RENDER_SCALE) + 1))
+    stream = io.BytesIO()
+    crop.save(stream, "PNG")
+    figure["crop_png"] = stream.getvalue()
+
+
+# ---------------------------------------------------------------- DOCX
+
+def _fingerprint(image):
+    rgb = image.convert("RGB")
+    return rgb.size, _sha256(rgb.tobytes())
+
+
+def extract_docx(content, pdf_bytes=None, pdf_sha256=None):
+    """units + figures of a DOCX. A page is assigned only when the rendered PDF holds exactly one match for the picture."""
+    try:
+        document = docx.Document(io.BytesIO(content))
+    except Exception as error:
+        raise SourceUnreadable("Không đọc được tệp DOCX.") from error
+    units = []
+    for item in _iter_block_items(document):
+        if hasattr(item, "rows"):
+            rows = _table_to_rows(item)
+            if rows:
+                units.append(_unit("table", None, rows=rows))
+        else:
+            text = _get_docx_paragraph_text(item)
+            if text:
+                units.append(_unit("paragraph", None, text=text))
+    pictures = []
+    for paragraph in document.element.body.iter(docx_qn("w:p")):
+        text = "".join(node.text or "" for node in paragraph.iter(docx_qn("w:t")))[:120]
+        for blip in paragraph.iter(docx_qn("a:blip")):
+            relation = blip.get(docx_qn("r:embed"))
+            if relation not in document.part.related_parts:
+                continue
+            anchored = any(True for _ in paragraph.iter(docx_qn("wp:anchor")))
+            pictures.append({"blob": document.part.related_parts[relation].blob, "nearby_text": text or None, "layout": "anchor" if anchored else "inline"})
+    matches = {}
+    if pdf_bytes:
+        rendered = pdfium.PdfDocument(pdf_bytes)
+        for number, page in enumerate(rendered, start=1):
+            width, height = page.get_size()
+            for obj in page.get_objects(filter=[pdfium_raw.FPDF_PAGEOBJ_IMAGE]):
+                left, bottom, right, top = obj.get_bounds()
+                box = {"x": left / width, "y": 1 - top / height, "width": (right - left) / width, "height": (top - bottom) / height}
+                matches.setdefault(_fingerprint(obj.get_bitmap().to_pil()), []).append((number, box))
+    prints = []
+    for picture in pictures:
+        try:
+            prints.append(_fingerprint(Image.open(io.BytesIO(picture["blob"]))))
+        except Exception:
+            prints.append(None)
+    figures = []
+    for picture, fp in zip(pictures, prints):
+        figure = {"figure_kind": "raster", "locator": None, "candidates": [], "box": None, "image": picture["blob"], "crop_png": None,
+                  "page_index": None, "nearby_text": picture["nearby_text"], "layout": picture["layout"]}
+        found = matches.get(fp, []) if fp else []
+        if not pdf_bytes:
+            figure.update(status="needs_location_review", reason="Chưa dựng được bản hiển thị nên chưa biết ảnh nằm ở trang nào.")
+        elif not found:
+            figure.update(status="needs_location_review", reason="Không tìm thấy ảnh này trong bản hiển thị (ảnh có thể đã được nén lại); hãy mở trang để chọn.")
+        elif len(found) > 1 or prints.count(fp) > 1:
+            figure["candidates"] = [{"kind": "page", "index": number, "snapshot_sha256": pdf_sha256} for number, _ in found]
+            figure.update(status="needs_location_review", reason="Ảnh xuất hiện ở nhiều vị trí; hãy mở trang và chọn đúng vị trí.")
+        else:
+            number, box = found[0]
+            figure.update(locator={"kind": "page", "index": number, "snapshot_sha256": pdf_sha256}, box=box, page_index=number,
+                          status="needs_condition_review", reason=CONDITION_NOTE)
+        figures.append(figure)
+    page_count = len(pdfium.PdfDocument(pdf_bytes)) if pdf_bytes else None
+    return {"units": units, "figures": figures, "warnings": [], "page_count": page_count}
+
+
+# ---------------------------------------------------------------- PDF with a text layer
+
+def extract_pdf(content):
+    try:
+        pdf = pdfium.PdfDocument(content)
+    except Exception as error:
+        raise SourceUnreadable("Không đọc được tệp PDF.") from error
+    units, figures, any_text = [], [], False
+    for number, page in enumerate(pdf, start=1):
+        locator = {"kind": "page", "index": number}
+        text = page.get_textpage().get_text_range().strip()
+        if text:
+            any_text = True
+            units.append(_unit("paragraph", locator, text=text))
+        width, height = page.get_size()
+        for obj in page.get_objects(filter=[pdfium_raw.FPDF_PAGEOBJ_IMAGE]):
+            left, bottom, right, top = obj.get_bounds()
+            stream = io.BytesIO()
+            obj.get_bitmap().to_pil().save(stream, "PNG")
+            figures.append({"figure_kind": "raster", "locator": locator, "candidates": [], "image": None, "crop_png": stream.getvalue(), "page_index": number,
+                            "box": {"x": left / width, "y": 1 - top / height, "width": (right - left) / width, "height": (top - bottom) / height},
+                            "status": "needs_condition_review", "reason": CONDITION_NOTE, "nearby_text": text[:120] or None})
+    if not any_text:
+        raise NoTextLayer("PDF này không có lớp văn bản (có thể là bản quét). Quét/OCR nằm ngoài phạm vi nên chưa nhập được.")
+    return {"units": units, "figures": figures, "page_count": len(pdf),
+            "warnings": ["Hình vector trong PDF chưa được tách riêng; hãy mở trang gốc để lấy đồ thị."]}
