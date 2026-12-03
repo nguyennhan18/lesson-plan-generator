@@ -52,11 +52,16 @@ class FakeOutlineExecutor(Executor):
 class FakeSceneExecutor(Executor):
     """Opt-in test provider for the scenes step: one gated, deterministic scene per Mục. No network."""
 
+    def __init__(self, delay=0.0):
+        self.delay = delay  # lets an acceptance run kill the process while a step is out
+
     def routes(self, step):
         return [Route("fake", "scenes-test")]
 
     def run(self, step, route):
         from lessonai.services.self_study.scenes import build_scenes
+        if self.delay:
+            time.sleep(self.delay)
         item = step["input"].get("item") or {"title": "Mục"}
         title = item["title"]
         options = [{"option_id": c, "text": f"Phương án {c.upper()}"} for c in "abcd"]
@@ -77,7 +82,7 @@ class FakeSceneExecutor(Executor):
 def build_executor():
     if os.getenv("LESSONAI_SELF_STUDY_PROVIDER") == "fake":
         logger.warning("self-study: using the FAKE test provider; no real model is called")
-        return CompositeExecutor({"outline": FakeOutlineExecutor(float(os.getenv("LESSONAI_SELF_STUDY_FAKE_DELAY", "0"))), "scenes": FakeSceneExecutor()})
+        return CompositeExecutor({"outline": FakeOutlineExecutor(float(os.getenv("LESSONAI_SELF_STUDY_FAKE_DELAY", "0"))), "scenes": FakeSceneExecutor(float(os.getenv("LESSONAI_SELF_STUDY_FAKE_SCENE_DELAY", "0")))})
     return CompositeExecutor({"outline": OutlineExecutor(), "scenes": SceneExecutor()})
 
 
