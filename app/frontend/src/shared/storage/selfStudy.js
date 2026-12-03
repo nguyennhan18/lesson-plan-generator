@@ -1,0 +1,283 @@
+/**
+ * Bài học tự học (T04 #66, hợp đồng T03: docs/architecture/self-study-mvp-t03.md).
+ * One record = one Bài học with its LessonVersion list. Pure functions: nothing here touches storage.
+ * The old Bài giảng (schema_version 2/3) are a different format and never pass through this module.
+ */
+export const SELF_STUDY_FORMAT = 'lessonai-self-study';
+export const SELF_STUDY_SCHEMA_VERSION = 1;
+export const FINGERPRINT_RULES_VERSION = 1;
+export const OUTLINE_STATUSES = ['draft', 'confirmed'];
+
+export class SelfStudyDataError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'SelfStudyDataError';
+  }
+}
+const PREFIX = 'Dữ liệu Dàn ý tự học không hợp lệ: ';
+const fail = message => { throw new SelfStudyDataError(PREFIX + message); };
+
+const newId = () => crypto.randomUUID();
+const now = () => new Date().toISOString();
+const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isFilled = value => typeof value === 'string' && value.trim() !== '';
+const isTextList = value => Array.isArray(value) && value.every(entry => typeof entry === 'string');
+const clone = value => structuredClone(value);
+
+export function newSelfStudyLesson() {
+  const lessonId = newId();
+  const version = { version_id: newId(), lesson_id: lessonId, created_at: now(), outline_status: 'draft', items: [], scenes: [] };
+  return {
+    lesson: { lesson_id: lessonId, revision: 0, title: '', goals: [], prerequisite_notes: [], active_version_id: version.version_id },
+    versions: [version],
+  };
+}
+
+export const activeVersion = record => record.versions.find(version => version.version_id === record.lesson.active_version_id);
+
+function editableDraft(record) {
+  const version = activeVersion(record);
+  if (!version) throw new SelfStudyDataError('Không tìm thấy phiên bản Dàn ý đang dùng.');
+  if (version.outline_status !== 'draft') throw new SelfStudyDataError('Dàn ý đã xác nhận. Chọn "Sửa tiếp" để tạo bản nháp mới trước khi sửa.');
+  return version;
+}
+
+function withDraft(record, change) {
+  const next = clone(record);
+  change(editableDraft(next), next);
+  return next;
+}
+
+const cleanList = list => (list ?? []).map(entry => String(entry).trim()).filter(Boolean);
+
+/** Optional fields may stay empty; a blank duration is dropped rather than forced to 45 minutes. */
+export function updateLessonInfo(record, { title, goals, prerequisite_notes, duration_minutes, language }) {
+  const next = clone(record);
+  const lesson = next.lesson;
+  if (title !== undefined) lesson.title = String(title);
+  if (goals !== undefined) lesson.goals = cleanList(goals);
+  if (prerequisite_notes !== undefined) lesson.prerequisite_notes = cleanList(prerequisite_notes);
+  if (language !== undefined) {
+    if (String(language).trim()) lesson.language = String(language).trim(); else delete lesson.language;
+  }
+  if (duration_minutes !== undefined) {
+    if (duration_minutes === null || duration_minutes === '') delete lesson.duration_minutes;
+    else if (Number.isInteger(duration_minutes) && duration_minutes > 0) lesson.duration_minutes = duration_minutes;
+    else throw new SelfStudyDataError('Thời lượng phải là số phút nguyên dương hoặc để trống.');
+  }
+  return next;
+}
+
+export function addOutlineItem(record, { title = '', points = [] } = {}) {
+  return withDraft(record, version => {
+    version.items.push({ item_id: newId(), title: String(title), points: cleanList(points), source_refs: [], input_fingerprint: '' });
+  });
+}
+
+export function updateOutlineItem(record, itemId, { title, points }) {
+  return withDraft(record, version => {
+    const item = version.items.find(entry => entry.item_id === itemId);
+    if (!item) throw new SelfStudyDataError('Không tìm thấy Mục cần sửa.');
+    if (title !== undefined) item.title = String(title);
+    if (points !== undefined) item.points = cleanList(points);
+  });
+}
+
+export function removeOutlineItem(record, itemId) {
+  return withDraft(record, version => {
+    if (!version.items.some(entry => entry.item_id === itemId)) throw new SelfStudyDataError('Không tìm thấy Mục cần xóa.');
+    version.items = version.items.filter(entry => entry.item_id !== itemId);
+    version.scenes = version.scenes.filter(scene => scene.item_id !== itemId);
+  });
+}
+
+export function moveOutlineItem(record, itemId, toIndex) {
+  return withDraft(record, version => {
+    const from = version.items.findIndex(entry => entry.item_id === itemId);
+    if (from < 0) throw new SelfStudyDataError('Không tìm thấy Mục cần di chuyển.');
+    const [item] = version.items.splice(from, 1);
+    version.items.splice(Math.max(0, Math.min(toIndex, version.items.length)), 0, item);
+  });
+}
+
+/** Why the Dàn ý cannot be confirmed yet, or null. */
+export function outlineProblem(version) {
+  if (!version.items.length) return 'Dàn ý cần ít nhất một Mục.';
+  const blank = version.items.findIndex(item => !isFilled(item.title));
+  if (blank >= 0) return `Mục ${blank + 1} chưa có tiêu đề.`;
+  return null;
+}
+
+export function confirmOutline(record) {
+  const next = clone(record);
+  const version = editableDraft(next);
+  const problem = outlineProblem(version);
+  if (problem) throw new SelfStudyDataError(problem);
+  version.outline_status = 'confirmed';
+  return next;
+}
+
+/** A confirmed version stays as it is (Learn may have pinned it); editing continues in a new draft copy. */
+export function reopenOutline(record) {
+  const next = clone(record);
+  const current = activeVersion(next);
+  if (!current || current.outline_status !== 'confirmed') throw new SelfStudyDataError('Dàn ý đang là bản nháp, có thể sửa ngay.');
+  const draft = { ...clone(current), version_id: newId(), created_at: now(), outline_status: 'draft' };
+  next.versions.push(draft);
+  next.lesson.active_version_id = draft.version_id;
+  return next;
+}
+
+// ---- fingerprints (contract: SHA-256 over canonical JSON with a rule version) ----
+
+const canonical = value => JSON.stringify(value, (key, nested) =>
+  (isRecord(nested) ? Object.fromEntries(Object.keys(nested).sort().map(name => [name, nested[name]])) : nested));
+
+async function sha256Hex(text) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** Covers the Mục's own content and its sources; its position in the array does not take part. */
+export const itemFingerprint = item => sha256Hex(canonical({
+  rules: FINGERPRINT_RULES_VERSION, title: item.title, points: item.points, source_refs: item.source_refs,
+}));
+
+/** Writes the fingerprint of every Mục; run just before a save so stored values always match content. */
+export async function sealFingerprints(record) {
+  const next = clone(record);
+  for (const version of next.versions) {
+    for (const item of version.items) item.input_fingerprint = await itemFingerprint(item);
+  }
+  return next;
+}
+
+/** A confirmed Dàn ý whose content no longer matches its fingerprints was changed outside the app. */
+export async function assertFingerprints(record) {
+  for (const version of record.versions) {
+    if (version.outline_status !== 'confirmed') continue;
+    for (const item of version.items) {
+      if (item.input_fingerprint !== await itemFingerprint(item)) fail(`Mục "${item.title}" của Dàn ý đã xác nhận không khớp dấu vân tay; nội dung bị sửa ngoài ứng dụng.`);
+    }
+  }
+  return record;
+}
+
+// ---- validation ----
+
+function normalizeItems(items, where) {
+  if (!Array.isArray(items)) fail(`${where}: danh sách Mục (items) phải là một mảng.`);
+  const seen = new Set();
+  return items.map((item, index) => {
+    if (!isRecord(item)) fail(`${where}: Mục ${index + 1} không đúng cấu trúc.`);
+    if (!isFilled(item.item_id)) fail(`${where}: Mục ${index + 1} thiếu item_id.`);
+    if (seen.has(item.item_id)) fail(`${where}: item_id "${item.item_id}" bị trùng.`);
+    seen.add(item.item_id);
+    if (typeof item.title !== 'string') fail(`${where}: tiêu đề của Mục ${index + 1} phải là chữ.`);
+    if (!isTextList(item.points)) fail(`${where}: các ý (points) của Mục ${index + 1} phải là danh sách chữ.`);
+    if (!Array.isArray(item.source_refs)) fail(`${where}: source_refs của Mục ${index + 1} phải là một mảng.`);
+    if (typeof item.input_fingerprint !== 'string') fail(`${where}: Mục ${index + 1} thiếu input_fingerprint.`);
+    return item;
+  });
+}
+
+function normalizeVersion(version, lessonId, index) {
+  const where = `phiên bản ${index + 1}`;
+  if (!isRecord(version)) fail(`${where} không đúng cấu trúc.`);
+  if (!isFilled(version.version_id)) fail(`${where} thiếu version_id.`);
+  if (version.lesson_id !== lessonId) fail(`${where} thuộc Bài học khác (lesson_id không khớp).`);
+  if (!isFilled(version.created_at) || Number.isNaN(Date.parse(version.created_at))) fail(`${where} thiếu thời điểm tạo hợp lệ (created_at).`);
+  if (!OUTLINE_STATUSES.includes(version.outline_status)) fail(`${where} có outline_status không hợp lệ.`);
+  const items = normalizeItems(version.items, where);
+  if (!Array.isArray(version.scenes)) fail(`${where}: scenes phải là một mảng.`);
+  const itemIds = new Set(items.map(item => item.item_id));
+  const sceneIds = new Set();
+  for (const scene of version.scenes) {
+    if (!isRecord(scene) || !isFilled(scene.scene_id)) fail(`${where}: có Cảnh thiếu scene_id.`);
+    if (sceneIds.has(scene.scene_id)) fail(`${where}: scene_id "${scene.scene_id}" bị trùng.`);
+    sceneIds.add(scene.scene_id);
+    if (!itemIds.has(scene.item_id)) fail(`${where}: Cảnh "${scene.scene_id}" trỏ tới Mục không tồn tại.`);
+  }
+  if (version.outline_status === 'confirmed') {
+    const problem = outlineProblem({ items });
+    if (problem) fail(`${where} đã xác nhận nhưng ${problem.charAt(0).toLowerCase()}${problem.slice(1)}`);
+    if (items.some(item => !isFilled(item.input_fingerprint))) fail(`${where} đã xác nhận nhưng thiếu dấu vân tay của Mục.`);
+  }
+  return { ...version, items };
+}
+
+/** Structure check for one Bài học record; throws SelfStudyDataError. Returns a copy, unknown fields kept. */
+export function normalizeSelfStudyLesson(input) {
+  if (!isRecord(input) || !isRecord(input.lesson) || !Array.isArray(input.versions)) fail('tệp không chứa một Bài học tự học.');
+  const { lesson, versions } = clone(input);
+  if (!isFilled(lesson.lesson_id)) fail('thiếu lesson_id.');
+  if (!Number.isInteger(lesson.revision) || lesson.revision < 0) fail('revision phải là số nguyên không âm.');
+  if (typeof lesson.title !== 'string') fail('tiêu đề Bài học (title) phải là chữ.');
+  if (!isTextList(lesson.goals)) fail('mục tiêu (goals) phải là danh sách chữ.');
+  if (!isTextList(lesson.prerequisite_notes)) fail('kiến thức đầu vào (prerequisite_notes) phải là danh sách chữ.');
+  if (lesson.duration_minutes != null && !(Number.isInteger(lesson.duration_minutes) && lesson.duration_minutes > 0)) fail('thời lượng (duration_minutes) phải là số nguyên dương.');
+  if (lesson.language != null && typeof lesson.language !== 'string') fail('ngôn ngữ (language) phải là chữ.');
+  if (!versions.length) fail('Bài học cần ít nhất một phiên bản.');
+  const normalized = versions.map((version, index) => normalizeVersion(version, lesson.lesson_id, index));
+  const versionIds = new Set();
+  for (const version of normalized) {
+    if (versionIds.has(version.version_id)) fail(`version_id "${version.version_id}" bị trùng.`);
+    versionIds.add(version.version_id);
+  }
+  if (!versionIds.has(lesson.active_version_id)) fail('active_version_id trỏ tới phiên bản không tồn tại.');
+  return { lesson, versions: normalized };
+}
+
+export const sameContent = (a, b) => canonical(a) === canonical(b);
+
+// ---- backup bundle (contract: format "lessonai-self-study", schema_version 1) ----
+
+/** T04 fills lessons and lesson_versions; the other collections stay empty until their tickets land. */
+export function buildSelfStudyBackup(records) {
+  return {
+    format: SELF_STUDY_FORMAT,
+    schema_version: SELF_STUDY_SCHEMA_VERSION,
+    courses: [],
+    lessons: records.map(record => clone(record.lesson)),
+    lesson_versions: records.flatMap(record => clone(record.versions)),
+    progress: [],
+    attempts: [],
+    sources: [],
+    assets: [],
+  };
+}
+
+/**
+ * Text of a backup file → Bài học records, or a SelfStudyDataError. Everything is checked here, before
+ * any write: format, version, duplicate IDs and links. Fingerprints are checked by the caller (async).
+ */
+export function parseSelfStudyBackup(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new SelfStudyDataError('Tệp không phải JSON hợp lệ.');
+  }
+  if (!isRecord(data) || data.format !== SELF_STUDY_FORMAT) {
+    throw new SelfStudyDataError(`Tệp không đúng định dạng sao lưu "${SELF_STUDY_FORMAT}".`);
+  }
+  if (data.schema_version !== SELF_STUDY_SCHEMA_VERSION) {
+    throw new SelfStudyDataError(`Phiên bản sao lưu chưa hỗ trợ: tệp ghi ${JSON.stringify(data.schema_version)}, ứng dụng đọc được bản ${SELF_STUDY_SCHEMA_VERSION}.`);
+  }
+  if (!Array.isArray(data.lessons) || !Array.isArray(data.lesson_versions)) fail('thiếu danh sách lessons hoặc lesson_versions.');
+  const lessons = new Map();
+  for (const lesson of data.lessons) {
+    if (!isRecord(lesson) || !isFilled(lesson.lesson_id)) fail('có Bài học thiếu lesson_id.');
+    if (lessons.has(lesson.lesson_id)) fail(`lesson_id "${lesson.lesson_id}" bị trùng.`);
+    lessons.set(lesson.lesson_id, []);
+  }
+  const versionIds = new Set();
+  for (const version of data.lesson_versions) {
+    if (!isRecord(version) || !isFilled(version.version_id)) fail('có phiên bản thiếu version_id.');
+    if (versionIds.has(version.version_id)) fail(`version_id "${version.version_id}" bị trùng.`);
+    versionIds.add(version.version_id);
+    if (!lessons.has(version.lesson_id)) fail(`liên kết hỏng: phiên bản "${version.version_id}" trỏ tới Bài học không tồn tại.`);
+    lessons.get(version.lesson_id).push(version);
+  }
+  return data.lessons.map(lesson => normalizeSelfStudyLesson({ lesson, versions: lessons.get(lesson.lesson_id) }));
+}

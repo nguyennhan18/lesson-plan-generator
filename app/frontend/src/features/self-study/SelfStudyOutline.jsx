@@ -1,0 +1,236 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  activeVersion, addOutlineItem, buildSelfStudyBackup, confirmOutline, moveOutlineItem, newSelfStudyLesson,
+  outlineProblem, removeOutlineItem, reopenOutline, updateLessonInfo, updateOutlineItem,
+} from '../../shared/storage/selfStudy.js';
+import { importSelfStudyBackup, listSelfStudyLessons, loadSelfStudyLesson, saveSelfStudyLesson } from '../../shared/storage/selfStudyStore.js';
+import '../workbench/workbench.css';
+import './selfStudy.css';
+
+const lines = text => text.split('\n');
+const messageOf = error => error?.message || 'Có lỗi không xác định.';
+
+/** Textarea that keeps what the teacher typed (blank lines included) while the record keeps clean entries. */
+function ListField({ label, values, onChange, disabled, hint }) {
+  const [text, setText] = useState(values.join('\n'));
+  return (
+    <label className="ss-field">{label}
+      <textarea rows={3} value={text} disabled={disabled} placeholder={hint}
+        onChange={event => { setText(event.target.value); onChange(lines(event.target.value)); }} />
+    </label>
+  );
+}
+
+function ItemEditor({ item, index, count, disabled, onChange, onMove, onRemove }) {
+  return (
+    <li className="ss-item" aria-label={`Mục ${index + 1}`}>
+      <div className="ss-item-head">
+        <strong>Mục {index + 1}</strong>
+        <button type="button" className="wb-btn wb-btn--quiet" disabled={disabled || index === 0} aria-label={`Đưa Mục ${index + 1} lên`} onClick={() => onMove(index - 1)}>Lên</button>
+        <button type="button" className="wb-btn wb-btn--quiet" disabled={disabled || index === count - 1} aria-label={`Đưa Mục ${index + 1} xuống`} onClick={() => onMove(index + 1)}>Xuống</button>
+        <button type="button" className="wb-btn wb-btn--quiet" disabled={disabled} aria-label={`Xóa Mục ${index + 1}`} onClick={onRemove}>Xóa</button>
+      </div>
+      <label className="ss-field">Tiêu đề Mục {index + 1}
+        <input value={item.title} disabled={disabled} onChange={event => onChange({ title: event.target.value })} />
+      </label>
+      <ListField label={`Các ý của Mục ${index + 1} (mỗi dòng một ý)`} values={item.points} disabled={disabled} onChange={points => onChange({ points })} />
+    </li>
+  );
+}
+
+function download(record) {
+  const text = JSON.stringify(buildSelfStudyBackup([record]), null, 2);
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `dan-y-tu-hoc-${record.lesson.lesson_id.slice(0, 8)}.json`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function Editor({ initial, onBack }) {
+  const [record, setRecord] = useState(initial);
+  const [saveState, setSaveState] = useState(initial.lesson.revision === 0 ? 'unsaved' : 'saved'); // saved | saving | unsaved
+  const [error, setError] = useState('');
+  const recordRef = useRef(record);
+  recordRef.current = record;
+
+  const version = activeVersion(record);
+  const locked = version.outline_status === 'confirmed';
+  const problem = outlineProblem(version);
+
+  useEffect(() => {
+    if (saveState === 'saved') return undefined;
+    const handler = event => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [saveState]);
+
+  // Every edit keeps the open record; a failed operation never drops what is on screen.
+  const apply = useCallback(operation => {
+    try {
+      setRecord(operation(recordRef.current));
+      setSaveState('unsaved');
+      setError('');
+    } catch (failure) {
+      setError(messageOf(failure));
+    }
+  }, []);
+
+  const save = useCallback(async candidate => {
+    setSaveState('saving');
+    try {
+      const saved = await saveSelfStudyLesson(candidate);
+      setRecord(saved);
+      setSaveState('saved');
+      setError('');
+      return true;
+    } catch (failure) {
+      setSaveState('unsaved');
+      setError(messageOf(failure));
+      return false;
+    }
+  }, []);
+
+  const confirm = async () => {
+    try {
+      await save(confirmOutline(recordRef.current));
+    } catch (failure) {
+      setError(messageOf(failure));
+    }
+  };
+
+  const statusText = saveState === 'saving' ? 'Đang lưu…' : saveState === 'saved' ? 'Đã lưu' : 'Chưa lưu';
+
+  return (
+    <div className="wb ss">
+      <header className="ss-bar">
+        <button type="button" className="wb-btn" onClick={onBack} disabled={saveState === 'saving'}>Danh sách</button>
+        <h1>Dàn ý tự học</h1>
+        <span className={`ss-status ${saveState === 'unsaved' ? 'ss-status--bad' : ''}`} role="status">{statusText}</span>
+        <span className="ss-status">{locked ? 'Dàn ý đã xác nhận' : 'Dàn ý nháp'}</span>
+        <button type="button" className="wb-btn" onClick={() => download(record)}>Tải bản sao lưu</button>
+        <button type="button" className="wb-btn" disabled={saveState !== 'unsaved'} onClick={() => save(recordRef.current)}>Lưu</button>
+        {locked
+          ? <button type="button" className="wb-btn wb-btn--primary" onClick={() => apply(reopenOutline)}>Sửa tiếp</button>
+          : <button type="button" className="wb-btn wb-btn--primary" disabled={Boolean(problem) || saveState === 'saving'} title={problem || undefined} onClick={confirm}>Xác nhận Dàn ý</button>}
+      </header>
+      <main className="ss-main">
+        {error && (
+          <div className="ss-error" role="alert">
+            <p>{error}</p>
+            <button type="button" className="wb-btn" onClick={() => download(record)}>Tải bản sao lưu</button>
+            <button type="button" className="wb-btn wb-btn--quiet" onClick={() => setError('')}>Đóng</button>
+          </div>
+        )}
+        <section className="ss-form" aria-label="Thông tin Bài học">
+          <label className="ss-field">Tên Bài học
+            <input value={record.lesson.title} disabled={locked} onChange={event => apply(current => updateLessonInfo(current, { title: event.target.value }))} />
+          </label>
+          <ListField label="Mục tiêu (mỗi dòng một mục tiêu)" values={record.lesson.goals} disabled={locked} onChange={goals => apply(current => updateLessonInfo(current, { goals }))} />
+          <ListField label="Trình độ / kiến thức đầu vào (mỗi dòng một ý)" values={record.lesson.prerequisite_notes} disabled={locked} onChange={notes => apply(current => updateLessonInfo(current, { prerequisite_notes: notes }))} />
+          <div className="ss-row">
+            <label className="ss-field">Ngôn ngữ (có thể bỏ trống)
+              <input value={record.lesson.language ?? ''} disabled={locked} onChange={event => apply(current => updateLessonInfo(current, { language: event.target.value }))} />
+            </label>
+            <label className="ss-field">Thời lượng, phút (có thể bỏ trống)
+              <input inputMode="numeric" value={record.lesson.duration_minutes ?? ''} disabled={locked}
+                onChange={event => {
+                  const raw = event.target.value.trim();
+                  apply(current => updateLessonInfo(current, { duration_minutes: raw === '' ? null : Number(raw) }));
+                }} />
+            </label>
+          </div>
+        </section>
+        <section aria-label="Các Mục của Dàn ý">
+          <ol className="ss-items">
+            {version.items.map((item, index) => (
+              <ItemEditor key={item.item_id} item={item} index={index} count={version.items.length} disabled={locked}
+                onChange={changes => apply(current => updateOutlineItem(current, item.item_id, changes))}
+                onMove={target => apply(current => moveOutlineItem(current, item.item_id, target))}
+                onRemove={() => apply(current => removeOutlineItem(current, item.item_id))} />
+            ))}
+          </ol>
+          {version.items.length === 0 && <p className="ss-note">Chưa có Mục nào. Thêm Mục đầu tiên cho Dàn ý.</p>}
+          <button type="button" className="wb-btn" disabled={locked} onClick={() => apply(current => addOutlineItem(current, {}))}>Thêm Mục</button>
+        </section>
+        {locked && <p className="ss-note">Dàn ý đã xác nhận được giữ nguyên. "Sửa tiếp" tạo một bản nháp mới; bản đã xác nhận vẫn còn.</p>}
+      </main>
+    </div>
+  );
+}
+
+export default function SelfStudyOutline({ onClose }) {
+  const [lessons, setLessons] = useState(null);
+  const [open, setOpen] = useState(null); // a record in the editor
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const picker = useRef(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      setLessons(await listSelfStudyLessons());
+      setError('');
+    } catch (failure) {
+      setLessons([]);
+      setError(`Không đọc được các Bài học đã lưu: ${messageOf(failure)}`);
+    }
+  }, []);
+  useEffect(() => { refresh(); }, [refresh]);
+
+  const openLesson = async lessonId => {
+    try {
+      setOpen(await loadSelfStudyLesson(lessonId));
+      setError('');
+    } catch (failure) {
+      setError(messageOf(failure));
+    }
+  };
+
+  const importChosen = async event => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const result = await importSelfStudyBackup(await file.text());
+      const parts = [`Đã nhập ${result.imported} Bài học`];
+      if (result.same) parts.push(`${result.same} đã có sẵn, giữ nguyên`);
+      if (result.conflicts.length) parts.push(`${result.conflicts.length} trùng ID nhưng khác nội dung nên giữ bản trên máy: ${result.conflicts.map(entry => entry.title || entry.lesson_id).join(', ')}`);
+      setNotice(`${parts.join('; ')}.`);
+      setError('');
+      await refresh();
+    } catch (failure) {
+      setNotice('');
+      setError(messageOf(failure));
+    }
+  };
+
+  if (open) return <Editor initial={open} onBack={() => { setOpen(null); refresh(); }} />;
+  return (
+    <div className="wb ss">
+      <header className="ss-bar">
+        <button type="button" className="wb-btn" onClick={onClose}>Bàn làm việc</button>
+        <h1>Bài học tự học</h1>
+        <button type="button" className="wb-btn" onClick={() => picker.current?.click()}>Nhập bản sao lưu</button>
+        <input ref={picker} type="file" accept="application/json,.json" className="wb-hidden" tabIndex={-1} aria-label="Nhập tệp sao lưu JSON" onChange={importChosen} />
+        <button type="button" className="wb-btn wb-btn--primary" onClick={() => setOpen(newSelfStudyLesson())}>Bài học mới</button>
+      </header>
+      <main className="ss-main">
+        {error && <div className="ss-error" role="alert"><p>{error}</p></div>}
+        {notice && <p className="ss-note" role="status">{notice}</p>}
+        {lessons === null && <p className="ss-note">Đang đọc các Bài học đã lưu…</p>}
+        {lessons?.length === 0 && <p className="ss-note">Chưa có Bài học tự học nào trên máy này.</p>}
+        {lessons?.length > 0 && (
+          <ul className="ss-list" aria-label="Bài học tự học đã lưu">
+            {lessons.map(lesson => (
+              <li key={lesson.lesson_id}>
+                <button type="button" className="wb-btn wb-btn--quiet ss-grow" onClick={() => openLesson(lesson.lesson_id)}>{lesson.title || 'Bài học chưa đặt tên'}</button>
+                <span className="ss-status">{lesson.items} Mục · {lesson.outline_status === 'confirmed' ? 'Dàn ý đã xác nhận' : 'Dàn ý nháp'}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </main>
+    </div>
+  );
+}

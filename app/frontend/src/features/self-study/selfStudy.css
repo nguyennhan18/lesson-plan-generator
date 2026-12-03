@@ -1,0 +1,23 @@
+/* Soạn Dàn ý tự học (T04 #66). Reuses the Bàn làm việc tokens and buttons through the .wb root class. */
+.ss { overflow: auto; }
+.ss-main { width: min(860px, 100%); margin: 0 auto; padding: 24px 16px 64px; display: flex; flex-direction: column; gap: 20px; }
+.ss-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--ink); }
+.ss-bar h1 { margin: 0 auto 0 0; font-size: 16px; font-weight: 600; }
+.ss-status { color: var(--pencil); font-size: 13px; }
+.ss-status--bad { color: var(--ink); font-weight: 600; }
+.ss-form { display: grid; gap: 12px; }
+.ss-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--pencil); }
+.ss-field input, .ss-field textarea { font: 400 14px/1.5 var(--font-tool); color: var(--ink); background: var(--paper); border: 1px solid var(--ink); padding: 6px 8px; }
+.ss-field input:disabled, .ss-field textarea:disabled { background: var(--grid-paper); border-color: var(--rule); }
+.ss-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ss-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.ss-item { border: 1px solid var(--ink); padding: 12px; display: grid; gap: 8px; }
+.ss-item-head { display: flex; align-items: center; gap: 8px; }
+.ss-item-head strong { margin-right: auto; }
+.ss-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ink); }
+.ss-list li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+.ss-list .ss-grow { flex: 1; text-align: left; }
+.ss-error { border: 1px solid var(--ink); box-shadow: inset 4px 0 0 var(--ink); padding: 10px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.ss-error p { margin: 0; flex: 1; min-width: 240px; }
+.ss-note { margin: 0; color: var(--pencil); font-size: 13px; }
+@media (max-width: 640px) { .ss-row { grid-template-columns: 1fr; } }

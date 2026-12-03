@@ -43,7 +43,7 @@ Gói sao lưu JSON mang `format: "lessonai-self-study"` và `schema_version: 1`.
 | Kiểu | Trường và quan hệ |
 | --- | --- |
 | `Course` | `course_id`, `revision`, `title`, `goals: string[]`, `lesson_ids: UUID[]` theo thứ tự, `prerequisites: { lesson_id, requires_lesson_id }[]`. Hai đầu của cạnh thuộc cùng Khóa học. |
-| `Lesson` | `lesson_id`, `revision`, `title`, `goals: string[]`, `prerequisite_notes: string[]`, `duration_minutes?: positive int`, `active_version_id`, `legacy_origin?: { project_id, schema_version }`. ID có cả trước khi gửi tác vụ đầu tiên. |
+| `Lesson` | `lesson_id`, `revision`, `title`, `goals: string[]`, `prerequisite_notes: string[]`, `duration_minutes?: positive int`, `language?: string` (T04 làm rõ: AC01 cho nhập ngôn ngữ; trình độ/kiến thức đầu vào nằm ở `prerequisite_notes`), `active_version_id`, `legacy_origin?: { project_id, schema_version }`. ID có cả trước khi gửi tác vụ đầu tiên. |
 | `LessonVersion` | `version_id`, `lesson_id`, `created_at`, `outline_status: draft \| confirmed`, `items: OutlineItem[]`, `scenes: Scene[]`. Phiên bản Learn đã tham chiếu được giữ khi lưu phiên bản kế tiếp. |
 | `OutlineItem` | `item_id`, `title`, `points: string[]`, `source_refs: SourceRef[]`, `input_fingerprint`. Trật tự nằm ở mảng của phiên bản. |
 | `Scene` | `scene_id`, `item_id`, `title`, `blocks: SceneBlock[]`, `source_refs: SourceRef[]`, `input_fingerprint`, `status: ready \| needs_review \| blocked`, `origin: ai \| manual \| legacy`. `SceneBlock` là union theo `kind` gồm chữ, công thức kèm điều kiện, bảng, ví dụ từng bước, trực quan hiện có, ảnh nguồn và câu hỏi. Dùng schema hình và Cổng toán hiện hành ở các block trực quan. |

@@ -135,9 +135,10 @@ function TimeBudget({ items, compact = false }) {
   );
 }
 
-function LessonList({ lessons, legacyCount, legacyProjects = [], onOpen }) {
+function LessonList({ lessons, legacyCount, legacyProjects = [], onOpen, onOpenSelfStudy }) {
   return (
     <div className="wb-panel">
+      {onOpenSelfStudy && <button type="button" className="wb-btn" onClick={onOpenSelfStudy}>Soạn Dàn ý tự học</button>}
       {lessons === null && <p className="wb-meta">Đang đọc các Bài giảng đã lưu…</p>}
       {lessons?.length === 0 && <p className="wb-meta">Chưa có Bài giảng bản 3 nào trên máy này. Nhập tệp JSON từ menu Tệp.</p>}
       {lessons?.length > 0 && (
@@ -921,7 +922,7 @@ function Notice({ notice, actions }) {
   );
 }
 
-export default function Workbench({ session, actions }) {
+export default function Workbench({ session, actions, onOpenSelfStudy }) {
   const { lesson, notice } = session;
   const [modalOpen, setModalOpen] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -1399,6 +1400,7 @@ export default function Workbench({ session, actions }) {
                 legacyCount={session.legacyCount}
                 legacyProjects={session.legacyProjects}
                 onOpen={actions.openLesson}
+                onOpenSelfStudy={onOpenSelfStudy}
               />
             )}
         </aside>
