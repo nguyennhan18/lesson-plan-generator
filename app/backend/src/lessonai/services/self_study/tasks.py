@@ -377,15 +377,22 @@ class TaskService:
             step["input"] = json.loads(step["input_json"])
             return step
 
+    def _renew(self, step):
+        """Extend a lease that is still ours and still running. An expired lease is lost: it is never revived."""
+        now = self.clock()
+        with self.store.txn() as conn:
+            return conn.execute(
+                "UPDATE steps SET lease_expires = ? WHERE step_id = ? AND lease_token = ? AND state = 'in_flight' AND lease_expires > ?",
+                (now + self.lease_ttl, step["step_id"], step["lease_token"], now)).rowcount == 1
+
     def _renewer(self, step):
         stop = threading.Event()
 
         def beat():
             while not stop.wait(self.lease_ttl / 3):
                 try:
-                    with self.store.txn() as conn:
-                        conn.execute("UPDATE steps SET lease_expires = ? WHERE step_id = ? AND lease_token = ? AND state = 'in_flight'",
-                                     (self.clock() + self.lease_ttl, step["step_id"], step["lease_token"]))
+                    if not self._renew(step):
+                        return  # lost: the next boundary (reserve, dispatch, commit) refuses this worker
                 except Exception:  # a busy store must not end the heartbeat; the next beat retries
                     continue
         thread = threading.Thread(target=beat, daemon=True)
@@ -393,10 +400,11 @@ class TaskService:
             thread.start()
         return stop
 
-    @staticmethod
-    def _holds(conn, step):
-        return conn.execute("SELECT 1 FROM steps WHERE step_id = ? AND lease_token = ? AND state = 'in_flight'",
-                            (step["step_id"], step["lease_token"])).fetchone() is not None
+    def _holds(self, conn, step):
+        """The token is ours, the step still runs and the lease has not expired at this instant, even if
+        reconcile has not looked at it yet (#67): a worker past its lease must not send, extend or write."""
+        return conn.execute("SELECT 1 FROM steps WHERE step_id = ? AND lease_token = ? AND state = 'in_flight' AND lease_expires > ?",
+                            (step["step_id"], step["lease_token"], self.clock())).fetchone() is not None
 
     def _release(self, conn, step):
         """Give the step back (still ours): used when sending is blocked by a pause or the cap."""

@@ -526,3 +526,118 @@ def test_a_non_numeric_list_cursor_is_a_structured_error(service):
     with pytest.raises(TransitionError) as caught:
         service.list_tasks(owner, cursor="khong-phai-so")
     assert caught.value.code == "invalid_request"
+
+
+# ---- #67 remediation: an expired lease is lost at every boundary, even before reconcile runs ---------
+
+
+class FakeClock:
+    def __init__(self, now=1_000.0):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+    def advance(self, seconds):
+        self.now += seconds
+
+
+def clocked(store, clock, ttl=60.0):
+    return TaskService(store, lease_ttl=ttl, heartbeat=False, clock=clock)
+
+
+def advance_at(service, clock, name, seconds=61.0):
+    def hook(point):
+        if point == name:
+            clock.advance(seconds)
+    service.fault_hook = hook
+
+
+def test_a_result_returned_after_the_lease_expired_is_not_written_even_before_reconcile(store):
+    clock = FakeClock()
+    service = clocked(store, clock)
+    owner = new_owner(service)
+    task = service.create_task(owner, outline_input())
+    advance_at(service, clock, "before_commit")  # the provider answers after the lease ran out
+    service.run_next(FakeProvider())
+    after = service.get_task(owner, task["task_id"])
+    assert after["steps"][0]["state"] != "completed" and after["steps"][0]["result_id"] is None
+    assert after["budget"]["used"] == 1, "the sent call stays counted"
+    with store.read() as conn:
+        assert conn.execute("SELECT count(*) FROM results").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("point", ["before_reserve", "after_reserve"])
+def test_an_expired_lease_never_sends(store, point):
+    clock = FakeClock()
+    service = clocked(store, clock)
+    owner = new_owner(service)
+    task = service.create_task(owner, outline_input())
+    provider = FakeProvider()
+    advance_at(service, clock, point)
+    service.run_next(provider)
+    assert provider.calls == []
+    attempts = service.list_attempts(task["task_id"])
+    assert all(a["state"] != "dispatched" and a["dispatched_at"] is None for a in attempts)
+    assert service.get_task(owner, task["task_id"])["budget"]["used"] == 0, "a call never sent is given back"
+
+
+def test_a_transient_failure_after_expiry_sends_no_retry_or_fallback(store):
+    clock = FakeClock()
+    service = clocked(store, clock)
+    owner = new_owner(service)
+    task = service.create_task(owner, outline_input())
+
+    class FailsLate(FakeProvider):
+        def run(inner, step, route):
+            inner.calls.append(route.model)
+            clock.advance(61.0)
+            raise ExecutorError("transient", "provider_timeout")
+
+    provider = FailsLate()
+    service.run_next(provider)
+    assert provider.calls == ["primary"]
+    assert service.get_task(owner, task["task_id"])["budget"]["used"] == 1
+
+
+def test_a_late_heartbeat_does_not_revive_an_expired_lease(store):
+    clock = FakeClock()
+    service = clocked(store, clock)
+    owner = new_owner(service)
+    service.create_task(owner, outline_input())
+    step = service._claim()
+    clock.advance(61.0)
+    assert service._renew(step) is False
+    with store.read() as conn:
+        expires = conn.execute("SELECT lease_expires FROM steps WHERE step_id = ?", (step["step_id"],)).fetchone()[0]
+    assert expires <= clock.now
+    clock.advance(-50.0)  # still inside the lease: the heartbeat extends it
+    assert service._renew(step) is True
+
+
+def test_two_workers_racing_a_step_keep_the_winner_and_the_ledger(store):
+    clock = FakeClock()
+    first = clocked(store, clock)
+    owner = new_owner(first)
+    task = first.create_task(owner, outline_input(cap=3))
+    winner = FakeProvider()
+
+    def second_worker_takes_over(point):
+        if point == "before_commit":
+            first.fault_hook = None
+            clock.advance(61.0)
+            second = clocked(store, clock)
+            second.reconcile()
+            run_all(second, winner)
+
+    first.fault_hook = second_worker_takes_over
+    loser = FakeProvider()
+    first.run_next(loser)
+    done = first.get_task(owner, task["task_id"])
+    assert done["state"] == "completed"
+    result = first.get_result(owner, task["task_id"], done["steps"][0]["result_id"])
+    assert result["payload"] == [{"title": "kết quả 1"}] and len(winner.calls) == 1 and len(loser.calls) == 1
+    assert done["budget"] == {"estimated": 1, "cap": 3, "used": 2, "max_cap": 100}
+    assert [a["kind"] for a in first.list_attempts(task["task_id"])] == ["initial", "recovery"]
+    with store.read() as conn:
+        assert conn.execute("SELECT count(*) FROM results").fetchone()[0] == 1
