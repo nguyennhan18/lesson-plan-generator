@@ -8,6 +8,7 @@ import SelfStudyLearn from './SelfStudyLearn.jsx';
 import SelfStudyScenes from './SelfStudyScenes.jsx';
 import SelfStudySources from './SelfStudySources.jsx';
 import SelfStudyCourse from './SelfStudyCourse.jsx';
+import SelfStudyConvert from './SelfStudyConvert.jsx';
 import SelfStudyTasks from './SelfStudyTasks.jsx';
 import '../workbench/workbench.css';
 import './selfStudy.css';
@@ -204,6 +205,7 @@ export default function SelfStudyOutline({ onClose }) {
   const [lessons, setLessons] = useState(null);
   const [confirmedRecords, setConfirmedRecords] = useState([]); // full records of the lessons the multi-lesson run can use (T12)
   const [open, setOpen] = useState(null); // a record in the editor
+  const [converting, setConverting] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const picker = useRef(null);
@@ -260,6 +262,7 @@ export default function SelfStudyOutline({ onClose }) {
         <h1>Bài học tự học</h1>
         <button type="button" className="wb-btn" onClick={() => picker.current?.click()}>Nhập bản sao lưu</button>
         <input ref={picker} type="file" accept="application/json,.json" className="wb-hidden" tabIndex={-1} aria-label="Nhập tệp sao lưu JSON" onChange={importChosen} />
+        <button type="button" className="wb-btn" onClick={() => setConverting(!converting)}>Chuyển từ Bài giảng cũ</button>
         <button type="button" className="wb-btn wb-btn--primary" onClick={() => setOpen(newSelfStudyLesson())}>Bài học mới</button>
       </header>
       <main className="ss-main">
@@ -267,6 +270,7 @@ export default function SelfStudyOutline({ onClose }) {
         {notice && <p className="ss-note" role="status">{notice}</p>}
         {lessons === null && <p className="ss-note">Đang đọc các Bài học đã lưu…</p>}
         {lessons?.length === 0 && <p className="ss-note">Chưa có Bài học tự học nào trên máy này.</p>}
+        {converting && <SelfStudyConvert onCreated={refresh} onClose={() => setConverting(false)} />}
         {confirmedRecords.length > 1 && <SelfStudyCourse records={confirmedRecords} onApplied={refresh} />}
         {lessons?.length > 0 && (
           <ul className="ss-list" aria-label="Bài học tự học đã lưu">
