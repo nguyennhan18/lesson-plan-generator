@@ -16,6 +16,26 @@ export function courseCandidates(records) {
   });
 }
 
+/**
+ * The run's scope inside one Khóa học (#74): lessons in the ORDER OF THE COURSE, whatever order they were picked in.
+ * `chosenIds` null means the whole course; otherwise a lesson or a group of them. A lesson the course does not hold is never
+ * added (`outside` names it). A lesson that cannot be built is listed with its reason, never dropped silently.
+ */
+export function courseScope(course, records, chosenIds = null) {
+  const byId = new Map(records.map(record => [record.lesson.lesson_id, record]));
+  const lessons = course.lesson_ids.map(id => {
+    const record = byId.get(id);
+    return record ? courseCandidates([record])[0]
+      : { record: null, lessonId: id, title: 'Bài học chưa có trên máy này', ready: false, reason: 'Bài học chưa có trên máy này' };
+  });
+  const chosen = chosenIds === null ? null : new Set(chosenIds);
+  return {
+    lessons,
+    selected: lessons.filter(entry => entry.ready && (chosen === null || chosen.has(entry.lessonId))),
+    outside: chosenIds === null ? [] : chosenIds.filter(id => !course.lesson_ids.includes(id)),
+  };
+}
+
 export const courseTargets = records => records.map(record => {
   const version = activeVersion(record);
   return scenesTarget({ lessonId: record.lesson.lesson_id, outlineVersionId: version.version_id, items: version.items });

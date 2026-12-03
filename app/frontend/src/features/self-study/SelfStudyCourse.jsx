@@ -2,16 +2,19 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   createTask, estimate, getResult, listTasks, refreshTask, taskAction,
 } from '../../shared/api/selfStudyApi.js';
-import { applyCourseStep, courseCandidates, courseProgress, courseTargets } from '../../shared/storage/selfStudyCourse.js';
+import { applyCourseStep, courseCandidates, courseProgress, courseScope, courseTargets } from '../../shared/storage/selfStudyCourse.js';
 import { activeVersion } from '../../shared/storage/selfStudy.js';
 import { appliedResult, resendReceipts, StaleResultError } from '../../shared/storage/selfStudyResults.js';
 import { OwnerSessionNotice, useOwnerSession } from './OwnerSession.jsx';
 import { ACTIVE, PAUSE_TEXT, POLL_MS, STATE_TEXT, messageOf } from './SelfStudyTasks.jsx';
 
 /** One generation run over several Bài học: one task, one shared cap, finished lessons applied one by one into their own records. */
-export default function SelfStudyCourse({ records, onApplied }) {
+export default function SelfStudyCourse({ records, courses = [], onApplied }) {
   const candidates = courseCandidates(records);
-  const ready = candidates.filter(entry => entry.ready);
+  const [scopeId, setScopeId] = useState(''); // '' = every Bài học; else one Khóa học (#74)
+  const course = courses.find(entry => entry.course_id === scopeId) ?? null;
+  const scope = course ? courseScope(course, records) : null;
+  const ready = scope ? scope.lessons.filter(entry => entry.ready) : candidates.filter(entry => entry.ready);
   const [chosen, setChosen] = useState([]);
   const [task, setTask] = useState(null);
   const [request, setRequest] = useState(null);
@@ -70,7 +73,8 @@ export default function SelfStudyCourse({ records, onApplied }) {
     setBusy(true); setError('');
     try { await work(); } catch (failure) { setError(messageOf(failure)); } finally { setBusy(false); }
   };
-  const selected = ready.filter(entry => chosen.includes(entry.lessonId));
+  // inside a Khóa học the run follows the course's order and never reaches a lesson the course does not hold
+  const selected = course ? courseScope(course, records, chosen).selected : ready.filter(entry => chosen.includes(entry.lessonId));
   const ask = () => guard(async () => {
     const targets = courseTargets(selected.map(entry => entry.record));
     const plan = await estimate(targets);
@@ -113,7 +117,7 @@ export default function SelfStudyCourse({ records, onApplied }) {
     await refresh(task.task_id);
   });
 
-  if (ready.length === 0) return null;
+  if (candidates.every(entry => !entry.ready)) return null;
   const progress = task ? courseProgress(task, titles) : [];
   const missing = task ? progress.filter(entry => entry.pending.length) : [];
   return (
@@ -125,12 +129,21 @@ export default function SelfStudyCourse({ records, onApplied }) {
       {message && <p className="ss-note" role="status">{message}</p>}
       {session === 'ready' && !request && (
         <div className="ss-form">
-          <fieldset className="ss-field"><legend>Bài học cần dựng Cảnh</legend>
-            <button type="button" className="wb-btn wb-btn--quiet" onClick={() => setChosen(chosen.length === ready.length ? [] : ready.map(entry => entry.lessonId))}>{chosen.length === ready.length ? 'Bỏ chọn tất cả' : 'Chọn tất cả'}</button>
+          {courses.length > 0 && (
+            <label className="ss-field">Phạm vi
+              <select value={scopeId} disabled={Boolean(task && ACTIVE.includes(task.state))} onChange={event => { setScopeId(event.target.value); setChosen([]); }}>
+                <option value="">Tất cả Bài học</option>
+                {courses.map(entry => <option key={entry.course_id} value={entry.course_id}>{`Khóa học: ${entry.title || 'chưa đặt tên'}`}</option>)}
+              </select>
+            </label>
+          )}
+          <fieldset className="ss-field"><legend>{course ? `Bài học của Khóa học ${course.title || ''}, theo thứ tự khóa` : 'Bài học cần dựng Cảnh'}</legend>
+            <button type="button" className="wb-btn wb-btn--quiet" onClick={() => setChosen(chosen.length === ready.length ? [] : ready.map(entry => entry.lessonId))}>{chosen.length === ready.length ? 'Bỏ chọn tất cả' : course ? 'Chọn toàn Khóa học' : 'Chọn tất cả'}</button>
             {ready.map(entry => (
               <label key={entry.lessonId}><input type="checkbox" checked={chosen.includes(entry.lessonId)}
                 onChange={event => setChosen(event.target.checked ? [...chosen, entry.lessonId] : chosen.filter(id => id !== entry.lessonId))} /> {entry.title}</label>
             ))}
+            {scope?.lessons.filter(entry => !entry.ready).map(entry => <p key={entry.lessonId} className="ss-note">{`Chưa dựng được: ${entry.title} (${entry.reason}).`}</p>)}
           </fieldset>
           <button type="button" className="wb-btn" disabled={busy || selected.length === 0 || Boolean(task && ACTIVE.includes(task.state))} onClick={ask}>Xem số lượt dự kiến cho các Bài học đã chọn</button>
         </div>

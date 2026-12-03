@@ -59,3 +59,36 @@ test('nhiều Bài học dùng chung hạn mức: chạm trần thì dừng và 
   await expect(scenes.getByLabel('Cảnh của Mục một')).toHaveCount(0); // kết quả của bài khác không lẫn vào đây
   await expect(scenes.getByRole('listitem', { name: /^Cảnh / })).toHaveCount(2); // đúng 2 Cảnh, không thêm Cảnh của Bài một
 });
+
+test('phạm vi theo Khóa học (#74): toàn khóa chạy đúng thứ tự khóa, Bài học ngoài khóa không bị đưa vào tác vụ', async ({ page }) => {
+  await confirmedLesson(page, 'Bài một', ['Mục một']);
+  await confirmedLesson(page, 'Bài hai', ['Mục hai']);
+  await confirmedLesson(page, 'Bài ba', ['Mục ba']);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Soạn Dàn ý tự học' }).click();
+
+  const courses = page.getByRole('region', { name: 'Khóa học', exact: true });
+  await courses.getByLabel('Tên Khóa học mới').fill('Khóa ba-một');
+  await courses.getByRole('button', { name: 'Tạo Khóa học' }).click();
+  const group = courses.getByRole('group', { name: 'Khóa học Khóa ba-một' });
+  await group.getByLabel('Thêm Bài học vào Khóa ba-một').selectOption({ label: 'Bài ba' });
+  await expect(group.getByRole('listitem')).toHaveCount(1); // saved and reloaded before the next change
+  await group.getByLabel('Thêm Bài học vào Khóa ba-một').selectOption({ label: 'Bài một' });
+  await expect(group.getByRole('listitem')).toHaveText([/Bài ba/, /Bài một/]);
+
+  const run = page.getByRole('region', { name: 'Tạo Cảnh nhiều Bài học' });
+  await allowRecovery(page);
+  await run.getByLabel('Phạm vi').selectOption({ label: 'Khóa học: Khóa ba-một' });
+  await expect(run.getByRole('group', { name: /Bài học của Khóa học Khóa ba-một/ })).not.toContainText('Bài hai');
+  await run.getByRole('button', { name: 'Chọn toàn Khóa học' }).click();
+  await run.getByRole('button', { name: /^Xem số lượt dự kiến/ }).click();
+  await expect(run.getByText(/Dự kiến 2 lượt gọi AI cho 2 Bài học/)).toBeVisible();
+  await run.getByRole('button', { name: /^Xác nhận và tạo Cảnh cho các Bài học/ }).click();
+
+  const task = run.getByLabel('Tác vụ nhiều Bài học');
+  await expect(task.getByText('Cả lượt: đã dùng 2 /', { exact: false })).toBeVisible({ timeout: 20000 });
+  await expect(task.getByText('Bài ba: 1/1 Mục xong')).toBeVisible({ timeout: 20000 });
+  await expect(task.getByText('Bài một: 1/1 Mục xong')).toBeVisible({ timeout: 20000 });
+  await expect(task.getByRole('listitem')).toHaveText([/^Bài ba/, /^Bài một/]); // thứ tự của khóa, không phải thứ tự tạo bài
+  await expect(task).not.toContainText('Bài hai');
+});

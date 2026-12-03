@@ -3,12 +3,13 @@ import {
   activeVersion, addOutlineItem, buildSelfStudyBackup, confirmOutline, confirmScene, moveOutlineItem, newSelfStudyLesson,
   outlineProblem, removeOutlineItem, reopenOutline, updateLessonInfo, updateOutlineItem,
 } from '../../shared/storage/selfStudy.js';
-import { buildBackupText, importSelfStudyBackup, listSelfStudyLessons, loadSelfStudyLesson, saveSelfStudyLesson } from '../../shared/storage/selfStudyStore.js';
+import { buildBackupText, importSelfStudyBackup, listCourses, listSelfStudyLessons, loadCourse, loadSelfStudyLesson, saveSelfStudyLesson } from '../../shared/storage/selfStudyStore.js';
 import { deliverStep } from '../../shared/storage/selfStudyResults.js';
 import SelfStudyLearn from './SelfStudyLearn.jsx';
 import SelfStudyScenes from './SelfStudyScenes.jsx';
 import SelfStudySources from './SelfStudySources.jsx';
 import SelfStudyCourse from './SelfStudyCourse.jsx';
+import SelfStudyCourses from './SelfStudyCourses.jsx';
 import SelfStudyConvert from './SelfStudyConvert.jsx';
 import SelfStudyTasks from './SelfStudyTasks.jsx';
 import '../workbench/workbench.css';
@@ -195,6 +196,7 @@ function Editor({ initial, onBack }) {
 export default function SelfStudyOutline({ onClose }) {
   const [lessons, setLessons] = useState(null);
   const [confirmedRecords, setConfirmedRecords] = useState([]); // full records of the lessons the multi-lesson run can use (T12)
+  const [courses, setCourses] = useState([]); // full Khóa học (#81, #74)
   const [open, setOpen] = useState(null); // a record in the editor
   const [converting, setConverting] = useState(false);
   const [error, setError] = useState('');
@@ -210,6 +212,11 @@ export default function SelfStudyOutline({ onClose }) {
         try { records.push(await loadSelfStudyLesson(summary.lesson_id)); } catch { /* a damaged record is not offered for generation */ }
       }
       setConfirmedRecords(records);
+      const found = [];
+      for (const summary of await listCourses()) {
+        try { found.push(await loadCourse(summary.course_id)); } catch { /* a damaged Course is not offered */ }
+      }
+      setCourses(found);
       setError('');
     } catch (failure) {
       setLessons([]);
@@ -274,7 +281,8 @@ export default function SelfStudyOutline({ onClose }) {
         {lessons === null && <p className="ss-note">Đang đọc các Bài học đã lưu…</p>}
         {lessons?.length === 0 && <p className="ss-note">Chưa có Bài học tự học nào trên máy này.</p>}
         {converting && <SelfStudyConvert onCreated={refresh} onClose={() => setConverting(false)} />}
-        {confirmedRecords.length > 1 && <SelfStudyCourse records={confirmedRecords} onApplied={refresh} />}
+        {lessons?.length > 0 && <SelfStudyCourses lessons={lessons} courses={courses} onChanged={refresh} />}
+        {(confirmedRecords.length > 1 || (courses.length > 0 && confirmedRecords.length > 0)) && <SelfStudyCourse records={confirmedRecords} courses={courses} onApplied={refresh} />}
         {lessons?.length > 0 && (
           <ul className="ss-list" aria-label="Bài học tự học đã lưu">
             {lessons.map(lesson => (
