@@ -5,7 +5,7 @@ import { checkLabel, checkState, CLAIM_KINDS, confirmProblem, problemFingerprint
 import { SourceFigure } from './SelfStudySources.jsx';
 import MathText from '../../shared/math/MathText.jsx';
 import {
-  assessmentSummary, emptyHistory, historyWriter, learnScenes, learnVersion, loadHistory, moveTo, openHint, openSolution, proofBindsQuestion, questionHistory, resolvePosition, submitAttempt, visibleBlocks,
+  assessmentSummary, emptyHistory, historyWriter, leaveGuard, learnScenes, learnVersion, loadHistory, moveTo, needsLeaveWarning, openHint, openSolution, proofBindsQuestion, questionHistory, resolvePosition, saveNotice, submitAttempt, visibleBlocks,
 } from '../../shared/storage/selfStudyHistory.js';
 import '../workbench/workbench.css';
 import './selfStudy.css';
@@ -226,6 +226,8 @@ export default function SelfStudyLearn({ record, onClose }) {
 
   // Show the change at once, then store it; saves run one after another, a change made during a save is never
   // dropped (#69), and a failure never hides the learning screen.
+  const unsaved = needsLeaveWarning(saveStatus);
+  useEffect(() => leaveGuard(unsaved, window), [unsaved]);
   const persist = next => writer.current.persist(next);
   const change = operation => writer.current.change(operation);
 
@@ -249,15 +251,15 @@ export default function SelfStudyLearn({ record, onClose }) {
         <button type="button" className="wb-btn" onClick={onClose}>Về workspace</button>
         <h1>{record.lesson.title || 'Bài học tự học'}</h1>
         {scene && <span className="ss-status">{`Phần ${pos.sceneIndex + 1}/${scenes.length}`}</span>}
-        <span className={`ss-status ${saveStatus.error ? 'ss-status--bad' : ''}`} role="status" aria-label="Lưu lịch sử học">
-          {saveStatus.saving ? 'Lịch sử học: đang lưu…' : saveStatus.error || saveStatus.pending ? `Lịch sử học: ${saveStatus.pending} thao tác chưa lưu` : 'Lịch sử học: đã lưu'}
+        <span className={`ss-status ${saveStatus.error ? 'ss-status--bad' : ''}`} role="status" aria-label="Lưu lịch sử học" title={saveNotice(saveStatus).consequence || undefined}>
+          {saveNotice(saveStatus).text}
         </span>
       </header>
       <main className="ss-main">
         {note && <p className="ss-note" role="status">{note}</p>}
         {saveStatus.error && (
           <div className="ss-error" role="alert">
-            <p>{messageOf(saveStatus.error)} {saveStatus.pending > 0 ? `Còn ${saveStatus.pending} thao tác học chưa lưu (gợi ý, lời giải hoặc câu trả lời); chúng vẫn còn trên màn hình.` : ''}</p>
+            <p>{messageOf(saveStatus.error)} {saveStatus.pending > 0 ? `Còn ${saveStatus.pending} thao tác học chưa lưu (gợi ý, lời giải hoặc câu trả lời); chúng vẫn còn trên màn hình. ${saveNotice(saveStatus).consequence}` : ''}</p>
             <button type="button" className="wb-btn" onClick={() => writer.current.flush()}>Lưu lại lịch sử học</button>
           </div>
         )}

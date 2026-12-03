@@ -282,3 +282,30 @@ export function historyWriter(initial, { save = saveHistory, onChange = () => {}
   const persist = next => { latest = next; onChange(latest); return flush(); };
   return { get current() { return latest; }, persist, change: operation => persist(operation(latest)), flush };
 }
+
+// ---- Leaving the page (#85) ----------------------------------------------------------------------------------------
+// "Saved" means IndexedDB committed (historyWriter marks an entry stored only after saveHistory resolves). Anything
+// else is unsaved, and closing the tab would lose it. The warning is best effort: a sudden tab close, a browser or
+// machine crash or the OS reclaiming the tab cannot be stopped, and uncommitted actions are then lost.
+
+export function needsLeaveWarning(status) {
+  return Boolean(status?.saving) || (status?.pending ?? 0) > 0;
+}
+
+const CONSEQUENCE = 'Nếu đóng tab lúc này, các thao tác chưa lưu sẽ mất; mở lại chỉ thấy phần đã lưu.';
+
+export function saveNotice(status) {
+  const pending = status?.pending ?? 0;
+  const consequence = needsLeaveWarning(status) ? CONSEQUENCE : '';
+  if (status?.saving) return { text: `Lịch sử học: đang lưu… (${pending} thao tác chưa lưu)`, consequence };
+  if (status?.error || pending > 0) return { text: `Lịch sử học: ${pending} thao tác chưa lưu`, consequence };
+  return { text: 'Lịch sử học: đã lưu', consequence };
+}
+
+/** Registers the leave warning while `active`; returns the cleanup. Same pattern as SelfStudyOutline. */
+export function leaveGuard(active, target = globalThis) {
+  if (!active) return () => {};
+  const handler = event => { event.preventDefault(); event.returnValue = ''; };
+  target.addEventListener('beforeunload', handler);
+  return () => target.removeEventListener('beforeunload', handler);
+}
