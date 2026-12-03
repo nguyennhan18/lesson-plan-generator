@@ -88,8 +88,14 @@ def classify_bbt_family(expression: str) -> dict[str, Any]:
 @serialized_render
 def build_verified_bbt(payload: dict[str, Any]) -> dict[str, Any]:
     """Compute Bảng biến thiên for a confirmed visual and verify all claims through Cổng toán (#55)."""
-    import sympy as s
     checked_requirement(payload)
+    return compute_verified_bbt(payload)
+
+
+@serialized_render
+def compute_verified_bbt(payload: dict[str, Any]) -> dict[str, Any]:
+    """Shared table computation after the caller's authorization; proofs remain mandatory."""
+    import sympy as s
     nested = payload.get("data") if isinstance(payload.get("data"), dict) else {}
     expression = str(payload.get("expression") or nested.get("expression") or "").strip()
     family_info = classify_bbt_family(expression)
@@ -453,7 +459,12 @@ def compute_graph_special_points(expression: str) -> dict[str, Any]:
 def sample_workbench_graph(payload: dict[str, Any]) -> dict[str, Any]:
     """Sample a confirmed graph for the requested viewport, including optional shaded area and verified special points (#51, #52, #56, #57)."""
     record = checked_requirement(payload)
-    spec = record["spec"]
+    return sample_graph(record["spec"], payload)
+
+
+@serialized_render
+def sample_graph(spec: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+    """Shared computation; callers must authorize their own content before entering."""
     expression = spec["expression"]
     req_xmin = float(payload.get("viewport_x_min", spec["x_min"]))
     req_xmax = float(payload.get("viewport_x_max", spec["x_max"]))

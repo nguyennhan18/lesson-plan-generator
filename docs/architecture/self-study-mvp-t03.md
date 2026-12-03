@@ -88,6 +88,57 @@ T05 dùng SQLite local, có transaction ngắn, migration có phiên bản và b
 
 Hạn mức đề xuất là `min(2 × estimated, 100)`; người dùng xác nhận trước tạo và cấp thêm bằng hành động riêng. Nếu riêng kế hoạch lượt đầu đã vượt trần, yêu cầu giảm phạm vi trước khi tạo. Giữ lượt không rõ kết quả. Một bước tối đa một lần tự retry, một fallback đã cấu hình và một lần tự tiếp quản do mất lease cho mỗi lần chạy; các bộ đếm lưu qua restart. Retry do người dùng bắt đầu lần chạy mới cho bước chưa xong và giữ nguyên sổ lượt của tác vụ. Lỗi cấu hình/đầu ra sai tạm dừng. Bước hoàn tất giữ nguyên khi Retry. **Backoff 429 (#88):** retry cùng route chờ `min(Retry-After, 30 s)` (đọc từ header, `retryDelay` của Gemini hoặc thông báo Groq; không có thì 5 s) và chỉ với 429; chờ không tiêu lượt và dừng khi hủy, tạm dừng hoặc mất lease. `Retry-After` lớn hơn 30 s thì bỏ retry (không gọi sớm hơn nhà cung cấp yêu cầu): chuyển fallback nếu còn, không thì tạm dừng `provider_error`. Fallback không chờ; sau fallback không retry lại route cũ. 503 và timeout không đổi.
 
+### Quyền dựng hình tự học (#80 / #89)
+
+Chủ dự án duyệt phạm vi API này ngày 2026-12-04. Đây là quyền dựng hình từ
+nội dung cục bộ, không phải Xác nhận chuyên môn hoặc bằng chứng chấm điểm.
+Không thay xác nhận `visual_confirmation` của Bàn làm việc.
+
+Hai POST dưới `/api/v1/self-study/visuals` đều dùng `require_durable_owner`,
+không nhận owner trong body và không tự enroll:
+
+| Path | Request | Response |
+| --- | --- | --- |
+| `/authorize` | `lesson_id, version_id, scene_id, block_index, content_fingerprint, scene` | `render_token, content_fingerprint` |
+| `/render` | Cùng nội dung trên, `render_token`, `viewport?: {x_min, x_max}` | `kind, content_fingerprint, block_index, data` |
+
+`scene` là snapshot `{title, stage, blocks, status}`, không gửi toàn bản ghi IndexedDB.
+Dấu vân tay tuân theo `sceneFingerprint` rules 1: title, stage và blocks;
+question bỏ evidence/approval_history. ID bài/phiên bản/Cảnh và chỉ số block nằm
+trong phạm vi token cùng owner; fingerprint Cảnh bao phủ cả spec hình.
+Server tính lại hash, kiểm lại cổng lỗi cấp Cảnh và từ chối status blocked cả lúc
+cấp quyền lẫn lúc render. Lỗi riêng một câu hỏi không chặn hình độc lập; render
+không trả bằng chứng cho câu đó. Không tin nhãn ready/verified do client gửi.
+
+Token ký bằng hạ tầng khóa máy hiện có nhưng purpose riêng `self_study_render`.
+Không dùng ở API Bàn làm việc, xác minh chữ ký Ed25519 hoặc assessment.
+Không tự hết hạn theo thời gian; mất/thay khóa, owner hết hạn/thu hồi, sai nội dung,
+ID hoặc block đều phải yêu cầu quyền mới sau khi giải quyết nguyên nhân.
+Token chỉ gắn request đã kiểm với owner hiện hành, không chứng minh người đó sở hữu
+một bản ghi IndexedDB (server không giữ bản soạn); không có kho owner hay nội dung mới.
+
+Graph dùng worker lấy mẫu hiện có và điểm đặc biệt qua Cổng toán; nhận
+`expression`, `domain` rỗng/không có, `x_min/x_max` tùy chọn, mặc định cửa sổ
+[-5, 5]. Cửa sổ là khung nhìn, không phải giả thiết miền xác định. Miền giới hạn
+do người dùng khai báo và trường graph/BBT chưa hỗ trợ trả lỗi rõ, không bị bỏ qua.
+BBT nhận expression và domain rỗng, giữ ba họ hàm và các chứng minh hiện có;
+`data.status=verified` chỉ nói về các mệnh đề của bảng, không lan sang Cảnh.
+Solid giữ đúng ba khối đã hỗ trợ; Oxyz giữ kiểm suy biến và các loại đối tượng cũ.
+`data` giữ cấu trúc của renderer dùng chung cho frontend #90.
+
+Lỗi quyền/hash/chặn hoặc hình ngoài phạm vi trả 409 `visual_needs_review`;
+request sai cấu trúc trả 422 theo middleware; lỗi dữ liệu runtime trả
+422 `self_study_render_invalid`; worker bận 503 `job_busy`, timeout 504
+`job_timeout`, lỗi worker khác 422 theo code của worker. Khóa máy hỏng giữ
+503 `signing_key_unavailable`. Envelope detail/code/message/request_id và
+X-Request-ID giữ nguyên. Không ghi nội dung/lịch sử, không tạo ảnh thay thế khi lỗi.
+
+Frontend #90 phải giữ thứ tự/bước, chặn phản hồi cũ theo ngữ cảnh/fingerprint,
+không mount hình trong Cảnh blocked, giữ T11 riêng và xử lý enroll_required theo #79.
+Seam frontend dùng Recorded Fixtures ưu tiên, backend/renderer/Learn thật; dữ liệu giả
+chỉ cho ca lỗi hoặc loại hình chưa có fixture. Offline không phải nghiệm thu chất lượng LLM;
+Real LLM Evaluation thuộc #76.
+
 ### API
 
 Tất cả đường dẫn bên dưới có prefix `/api/v1/self-study`. Chủ sở hữu bền được suy ra trên server từ phiên 24 giờ đã liên kết bằng cookie phục hồi; cookie host-only, `HttpOnly`, `SameSite=Strict`, `Path=/api/v1/self-study`, `Secure` khi dùng HTTPS. Phiên cũ vẫn lấy qua `POST /api/v1/session`. Khởi tạo/thu hồi phục hồi là thao tác POST rõ ràng; phiên còn liên kết mất quyền khi thông tin xác thực hết hạn hoặc bị thu hồi. Hai tab gọi đăng ký trên cùng phiên phải nhận cùng kết quả liên kết. Resource bên ngoài phạm vi owner trả 404.

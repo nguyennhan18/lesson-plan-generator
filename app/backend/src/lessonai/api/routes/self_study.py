@@ -16,10 +16,41 @@ from lessonai.schemas.self_study_assessment import (
 )
 from lessonai.services.self_study import confirmations
 from lessonai.services.self_study.assessment import verify_evidence
+from lessonai.schemas.self_study_render import (
+    RenderAuthorizationRequest, RenderAuthorizationResponse, RenderRequest, RenderResponse,
+)
+from lessonai.services.self_study import rendering
+from lessonai.services.quality.visual_requirements import VisualError
+from lessonai.services.math.math_expression import ExpressionError
+from lessonai.services.jobs import JobError
 
 router = APIRouter(prefix="/api/v1/self-study", tags=["Self-study"])
 _services = {}
 STATUS = {"task_conflict": 409, "cap_reached": 409, "result_payload_removed": 410, "invalid_request": 422}
+
+
+def render_guarded(call):
+    try:
+        return call()
+    except VisualError as error:
+        raise HTTPException(409, detail={"code": error.code, "message": str(error)}) from None
+    except ExpressionError as error:
+        raise HTTPException(422, detail=error.detail()) from None
+    except JobError as error:
+        status = 503 if error.code == "job_busy" else 504 if error.code == "job_timeout" else 422
+        raise HTTPException(status, detail={"code": error.code, "message": str(error)}) from None
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
+        raise HTTPException(422, detail={"code": "self_study_render_invalid", "message": "Dữ liệu dựng hình không hợp lệ."}) from error
+
+
+@router.post("/visuals/authorize", response_model=RenderAuthorizationResponse)
+def authorize_render(body: RenderAuthorizationRequest, owner: str = Depends(recovery.require_durable_owner)):
+    return render_guarded(lambda: rendering.authorize(owner, body))
+
+
+@router.post("/visuals/render", response_model=RenderResponse)
+def render_visual(body: RenderRequest, owner: str = Depends(recovery.require_durable_owner)):
+    return render_guarded(lambda: rendering.render(owner, body))
 
 
 def get_service():

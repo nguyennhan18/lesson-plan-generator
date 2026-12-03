@@ -1644,6 +1644,88 @@
         }
       }
     },
+    "/api/v1/self-study/visuals/authorize": {
+      "post": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Authorize Render",
+        "operationId": "authorize_render_api_v1_self_study_visuals_authorize_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderAuthorizationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderAuthorizationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/visuals/render": {
+      "post": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Render Visual",
+        "operationId": "render_visual_api_v1_self_study_visuals_render_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/self-study/recovery": {
       "post": {
         "tags": [
@@ -3568,6 +3650,7 @@
         ],
         "title": "ItemRef"
       },
+      "JsonValue": {},
       "LessonActivity": {
         "properties": {
           "activity_number": {
@@ -4325,6 +4408,225 @@
         ],
         "title": "RecoveryResponse"
       },
+      "RenderAuthorizationRequest": {
+        "properties": {
+          "lesson_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Lesson Id"
+          },
+          "version_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Version Id"
+          },
+          "scene_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Scene Id"
+          },
+          "block_index": {
+            "type": "integer",
+            "maximum": 11.0,
+            "minimum": 0.0,
+            "title": "Block Index"
+          },
+          "content_fingerprint": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Content Fingerprint"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/RenderScene"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "lesson_id",
+          "version_id",
+          "scene_id",
+          "block_index",
+          "content_fingerprint",
+          "scene"
+        ],
+        "title": "RenderAuthorizationRequest"
+      },
+      "RenderAuthorizationResponse": {
+        "properties": {
+          "render_token": {
+            "type": "string",
+            "title": "Render Token"
+          },
+          "content_fingerprint": {
+            "type": "string",
+            "title": "Content Fingerprint"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "render_token",
+          "content_fingerprint"
+        ],
+        "title": "RenderAuthorizationResponse"
+      },
+      "RenderRequest": {
+        "properties": {
+          "lesson_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Lesson Id"
+          },
+          "version_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Version Id"
+          },
+          "scene_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Scene Id"
+          },
+          "block_index": {
+            "type": "integer",
+            "maximum": 11.0,
+            "minimum": 0.0,
+            "title": "Block Index"
+          },
+          "content_fingerprint": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Content Fingerprint"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/RenderScene"
+          },
+          "render_token": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Render Token"
+          },
+          "viewport": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RenderViewport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "lesson_id",
+          "version_id",
+          "scene_id",
+          "block_index",
+          "content_fingerprint",
+          "scene",
+          "render_token"
+        ],
+        "title": "RenderRequest"
+      },
+      "RenderResponse": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "graph",
+              "bbt",
+              "solid",
+              "oxyz"
+            ],
+            "title": "Kind"
+          },
+          "content_fingerprint": {
+            "type": "string",
+            "title": "Content Fingerprint"
+          },
+          "block_index": {
+            "type": "integer",
+            "title": "Block Index"
+          },
+          "data": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Data"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "content_fingerprint",
+          "block_index",
+          "data"
+        ],
+        "title": "RenderResponse"
+      },
+      "RenderScene": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Title"
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "visual",
+              "definition",
+              "example",
+              "practice",
+              "application",
+              "advanced"
+            ],
+            "title": "Stage"
+          },
+          "blocks": {
+            "items": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/JsonValue"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Blocks"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "needs_review",
+              "blocked"
+            ],
+            "title": "Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title",
+          "stage",
+          "blocks",
+          "status"
+        ],
+        "title": "RenderScene"
+      },
       "RenderSnapshot": {
         "properties": {
           "asset_id": {
@@ -4353,6 +4655,29 @@
           "renderer_version"
         ],
         "title": "RenderSnapshot"
+      },
+      "RenderViewport": {
+        "properties": {
+          "x_min": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": -1000000.0,
+            "title": "X Min"
+          },
+          "x_max": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": -1000000.0,
+            "title": "X Max"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "x_min",
+          "x_max"
+        ],
+        "title": "RenderViewport"
       },
       "ResolveRequest": {
         "properties": {
