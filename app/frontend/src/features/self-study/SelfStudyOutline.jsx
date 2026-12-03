@@ -3,7 +3,7 @@ import {
   activeVersion, addOutlineItem, buildSelfStudyBackup, confirmOutline, confirmScene, moveOutlineItem, newSelfStudyLesson,
   outlineProblem, removeOutlineItem, reopenOutline, updateLessonInfo, updateOutlineItem,
 } from '../../shared/storage/selfStudy.js';
-import { importSelfStudyBackup, listSelfStudyLessons, loadSelfStudyLesson, saveSelfStudyLesson } from '../../shared/storage/selfStudyStore.js';
+import { buildBackupText, importSelfStudyBackup, listSelfStudyLessons, loadSelfStudyLesson, saveSelfStudyLesson } from '../../shared/storage/selfStudyStore.js';
 import { deliverStep } from '../../shared/storage/selfStudyResults.js';
 import SelfStudyLearn from './SelfStudyLearn.jsx';
 import SelfStudyScenes from './SelfStudyScenes.jsx';
@@ -46,11 +46,14 @@ function ItemEditor({ item, index, count, disabled, onChange, onMove, onRemove }
 }
 
 function download(record) {
-  const text = JSON.stringify(buildSelfStudyBackup([record]), null, 2);
+  saveText(JSON.stringify(buildSelfStudyBackup([record]), null, 2), `dan-y-tu-hoc-${record.lesson.lesson_id.slice(0, 8)}.json`);
+}
+
+function saveText(text, filename) {
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
   const link = document.createElement('a');
   link.href = url;
-  link.download = `dan-y-tu-hoc-${record.lesson.lesson_id.slice(0, 8)}.json`;
+  link.download = filename;
   link.click();
   URL.revokeObjectURL(url);
 }
@@ -224,6 +227,15 @@ export default function SelfStudyOutline({ onClose }) {
     }
   };
 
+  const downloadFull = async () => {
+    try {
+      saveText(await buildBackupText((lessons ?? []).map(entry => entry.lesson_id)), 'tu-hoc-day-du.json');
+      setError('');
+    } catch (failure) {
+      setError(messageOf(failure));
+    }
+  };
+
   const importChosen = async event => {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -233,6 +245,8 @@ export default function SelfStudyOutline({ onClose }) {
       const parts = [`Đã nhập ${result.imported} Bài học`];
       if (result.same) parts.push(`${result.same} đã có sẵn, giữ nguyên`);
       if (result.conflicts.length) parts.push(`${result.conflicts.length} trùng ID nhưng khác nội dung nên giữ bản trên máy: ${result.conflicts.map(entry => entry.title || entry.lesson_id).join(', ')}`);
+      if (result.courses) parts.push(`Khóa học: ${result.courses.imported} mới, ${result.courses.same} đã có sẵn${result.courses.conflicts.length ? `, ${result.courses.conflicts.length} khác nội dung nên giữ bản trên máy` : ''}`);
+      if (result.history) parts.push(`lịch sử học: ${result.history.imported} phiên bản được gộp thêm, ${result.history.same} không đổi${result.history.skipped ? `, ${result.history.skipped} bỏ qua vì phiên bản Bài học không khớp` : ''}`);
       setNotice(`${parts.join('; ')}.`);
       setError('');
       await refresh();
@@ -248,6 +262,7 @@ export default function SelfStudyOutline({ onClose }) {
       <header className="ss-bar">
         <button type="button" className="wb-btn" onClick={onClose}>Bàn làm việc</button>
         <h1>Bài học tự học</h1>
+        <button type="button" className="wb-btn" disabled={!lessons?.length} onClick={downloadFull}>Tải sao lưu đầy đủ</button>
         <button type="button" className="wb-btn" onClick={() => picker.current?.click()}>Nhập bản sao lưu</button>
         <input ref={picker} type="file" accept="application/json,.json" className="wb-hidden" tabIndex={-1} aria-label="Nhập tệp sao lưu JSON" onChange={importChosen} />
         <button type="button" className="wb-btn" onClick={() => setConverting(!converting)}>Chuyển từ Bài giảng cũ</button>

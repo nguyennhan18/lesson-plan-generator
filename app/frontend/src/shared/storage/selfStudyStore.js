@@ -4,8 +4,10 @@
  * A write never reports success unless the transaction committed (zero-fallback, ADR 0001).
  */
 import { normalizeCourse } from './courseModel.js';
+import { buildBackupBundle, parseBackupBundle } from './selfStudyBackup.js';
+import { importHistory, loadHistory } from './selfStudyHistory.js';
 import {
-  assertFingerprints, normalizeSelfStudyLesson, parseSelfStudyBackup, sameContent, sealFingerprints, SelfStudyDataError,
+  assertFingerprints, normalizeSelfStudyLesson, sameContent, sealFingerprints, SelfStudyDataError,
 } from './selfStudy.js';
 
 const DB_NAME = 'lessonai-self-study';
@@ -131,12 +133,43 @@ export async function listSelfStudyLessons() {
 }
 
 /**
- * Writes a parsed backup in one transaction. A Bài học already on this browser is never replaced:
- * identical content counts as `same`, different content is reported in `conflicts` and kept as it is.
+ * Writes a parsed backup. Nothing already on this browser is replaced: identical content counts as `same`, different
+ * content is reported in `conflicts` and kept as it is. Order: lessons, then Khóa học, then learning history. Every
+ * check (formats, IDs, links, versions, cycles) runs first, so a bad file writes nothing. Each step is idempotent: if a
+ * later step fails, nothing is lost and importing the same file again completes it (#83).
  */
 export async function importSelfStudyBackup(text) {
-  const records = parseSelfStudyBackup(text);
+  const { records, courses, histories } = parseBackupBundle(text);
   for (const record of records) await assertFingerprints(record);
+  const known = new Set([...(await readAll()).map(row => row.lesson_id), ...records.map(record => record.lesson.lesson_id)]);
+  for (const course of courses) {
+    if (course.lesson_ids.some(id => !known.has(id))) {
+      throw new SelfStudyDataError(`Dữ liệu sao lưu không hợp lệ: liên kết hỏng, Khóa học "${course.title || course.course_id}" trỏ tới Bài học không có trong tệp và không có trên máy này.`);
+    }
+  }
+  const result = await importLessons(records); // a pack from before #83 has no courses or history: its result keeps the old shape
+  if (courses.length) {
+    try {
+      result.courses = await importCourses(courses);
+    } catch {
+      throw new SelfStudySaveError('unavailable', 'Bài học đã nhập nhưng chưa ghi được Khóa học vào trình duyệt. Nhập lại cùng tệp để hoàn tất.');
+    }
+  }
+  const versionsOf = new Map((await readAll()).map(row => [row.lesson_id, new Set((row.versions ?? []).map(version => version.version_id))]));
+  if (histories.length) result.history = { imported: 0, same: 0, skipped: 0 };
+  for (const history of histories) {
+    if (!versionsOf.get(history.lesson_id)?.has(history.version_id)) { result.history.skipped += 1; continue; }
+    try {
+      result.history[await importHistory(history) === 'imported' ? 'imported' : 'same'] += 1;
+    } catch (error) {
+      throw new SelfStudySaveError('unavailable', `Bài học và Khóa học đã nhập nhưng lịch sử học chưa nhập hết (${error.message}) Nhập lại cùng tệp để hoàn tất.`);
+    }
+  }
+  return result;
+}
+
+async function importLessons(records) {
+  if (!records.length) return { imported: 0, same: 0, conflicts: [] };
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const result = { imported: 0, same: 0, conflicts: [] };
@@ -161,6 +194,46 @@ export async function importSelfStudyBackup(text) {
   });
 }
 
+async function importCourses(courses) {
+  if (!courses.length) return { imported: 0, same: 0, conflicts: [] };
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const result = { imported: 0, same: 0, conflicts: [] };
+    const tx = db.transaction(COURSES, 'readwrite');
+    const store = tx.objectStore(COURSES);
+    for (const course of courses) {
+      const read = store.get(course.course_id);
+      read.onsuccess = () => {
+        if (!read.result) { store.put(course); result.imported += 1; }
+        else if (sameContent(normalizeCourse(read.result), course)) result.same += 1;
+        else result.conflicts.push({ course_id: course.course_id, title: course.title });
+      };
+    }
+    tx.oncomplete = () => { db.close(); resolve(result); };
+    tx.onerror = tx.onabort = () => { db.close(); reject(tx.error || new Error('Không ghi được Khóa học.')); };
+  });
+}
+
+/**
+ * The text of a backup of these lessons: the lessons, the learning history of every version, and the Khóa học whose
+ * lessons are all in the file (`withCourses: false` for a single-lesson file).
+ */
+export async function buildBackupText(lessonIds, { withCourses = true } = {}) {
+  const records = [];
+  for (const id of lessonIds) records.push(await loadSelfStudyLesson(id));
+  const histories = [];
+  for (const record of records) {
+    for (const version of record.versions) {
+      const history = await loadHistory(record.lesson.lesson_id, version.version_id);
+      if (history.events.length || history.attempts.length || history.position) histories.push(history);
+    }
+  }
+  const inFile = new Set(lessonIds);
+  const courses = withCourses
+    ? (await readAll(COURSES)).map(normalizeCourse).filter(course => course.lesson_ids.length && course.lesson_ids.every(id => inFile.has(id)))
+    : [];
+  return JSON.stringify(buildBackupBundle(records, courses, histories), null, 2);
+}
 
 // ---- Khóa học (#81) -----------------------------------------------------------------------------------------------
 

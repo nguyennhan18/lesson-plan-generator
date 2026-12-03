@@ -226,6 +226,21 @@ export async function saveHistory(history) {
 }
 
 /**
+ * Backup import (#83): adds what the backup has to the stored history of the same lesson version and never replaces it.
+ * Events and attempts merge by id (a second import adds nothing); a position already stored is kept, the backup's is
+ * used only when there is none. 'imported' when something was added, else 'same'.
+ */
+export async function importHistory(imported) {
+  const local = await loadHistory(imported.lesson_id, imported.version_id);
+  const known = new Set([...local.events.map(entry => entry.event_id), ...local.attempts.map(entry => entry.attempt_id)]);
+  const added = imported.events.some(entry => !known.has(entry.event_id)) || imported.attempts.some(entry => !known.has(entry.attempt_id));
+  const adoptsPosition = !local.position && Boolean(imported.position);
+  if (!added && !adoptsPosition) return 'same';
+  await saveHistory({ ...local, position: local.position ?? imported.position, events: imported.events, attempts: imported.attempts });
+  return 'imported';
+}
+
+/**
  * Đánh giá vs Luyện tập, recomputed from the evidence that is valid NOW (`verifiedKeys` holds `questionId:fingerprint`).
  * Only a verified single-choice question enters the assessment; its first unaided graded attempt on the current version counts.
  * Everything else is practice: attempts are kept, never marked, never in the denominator. No percentage is made up.

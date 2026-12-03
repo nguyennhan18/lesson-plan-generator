@@ -84,5 +84,8 @@ export function installFakeIndexedDB() {
       return opening;
     }
   };
-  return { failNextCommit(error) { commitFailure = error; } };
+  return {
+    failNextCommit(error) { commitFailure = error; },
+    reset() { databases.clear(); versions.clear(); commitFailure = null; }, // a brand-new browser profile
+  };
 }
