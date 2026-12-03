@@ -17,17 +17,38 @@ from lessonai.schemas.math_spec_schema import MathClaim, MathFunction
 from lessonai.schemas.self_study_scenes import STAGES, ScenesDraft
 from lessonai.services.math.math_expression import ExpressionError, parse_expression
 from lessonai.services.math.math_spec import verify_claim
-from lessonai.services.self_study.assessment import assess_question, known_error, machine_proof
+from lessonai.services.self_study.assessment import KIND_WORDS, assess_question, known_error, machine_proof
 from lessonai.services.self_study.outline_executor import executor_error, refuse_image_route, text_routes
 from lessonai.services.self_study.tasks import Executor, ExecutorError, StepOutput, fingerprint
 from lessonai.services.visuals.geometry_scene import VisualError, normalize_oxyz_spec, normalize_spec
 
-SCENE_PROMPT_VERSION = "self-study-scenes-v1"
+SCENE_PROMPT_VERSION = "self-study-scenes-v2"
+# Formats the validators accept, shown to the model verbatim; a test runs each through the product's own gate so the prompt cannot drift.
+VISUAL_DATA_EXAMPLES = {
+    "graph": {"expression": "x^3-3*x", "domain": ""},
+    "bbt": {"expression": "x^3-3*x"},
+    "oxyz": {"objects": [{"type": "point", "label": "A", "coords": [1, 2, 3]}, {"type": "point", "label": "B", "coords": [3, 0, 1]}]},
+    "solid": {"polyhedron_type": "cube", "base_edge": 2},
+}
+QUESTION_EXAMPLE = {"kind": "question", "question": {
+    "question_kind": "single_choice", "prompt": "Đạo hàm của hàm số $y=x^3-3x$ là", "conditions": [],
+    "hints": ["Áp dụng (x^n)' = n x^(n-1) cho từng số hạng."], "solution_steps": ["y' = 3x^2 - 3."],
+    "options": [{"option_id": "a", "text": "$3x^2+3$"},
+                {"option_id": "b", "text": "$3x^2-3$", "claim": {"function": {"variable": "x", "parameters": [], "expression": "x^3-3x"}, "kind": "derivative", "expression": "3*x^2-3"}},
+                {"option_id": "c", "text": "$x^2-3$"}, {"option_id": "d", "text": "$3x-3$"}],
+    "answer_option_id": "b"}}
 SYSTEM_PROMPT = (
     "Bạn dựng các Cảnh học cho MỘT Mục của bài học tự học Toán lớp 12. Trả về JSON {\"scenes\": [...]}; mỗi cảnh có title, stage "
     f"({', '.join(STAGES)}) và blocks. Thứ tự học mặc định: trực quan, định nghĩa/công thức, ví dụ có hướng dẫn, luyện cơ bản, vận dụng, nâng cao (tùy chọn). "
     "Loại block: text, formula (latex, conditions, claim tùy chọn để máy kiểm), worked_example, table, visual (chỉ graph, bbt, oxyz, solid; solid chỉ cube, "
     "square_pyramid_regular, square_pyramid_at_a), question (single_choice có đúng 4 phương án và một đáp án, hoặc self_check; có thể kèm hints từng mức và solution_steps; câu kiểm tra lại tương đương đặt sau câu gốc cùng cảnh và ghi equivalent_of_index là chỉ số block của câu gốc). "
+    "Mọi phần tử của scenes, blocks và options là một đối tượng JSON thật (không bọc thành chuỗi hay mảng ngoài), chỉ có các trường kể trên. "
+    "Dữ liệu của visual.data phải đúng khuôn, nếu không hình bị chặn: "
+    + "; ".join(f"{kind}: {json.dumps(data, ensure_ascii=False)}" for kind, data in VISUAL_DATA_EXAMPLES.items()) + ". "
+    "Để máy kiểm chứng đáp án, đặt claim vào phương án đúng của câu single_choice: claim.function là hàm số (variable, parameters, expression), "
+    f"claim.kind là một trong {', '.join(KIND_WORDS)}, claim.expression là biểu thức kết quả. Khi có claim, đề phải ghi hàm số trong $...$ và nêu đúng loại câu hỏi, "
+    "không có conditions, và text của phương án đúng là chính biểu thức đó trong $...$. Ví dụ đầy đủ: "
+    f"{json.dumps(QUESTION_EXAMPLE, ensure_ascii=False)}. "
     "Chỉ dùng chữ, LaTeX và các block trên. Không đề xuất ảnh, hình do AI tạo hay công cụ. Không khẳng định nguồn hay kết quả đã được kiểm chứng."
 )
 VISUAL_KINDS = ("graph", "bbt", "oxyz", "solid")

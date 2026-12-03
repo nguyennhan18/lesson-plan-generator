@@ -1,0 +1,131 @@
+{
+ "provenance": "Phản hồi thật của LLM free tier, ghi ngày 2026-12-03 ở HEAD 6b91edf bằng executor tự học (Dàn ý và Cảnh); không có khóa, mã tổ chức hay dữ liệu người dùng. Dùng để kiểm hồi quy offline; CI không gọi LLM thật.",
+ "responses": [
+  {
+   "model": "groq/openai/gpt-oss-120b",
+   "call": 2,
+   "step": "scenes",
+   "expect": "valid_draft_blocked_scene",
+   "usage": {
+    "input": 2304,
+    "output": 1865,
+    "total": 4169
+   },
+   "latency_s": 4.5,
+   "raw": "{\"scenes\":[{\"title\":\"Đạo hàm hàm bậc nhất – Trực quan\",\"stage\":\"visual\",\"blocks\":[{\"kind\":\"visual\",\"visual\":{\"kind\":\"graph\",\"data\":{}}}]},{\"title\":\"Đạo hàm hàm bậc nhất – Định nghĩa\",\"stage\":\"definition\",\"blocks\":[{\"kind\":\"text\",\"text\":\"Đối với hàm số dạng f(x)=ax+b (a,b là hằng số), đạo hàm luôn bằng hệ số a.\"},{\"kind\":\"formula\",\"latex\":\"f'(x)=a\",\"conditions\":[]} ]},{\"title\":\"Đạo hàm hàm bậc nhất – Ví dụ có hướng dẫn\",\"stage\":\"example\",\"blocks\":[{\"kind\":\"worked_example\",\"problem\":\"Tính đạo hàm của hàm f(x)=3x-5.\",\"steps\":[\"Nhận dạng dạng f(x)=ax+b với a=3, b=-5.\",\"Áp dụng công thức f'(x)=a nên f'(x)=3.\"]}]},{\"title\":\"Nhận dạng hàm lũy thừa – Định nghĩa\",\"stage\":\"definition\",\"blocks\":[{\"kind\":\"text\",\"text\":\"Hàm lũy thừa có dạng f(x)=x^{n} với n là số thực.\"},{\"kind\":\"formula\",\"latex\":\"\\\\\\\\frac{d}{dx}x^{n}=n x^{n-1}\",\"conditions\":[\"n \\\\neq 0\"]} ]},{\"title\":\"Nhận dạng hàm lũy thừa – Ví dụ\",\"stage\":\"example\",\"blocks\":[{\"kind\":\"worked_example\",\"problem\":\"Tính đạo hàm của f(x)=x^{4}.\",\"steps\":[\"Áp dụng công thức, n=4 => f'(x)=4x^{3}.\"]}]},{\"title\":\"Kiểm tra giới hạn cơ bản – Luyện tập\",\"stage\":\"practice\",\"blocks\":[{\"kind\":\"question\",\"question\":{\"question_kind\":\"single_choice\",\"prompt\":\"Giới hạn lim_{x->2} (3x-6)=?\",\"options\":[{\"option_id\":\"A\",\"text\":\"0\"},{\"option_id\":\"B\",\"text\":\"2\"},{\"option_id\":\"C\",\"text\":\"6\"},{\"option_id\":\"D\",\"text\":\"Không tồn tại\"}],\"answer_option_id\":\"A\",\"hints\":[\"Thay x=2 vào biểu thức.\"],\"solution_steps\":[\"Thay x=2 vào 3x-6 được 3·2-6=0.\"]}}]}]}"
+  },
+  {
+   "model": "groq/openai/gpt-oss-120b",
+   "call": 3,
+   "step": "scenes",
+   "expect": "invalid_draft",
+   "usage": {
+    "input": 2385,
+    "output": 1797,
+    "total": 4182
+   },
+   "latency_s": 4.05,
+   "raw": "{\"scenes\":[{\"title\":\"Đồ thị hàm số lũy thừa và đạo hàm\",\"stage\":\"visual\",\"blocks\":[{\"kind\":\"text\",\"text\":\"Đồ thị hàm số $y=x^{n}$ (với $n$ nguyên) có dạng đặc trưng và đường tiếp tuyến tại mỗi điểm cho biết giá trị của đạo hàm.\"},{\"kind\":\"visual\",\"visual\":{\"kind\":\"graph\",\"data\":{}}}]},{\"title\":\"Công thức đạo hàm hàm lũy thừa\",\"stage\":\"definition\",\"blocks\":[{\"kind\":\"text\",\"text\":\"Đối với hàm số lũy thừa $f(x)=a x^{n}$, trong đó $a$ là hằng số và $n\\\\in\\\\mathbb{Z}$, đạo hàm được tính bằng công thức:\"},{\"kind\":\"formula\",\"latex\":\"\\\\frac{d}{dx}\\\\bigl(a x^{n}\\\\bigr)=a\\\\,n\\\\,x^{n-1}\",\"conditions\":[\"$a$ là hằng số thực\",\"$n$ là số nguyên (có thể âm, không bằng 0)\"],\"claim\":null}]},{\"title\":\"Ví dụ có hướng dẫn\",\"stage\":\"example\",\"blocks\":[{\"kind\":\"worked_example\",\"problem\":\"Tính đạo hàm của hàm $f(x)=5x^{3}$.\",\"steps\":[\"Áp dụng công thức $\\\\frac{d}{dx}(a x^{n})=a n x^{n-1}$ với $a=5$, $n=3$.\",\"$f'(x)=5\\\\cdot3\\\\,x^{3-1}=15x^{2}$.\",\"Vậy $\\\\displaystyle \\\\frac{d}{dx}(5x^{3})=15x^{2}$.\"]}]},{\"title\":\"Luyện tập cơ bản\",\"stage\":\"practice\",\"blocks\":[{\"kind\":\"question\",\"question\":{\"question_kind\":\"single_choice\",\"prompt\":\"Tính $\\\\frac{d}{dx}( -2x^{4})$.\",\"options\":[{\"option_id\":\"A\",\"text\":\"-8x^{3}\"},{\"option_id\":\"B\",\"text\":\"-2\\\\cdot4x^{3}\"},\"{\\\"option_id\\\":\\\"C\\\",\\\"text\\\":\\\"-8x^{4}\\\"}\",\"{\\\"option_id\\\":\\\"D\\\",\\\"text\\\":\\\"-2x^{3}\\\"}\"],\"answer_option_id\":\"A\",\"hints\":[\"Sử dụng công thức $\\\\frac{d}{dx}(a x^{n})=a n x^{n-1}$.\",\"Nhớ rằng $a=-2$, $n=4$.\"] ,\"solution_steps\":[\"Áp dụng công thức: $(-2)\\\\cdot4\\\\,x^{4-1}= -8x^{3}$.\"]}}]},{\"title\":\"Áp dụng quy tắc chuỗi\",\"stage\":\"application\",\"blocks\":[{\"kind\":\"worked_example\",\"problem\":\"Tính $\\\\displaystyle \\\\frac{d}{dx}\\\\bigl([3x^{2}+2]^{4}\\\\bigr)$.\",\"steps\":[\"Đặt $u=3x^{2}+2$, $y=u^{4}$.\",\"Áp dụng quy tắc chuỗi: $\\\\frac{dy}{dx}=\\\\frac{dy}{du}\\\\cdot\\\\frac{du}{dx}$.\",\"$\\\\frac{dy}{du}=4u^{3}$, $\\\\frac{du}{dx}=6x$.\",\"Do đó $\\\\frac{dy}{dx}=4(3x^{2}+2)^{3}\\\\cdot6x=24x(3x^{2}+2)^{3}$.\"]},{\"kind\":\"question\",\"question\":{\"question_kind\":\"self_check\",\"prompt\":\"Nếu $f(x)=[2x-1]^{5}$, hãy viết công thức tổng quát cho $f'(x)$.\",\"hints\":[\"Áp dụng quy tắc chuỗi, $u=2x-1$, $y=u^{5}$.\",\"$\\\\frac{du}{dx}=2$.\",\"$\\\\frac{dy}{du}=5u^{4}$.\"] ,\"solution_steps\":[\"$f'(x)=5(2x-1)^{4}\\\\cdot2=10(2x-1)^{4}$.\"]}}]},{\"title\":\"Nâng cao: Đạo hàm của $x^{x}$\",\"stage\":\"advanced\",\"blocks\":[{\"kind\":\"text\",\"text\":\"Đối với hàm $f(x)=x^{x}$, cả cơ số và số mũ đều phụ thuộc vào $x$, cần dùng logarit để tính đạo hàm.\"},{\"kind\":\"worked_example\",\"problem\":\"Tính $\\\\displaystyle \\\\frac{d}{dx}(x^{x})$.\",\"steps\":[\"Lấy logarit tự nhiên: $\\\\ln f = \\\\ln (x^{x}) = x\\\\ln x$.\",\"Đạo hàm hai vế: $\\\\frac{1}{f}f' = \\\\ln x + 1$.\",\"Suy ra $f' = f(\\\\ln x + 1) = x^{x}(\\\\ln x + 1)$.\"]},{\"kind\":\"question\",\"question\":{\"question_kind\":\"single_choice\",\"prompt\":\"Giá trị của $\\\\displaystyle \\\\frac{d}{dx}(x^{x})$ tại $x= e$ là:\",\"options\":[{\"option_id\":\"A\",\"text\":\"e^{e}(1+1)\"},{\"option_id\":\"B\",\"text\":\"e^{e}(\\\\ln e +1)\"},{\"option_id\":\"C\",\"text\":\"e^{e}(\\\\ln e -1)\"},{\"option_id\":\"D\",\"text\":\"e^{e}\" }],\"answer_option_id\":\"B\",\"hints\":[\"$\\\\ln e =1$.\",\"Thay $x=e$ vào công thức $x^{x}(\\\\ln x +1)$.\"] ,\"solution_steps\":[\"$\\\\frac{d}{dx}(x^{x}) = x^{x}(\\\\ln x +1)$.\",\"Thay $x=e$: $e^{e}(\\\\ln e +1)=e^{e}(1+1)=2e^{e}$.\"]}}]}]}"
+  },
+  {
+   "model": "groq/openai/gpt-oss-20b",
+   "call": 2,
+   "step": "scenes",
+   "expect": "invalid_draft",
+   "usage": {
+    "input": 2304,
+    "output": 1258,
+    "total": 3562
+   },
+   "latency_s": 2.3,
+   "raw": "[\n{\"scenes\":[{\"title\":\"Trực quan: Đồ thị hàm số lũy thừa\",\"stage\":\"visual\",\"blocks\":[{\"kind\":\"visual\",\"visual\":{\"kind\":\"graph\",\"data\":{\"function\":\"x^3\"}}},{\"kind\":\"text\",\"text\":\"Hình ảnh biểu diễn đồ thị hàm số lũy thừa f(x)=x^3 cho thấy độ cong tăng dần và đối xứng qua gốc tọa độ. Đồ thị này giúp sinh viên hình dung cách biến đổi khi n thay đổi.\"}]},{\"title\":\"Định nghĩa và quy tắc đạo hàm cơ bản\",\"stage\":\"definition\",\"blocks\":[{\"kind\":\"text\",\"text\":\"Hàm lũy thừa có dạng f(x)=x^n, trong đó n là số thực. Đạo hàm của hàm này được tính theo quy tắc cơ bản:\"},{\"kind\":\"formula\",\"latex\":\"\\\\frac{d}{dx}x^n = nx^{n-1}\",\"conditions\":[\"n\\\\\\\\in\\\\\\\\mathbb{R}\"],\"claim\":null}]},{\"title\":\"Ví dụ: Đạo hàm của f(x)=x^3\",\"stage\":\"example\",\"blocks\":[{\"kind\":\"worked_example\",\"problem\":\"Tính đạo hàm của f(x)=x^3.\",\"steps\":[\"Áp dụng quy tắc lũy thừa: \\\\frac{d}{dx}x^3 = 3x^{3-1} = 3x^2.\",\"Kết quả: f'(x)=3x^2.\"]}]},\"title\",\":\",\"Luyện tập: Đạo hàm của x^5\",\"stage\",\":\",\"practice\",\"blocks\",\":\",[{\"kind\":\"question\",\"question\":{\"question_kind\":\"single_choice\",\"prompt\":\"Đạo hàm của f(x)=x^5 là:\",\"options\":[{\"option_id\":\"a\",\"text\":\"5x^4\"},{\"option_id\":\"b\",\"text\":\"5x^5\"},{\"option_id\":\"c\",\"text\":\"4x^4\"},{\"option_id\":\"d\",\"text\":\"5x^3\"}],\"answer_option_id\":\"a\",\"hints\":[\"Nhớ công thức \\\\frac{d}{dx}x^n = nx^{n-1}\"],\"solution_steps\":[\"Áp dụng quy tắc: \\\\frac{d}{dx}x^5 = 5x^{5-1} = 5x^4.\"]}}]]},\"title\",\":\",\"Vận dụng: Tìm cực trị của f(x)=x^3-3x\",\"stage\",\":\",\"application\",\"blocks\",\":\",[{\"kind\":\"question\",\"question\":{\"question_kind\":\"self_check\",\"prompt\":\"Xác định các điểm cực trị của f(x)=x^3-3x.\",\"solution_steps\":[\"Tính đạo hàm: f'(x)=3x^2-3.\",\"Giải f'(x)=0: 3x^2-3=0\\\\Rightarrow x^2=1\\\\Rightarrow x=\\\\pm1.\",\"Kiểm tra dấu của f'(x) để phân biệt cực trị lớn và nhỏ.\"]}}]\n]"
+  },
+  {
+   "model": "groq/openai/gpt-oss-20b",
+   "call": 3,
+   "step": "scenes",
+   "expect": "invalid_draft",
+   "usage": {
+    "input": 2304,
+    "output": 2048,
+    "total": 4352
+   },
+   "latency_s": 3.36,
+   "raw": "{\"scenes\":[{\"title\":\"Trực quan: Hàm số lũy thừa\",\"stage\":\"visual\",\"blocks\":[{\"kind\":\"visual\",\"visual\":{\"kind\":\"graph\",\"data\":{\"points\":[[-2,4],[-1,1],[0,0],[1,1],[2,4]]}}}],\"maxItems\":12,\"minItems\":1},{\"title\":\"Định nghĩa: Hàm số lũy thừa\",\"stage\":\"definition\",\"blocks\":[{\"kind\":\"text\",\"text\":\"Hàm số lũy thừa có dạng y=x^n, trong đó n là số thực.\"},{\"kind\":\"formula\",\"latex\":\"y = x^n\",\"conditions\":[],\"claim\":null},{\"kind\":\"formula\",\"latex\":\"y' = n x^{n-1}\",\"conditions\":[],\"claim\":null}],\"maxItems\":12,\"minItems\":1},{\"title\":\"Ví dụ: Tính đạo hàm của y = x^3\",\"stage\":\"example\",\"blocks\":[{\"kind\":\"worked_example\",\"problem\":\"Tính đạo hàm của hàm số y = x^3.\",\"steps\":[\"Áp dụng công thức đạo hàm lũy thừa: y' = n x^{n-1}.\",\"Ở đây n = 3, nên y' = 3x^{3-1} = 3x^2.\"]}],\"maxItems\":12,\"minItems\":1},{\"title\":\"Luyện cơ bản: Tính đạo hàm\",\"stage\":\"practice\",\"blocks\":[{\"kind\":\"question\",\"question\":{\"question_kind\":\"single_choice\",\"prompt\":\"Đạo hàm của hàm số y = x^4 là gì?\",\"options\":[{\"option_id\":\"a\",\"text\":\"4x^3\",\"claim\":null},{\"option_id\":\"b\",\"text\":\"3x^2\",\"claim\":null},{\"option_id\":\"c\",\"text\":\"4x^4\",\"claim\":null},{\"option_id\":\"d\",\"text\":\"x^3\",\"claim\":null}],\"answer_option_id\":\"a\",\"hints\":[\"Nhớ công thức đạo hàm lũy thừa.\",\"Đặt n = 4 rồi tính.\",\"\"], \"solution_steps\":[\"Sử dụng công thức y' = n x^{n-1}.\",\"Thay n = 4: y' = 4x^{4-1} = 4x^3.\"]}}]}]}"
+  },
+  {
+   "model": "groq/openai/gpt-oss-20b",
+   "call": 4,
+   "step": "scenes",
+   "expect": "invalid_draft",
+   "usage": {
+    "input": 2367,
+    "output": 1846,
+    "total": 4213
+   },
+   "latency_s": 2.49,
+   "raw": "{\"scenes\":[{\"title\":\"Bản đồ hình học của hàm lũy thừa\",\"stage\":\"visual\",\"blocks\":[{\"kind\":\"visual\",\"visual\":{\"kind\":\"graph\",\"data\":{}}}],\"minItems\":1,\"maxItems\":12},{\"title\":\"Định nghĩa và quy tắc đạo hàm\",\"stage\":\"definition\",\"blocks\":[{\"kind\":\"text\",\"text\":\"Một hàm số lũy thừa được định nghĩa là $f(x)=x^n$, trong đó $n$ là một số thực (hoặc số nguyên).\"},{\"kind\":\"formula\",\"latex\":\"f(x)=x^n\",\"conditions\":[],\"claim\":null},{\"kind\":\"formula\",\"latex\":\"f'(x)=n x^{n-1}\",\"conditions\":[],\"claim\":null}],\"minItems\":1,\"maxItems\":12},{\"title\":\"Ví dụ: Đạo hàm hàm lũy thừa $x^5$\",\"stage\":\"example\",\"blocks\":[{\"kind\":\"worked_example\",\"problem\":\"Tính đạo hàm của hàm $f(x)=x^5$.\",\"steps\":[\"Áp dụng quy tắc $(x^n)'=n x^{n-1}$ với $n=5$.\",\"Nhận được $f'(x)=5x^{4}$.\"]}],\"minItems\":1,\"maxItems\":12},{\"title\":\"Luyện tập: Đạo hàm hàm lũy thừa $x^{-3}$\",\"stage\":\"practice\",\"blocks\":[{\"kind\":\"question\",\"question\":{\"question_kind\":\"single_choice\",\"prompt\":\"Tính đạo hàm của hàm $f(x)=x^{-3}$.\",\"options\":[{\"option_id\":\"A\",\"text\":\"$-3x^{-4}$\",\"claim\":null},{\"option_id\":\"B\",\"text\":\"$-3x^{-3}$\",\"claim\":null},{\"option_id\":\"C\",\"text\":\"$3x^{-4}$\",\"claim\":null},{\"option_id\":\"D\",\"text\":\"$-3x^{-2}$\",\"claim\":null}],\"answer_option_id\":\"A\",\"hints\":[\"Nhớ quy tắc $(x^n)'=n x^{n-1}$\"],\"solution_steps\":[\"Đặt $n=-3$ vào công thức.\",\"$f'(x)=-3x^{-4}$\"],\"equivalent_of_index\":null}}],\"minItems\":1,\"maxItems\":12},{\"title\":\"Vận dụng: Đạo hàm tại điểm đặc biệt\",\"stage\":\"application\",\"blocks\":[{\"kind\":\"text\",\"text\":\"Tính đạo hàm của hàm $f(x)=x^{2}$ tại điểm $x=3$. Phương án: $f'(x)=2x$, nên $f'(3)=6$.\"},{\"kind\":\"question\",\"question\":{\"question_kind\":\"single_choice\",\"prompt\":\"Đạo hàm của $f(x)=x^{2}$ tại $x=3$ là?\",\"options\":[{\"option_id\":\"A\",\"text\":\"$6$\",\"claim\":null},{\"option_id\":\"B\",\"text\":\"$9$\",\"claim\":null},{\"option_id\":\"C\",\"text\":\"$12$\",\"claim\":null},{\"option_id\":\"D\",\"text\":\"$3$\",\"claim\":null}],\"answer_option_id\":\"A\",\"hints\":[\"Đưa $x=3$ vào công thức $f'(x)=2x$\"],\"solution_steps\":[\"$f'(x)=2x$.\\\\n$\\\\\\\\Rightarrow f'(3)=2\\\\\\\\cdot3=6$\"],\"equivalent_of_index\":null}}],\"minItems\":1,\"maxItems\":12},{\"title\":\"Nâng cao: Đạo hàm hàm lũy thừa với số thực\",\"stage\":\"advanced\",\"blocks\":[{\"kind\":\"text\",\"text\":\"Nếu $n$ là số thực, công thức đạo hàm vẫn giữ nguyên: $(x^n)'=n x^{n-1}$, với điều kiện $x>0$ khi $n$ không phải số nguyên.\"},{\"kind\":\"formula\",\"latex\":\"f'(x)=n x^{n-1}\",\"conditions\":[\"$x>0$ khi $n$ không nguyên\"],\"claim\":null}],\"minItems\":1,\"maxItems\":12}]}"
+  },
+  {
+   "model": "groq/openai/gpt-oss-20b",
+   "call": 7,
+   "step": "scenes",
+   "expect": "invalid_draft",
+   "usage": {
+    "input": 2376,
+    "output": 2048,
+    "total": 4424
+   },
+   "latency_s": 3.38,
+   "raw": "{\"scenes\":[{\"title\":\"Biểu đồ hàm bậc ba với cực trị\",\"stage\":\"visual\",\"blocks\":[{\"kind\":\"text\",\"text\":\"Hình ảnh biểu đồ hàm số bậc ba với các điểm tới hạn được đánh dấu.\"},{\"kind\":\"visual\",\"visual\":{\"kind\":\"graph\",\"data\":{\"function\":\"f(x)=ax^3+bx^2+cx+d\",\"domain\":\"[-5,5]\"}}}],\"title\":\"Biểu đồ hàm bậc ba với cực trị\",\"stage\":\"visual\",\"blocks\":[{\"kind\":\"text\",\"text\":\"Hình ảnh biểu đồ hàm số bậc ba với các điểm tới hạn được đánh dấu.\"},{\"kind\":\"visual\",\"visual\":{\"kind\":\"graph\",\"data\":{\"function\":\"f(x)=ax^3+bx^2+cx+d\",\"domain\":\"[-5,5]\"}}}]},\"definition\",\":\",{\"title\":\"Định nghĩa và công thức\",\"stage\":\"definition\",\"blocks\":[{\"kind\":\"text\",\"text\":\"Trong bài học này, chúng ta sẽ tìm hiểu cách xác định các cực trị của hàm số bậc ba.\"},{\"kind\":\"formula\",\"latex\":\"f(x)=ax^3+bx^2+cx+d\"},{\"kind\":\"formula\",\"latex\":\"f'(x)=3ax^2+2bx+c\"},{\"kind\":\"formula\",\"latex\":\"f''(x)=6ax+2b\"},{\"kind\":\"text\",\"text\":\"Điểm tới hạn được xác định khi f'(x)=0. Để phân loại, xét dấu của f''(x) tại các điểm tới hạn.\"}],\"title\":\"Định nghĩa và công thức\",\"stage\":\"definition\",\"blocks\":[{\"kind\":\"text\",\"text\":\"Trong bài học này, chúng ta sẽ tìm hiểu cách xác định các cực trị của hàm số bậc ba.\"}]}]}"
+  },
+  {
+   "model": "groq/openai/gpt-oss-120b",
+   "call": 1,
+   "step": "outline",
+   "expect": "valid",
+   "usage": {
+    "input": 558,
+    "output": 890,
+    "total": 1448
+   },
+   "latency_s": 2.64,
+   "raw": "{\"items\":[{\"title\":\"Kiểm tra nền tảng\",\"points\":[\"Xác định đạo hàm của hàm số đa thức bậc nhất\",\"Nhận dạng dạng hàm lũy thừa\",\"Kiểm tra kiến thức giới hạn cơ bản\"]},{\"title\":\"Đạo hàm của hàm số lũy thừa\",\"points\":[\"Công thức $\\\\frac{d}{dx}x^{n}=n x^{n-1}$ cho $n\\\\in\\\\mathbb{Z}$\",\"Đạo hàm hàm lũy thừa có hệ số $a$, $\\\\frac{d}{dx}(a x^{n})=a n x^{n-1}$\",\"Áp dụng quy tắc chuỗi cho $[g(x)]^{n}$\",\"Bài tập tính đạo hàm các hàm lũy thừa phức tạp\"]},{\"title\":\"Cực trị của hàm số bậc ba\",\"points\":[\"Điều kiện $f'(x)=0$ và $f''(x)\\\\neq0$ để có cực trị\",\"Phân tích hàm $f(x)=ax^{3}+bx^{2}+cx+d$\",\"Tìm nghiệm $f'(x)=0$ và xét dấu $f''(x)$\",\"Xác định vị trí và giá trị cực trị\",\"Đồ thị minh họa ý nghĩa hình học\"]},{\"title\":\"Bài tập tổng hợp\",\"points\":[\"Tính đạo hàm và tìm cực trị của hàm bậc ba cụ thể\",\"Ứng dụng vào bài toán thực tế: tối ưu chi phí, tối đa lợi nhuận\"]},{\"title\":\"Tự đánh giá và tổng kết\",\"points\":[\"Kiểm tra lại các công thức đã học\",\"So sánh kết quả với đáp án mẫu\",\"Lập kế hoạch ôn tập các chủ đề tiếp theo\"]}]}"
+  },
+  {
+   "model": "groq/openai/gpt-oss-20b",
+   "call": 1,
+   "step": "outline",
+   "expect": "valid",
+   "usage": {
+    "input": 558,
+    "output": 2048,
+    "total": 2606
+   },
+   "latency_s": 3.95,
+   "raw": "{\"items\":[{\"title\":\"Kiểm tra nền tảng ngắn\",\"points\":[\"Kiểm tra kiến thức về hàm số lũy thừa\",\"Kiểm tra khái niệm cực trị\",\"Kiểm tra quy tắc đạo hàm cơ bản\"]},{\"title\":\"Đạo hàm của hàm số lũy thừa\",\"points\":[\"Định nghĩa hàm số lũy thừa f(x)=x^n\",\"Quy tắc đạo hàm: (x^n)'=n x^{n-1}\",\"Tính đạo hàm khi n là số nguyên dương\",\"Tính đạo hàm khi n là số thực\",\"Ví dụ: f(x)=x^5, g(x)=x^{-3}\",\"Xác định đạo hàm tại các điểm đặc biệt\"]},{\"title\":\"Cực trị của hàm số bậc ba\",\"points\":[\"Định nghĩa hàm bậc ba f(x)=ax^3+bx^2+cx+d\",\"Tính đạo hàm f'(x)=3ax^2+2bx+c\",\"Xác định điểm tới hạn bằng cách giải f'(x)=0\",\"Phân loại cực trị bằng xét dấu của f'(x) hoặc f''(x)\",\"Ví dụ: f(x)=x^3-3x^2+2x\",\"Vẽ đồ thị để kiểm tra cực trị\"]}]}"
+  }
+ ],
+ "provider_errors": [
+  {
+   "model": "groq/openai/gpt-oss-120b",
+   "error_class": "RateLimitError",
+   "message": "RateLimitError: Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-120b` in organization `org_<ẩn>` service tier `on_demand` on tokens per minute (TPM): Limit 8000, Used 7973, Requested 3275. Please try again in 24.36s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'tokens', 'code': 'rate_limit_exceeded'}}"
+  },
+  {
+   "model": "groq/openai/gpt-oss-20b",
+   "error_class": "BadRequestError",
+   "message": "BadRequestError: Error code: 400 - {'error': {'message': \"Failed to validate JSON. Please adjust your prompt. See 'failed_generation' for more details.\", 'type': 'invalid_request_error', 'code': 'json_validate_failed', 'failed_generation': ''}}"
+  },
+  {
+   "model": "google/gemini-3.1-flash-lite",
+   "error_class": "ServerError",
+   "message": "ServerError: 503 UNAVAILABLE. {'error': {'code': 503, 'message': 'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 'status': 'UNAVAILABLE'}}"
+  },
+  {
+   "model": "google/gemini-4-hydrogen",
+   "error_class": "ServerError",
+   "message": "ServerError: 503 UNAVAILABLE. {'error': {'code': 503, 'message': 'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 'status': 'UNAVAILABLE'}}"
+  }
+ ]
+}

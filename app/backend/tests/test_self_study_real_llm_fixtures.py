@@ -1,0 +1,52 @@
+"""Recorded real LLM answers (free tier, 2026-12-03) replayed offline through the product's own parser, schema and gate.
+CI never calls a real model. These lock the validators: an answer the model got wrong stays rejected (never loosened),
+and a draft with one bad figure is kept with that scene blocked, not discarded."""
+import json
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from lessonai.llm.gateway import fix_latex_backslashes, strip_markdown_json_fence
+from lessonai.schemas.self_study_scenes import ScenesDraft
+from lessonai.services.self_study.outline_executor import OutlineDraft
+from lessonai.services.self_study.scenes import build_scenes
+
+FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "self_study_real_llm_2026-12-03.json").read_text(encoding="utf-8"))
+RESPONSES = FIXTURE["responses"]
+
+
+def cleaned(case):  # the same cleaning the gateway applies before validating
+    return strip_markdown_json_fence(fix_latex_backslashes(case["raw"]))
+
+
+def ids(case):
+    return f"{case['model']}#{case['call']}-{case['step']}-{case['expect']}"
+
+
+def test_fixture_has_no_secrets_or_org_ids():
+    text = json.dumps(FIXTURE, ensure_ascii=False)
+    assert "org_01" not in text and "gsk_" not in text and "AQ.A" not in text
+
+
+@pytest.mark.parametrize("case", [c for c in RESPONSES if c["step"] == "outline"], ids=ids)
+def test_real_outline_answers_pass_the_schema(case):
+    assert OutlineDraft.model_validate_json(cleaned(case)).items
+
+
+@pytest.mark.parametrize("case", [c for c in RESPONSES if c["expect"] == "invalid_draft"], ids=ids)
+def test_wrong_model_answers_stay_rejected(case):
+    """Options sent as JSON strings, an array wrapper, echoed schema keywords (minItems), a bare string as a scene."""
+    with pytest.raises(ValidationError):
+        ScenesDraft.model_validate_json(cleaned(case))
+
+
+def test_a_scene_with_an_empty_figure_is_kept_blocked_and_the_rest_stay_learnable():
+    case = next(c for c in RESPONSES if c["expect"] == "valid_draft_blocked_scene")
+    draft = ScenesDraft.model_validate_json(cleaned(case))
+    step = {"step_id": "s", "item_id": "i", "input_fingerprint": "f"}
+    scenes = build_scenes(step, [scene.model_dump() for scene in draft.scenes])
+    assert len(scenes) == len(draft.scenes)
+    blocked = [s for s in scenes if s["status"] == "blocked"]
+    assert len(blocked) == 1 and any("hình không hợp lệ" in p for p in blocked[0]["problems"])
+    assert all(s["status"] != "blocked" for s in scenes if s is not blocked[0])
