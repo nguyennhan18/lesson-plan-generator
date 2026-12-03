@@ -126,3 +126,108 @@ test('Mục sửa (giữ ID) rồi xác nhận lại trước khi áp dụng (#7
   await held.getByRole('button', { name: 'Bỏ kết quả' }).click();
   await expect(held).toHaveCount(0);
 });
+
+test('hai tab thật cùng áp dụng một kết quả (#87): cùng ghi một lúc: đúng một bản Cảnh được chèn, tab thua bị từ chối và không chèn lần hai', async ({ page, context }) => {
+  await confirmedLesson(page, 'Hai tab', ['Mục duy nhất']);
+  const first = page.getByRole('region', { name: 'Cảnh học' });
+  await first.getByRole('button', { name: 'Xem số lượt dự kiến cho Cảnh' }).click();
+  await first.getByRole('button', { name: 'Xác nhận và tạo Cảnh' }).click();
+  await expect(first.getByRole('button', { name: 'Áp dụng Cảnh AI' })).toBeVisible({ timeout: 15000 }); // finished on the server
+
+  // the same browser profile, so the second tab shares IndexedDB and the owner cookie; it opens the same Bài học
+  const other = await context.newPage();
+  const receipts = [];
+  for (const tab of [page, other]) {
+    tab.on('request', request => {
+      if (request.method() === 'POST' && /\/results\/[^/]+\/receipt$/.test(new URL(request.url()).pathname)) receipts.push(request.postDataJSON().disposition);
+    });
+  }
+  await other.goto('/');
+  await other.getByRole('button', { name: 'Soạn Dàn ý tự học' }).click();
+  await other.getByRole('button', { name: 'Hai tab' }).click();
+  const second = other.getByRole('region', { name: 'Cảnh học' });
+  await expect(second.getByRole('button', { name: 'Áp dụng Cảnh AI' })).toBeVisible({ timeout: 15000 });
+
+  // Hold each tab's fetch of the finished result until both tabs have asked for it: neither can write before the
+  // other has read, so both really race to store the same result (an observable barrier, not a sleep).
+  let asked = 0;
+  let open;
+  const bothAsked = new Promise(resolve => { open = resolve; });
+  for (const tab of [page, other]) {
+    await tab.route('**/api/v1/self-study/tasks/*/results/*', async route => {
+      if (route.request().method() !== 'GET') return route.continue();
+      asked += 1;
+      if (asked >= 2) open();
+      await bothAsked;
+      return route.continue();
+    });
+  }
+  await Promise.all([
+    first.getByRole('button', { name: 'Áp dụng Cảnh AI' }).click(),
+    second.getByRole('button', { name: 'Áp dụng Cảnh AI' }).click(),
+  ]);
+  // Exactly one tab stores the result; the other is refused by the revision check and says so, keeping the result on the server.
+  const refused = 'Chưa lưu được vào trình duyệt nên chưa áp dụng';
+  const refusals = async () => (await page.getByText(refused).count()) + (await other.getByText(refused).count());
+  await expect.poll(refusals, { timeout: 15000 }).toBe(1);
+  const [winner, loser] = (await page.getByText(refused).count()) === 0 ? [page, other] : [other, page];
+  await expect(winner.getByText('Đã áp dụng 1 kết quả Cảnh do AI tạo')).toBeVisible();
+  await expect.poll(() => receipts.length, { timeout: 15000 }).toBe(1); // the winner reported; the server then dropped the payload
+
+  // the loser reopens the Bài học: it sees the scene the winner stored, offers no second Apply and inserts nothing
+  await loser.reload();
+  await loser.getByRole('button', { name: 'Soạn Dàn ý tự học' }).click();
+  await loser.getByRole('button', { name: 'Hai tab' }).click();
+  await expect(loser.getByRole('region', { name: 'Cảnh học' }).getByRole('listitem', { name: /^Cảnh / })).toHaveCount(1);
+  await expect(loser.getByRole('region', { name: 'Cảnh học' }).getByRole('button', { name: 'Áp dụng Cảnh AI' })).toHaveCount(0);
+  expect(receipts).toEqual(['applied']);
+
+  // the stored Bài học has exactly one scene, seen from a fresh load of each tab
+  for (const tab of [winner, loser]) {
+    await tab.reload();
+    await tab.getByRole('button', { name: 'Soạn Dàn ý tự học' }).click();
+    await tab.getByRole('button', { name: 'Hai tab' }).click();
+    await expect(tab.getByRole('region', { name: 'Cảnh học' }).getByRole('listitem', { name: /^Cảnh / })).toHaveCount(1);
+  }
+});
+
+test('hai tab thật (#87): biên nhận của tab đầu chưa tới, tab thứ hai mở lại thì chỉ gửi biên nhận, không chèn Cảnh lần hai', async ({ page, context }) => {
+  await confirmedLesson(page, 'Biên nhận hai tab', ['Mục duy nhất']);
+  const first = page.getByRole('region', { name: 'Cảnh học' });
+  await first.getByRole('button', { name: 'Xem số lượt dự kiến cho Cảnh' }).click();
+  await first.getByRole('button', { name: 'Xác nhận và tạo Cảnh' }).click();
+  await expect(first.getByRole('button', { name: 'Áp dụng Cảnh AI' })).toBeVisible({ timeout: 15000 });
+
+  // tab 1 writes the scene, but its receipt is held on the way to the server until tab 2 has reported
+  const receipts = [];
+  let releaseFirst;
+  const hold = new Promise(resolve => { releaseFirst = resolve; });
+  await page.route('**/api/v1/self-study/tasks/*/results/*/receipt', async route => {
+    await hold;
+    return route.continue();
+  });
+  const other = await context.newPage();
+  other.on('request', request => {
+    if (request.method() === 'POST' && /\/results\/[^/]+\/receipt$/.test(new URL(request.url()).pathname)) receipts.push(request.postDataJSON().disposition);
+  });
+  await first.getByRole('button', { name: 'Áp dụng Cảnh AI' }).click();
+  await expect(first.getByRole('listitem', { name: /^Cảnh / })).toHaveCount(1); // stored in the shared IndexedDB
+  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
+
+  // tab 2 opens the same Bài học: the result is still on the server, the scene is already stored: only the receipt goes out
+  await other.goto('/');
+  await other.getByRole('button', { name: 'Soạn Dàn ý tự học' }).click();
+  await other.getByRole('button', { name: 'Biên nhận hai tab' }).click();
+  const second = other.getByRole('region', { name: 'Cảnh học' });
+  await expect(second.getByRole('listitem', { name: /^Cảnh / })).toHaveCount(1);
+  await expect.poll(() => receipts.length, { timeout: 15000 }).toBeGreaterThanOrEqual(1); // a repeat is idempotent on the server
+  expect(new Set(receipts)).toEqual(new Set(['applied']));
+  await expect(second.getByRole('button', { name: 'Áp dụng Cảnh AI' })).toHaveCount(0);
+
+  releaseFirst(); // the first tab's own receipt now arrives; the server accepts it again without a second insert
+  await expect(first.getByText('Đã áp dụng 1 kết quả Cảnh do AI tạo')).toBeVisible();
+  await other.reload();
+  await other.getByRole('button', { name: 'Soạn Dàn ý tự học' }).click();
+  await other.getByRole('button', { name: 'Biên nhận hai tab' }).click();
+  await expect(other.getByRole('region', { name: 'Cảnh học' }).getByRole('listitem', { name: /^Cảnh / })).toHaveCount(1);
+});
