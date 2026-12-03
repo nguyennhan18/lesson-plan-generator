@@ -269,6 +269,17 @@ test('đồ thị trong Learn: xác nhận đề bài trước, máy chỉ kiể
   await page.getByRole('button', { name: 'Học', exact: true }).click();
   await expect(check.getByText('Đã xác nhận đề bài (bởi bạn, không phải giáo viên duyệt).')).toBeVisible(); // còn sau khi tải lại
   await expect(check.getByText(/Kết quả đã được máy kiểm chứng/)).toBeVisible();
+
+  // #73: cùng hàm nhưng đề xét trên [0; 2]: máy chỉ chứng minh trên ℝ nên kết quả chưa kiểm chứng, đề vẫn giữ
+  await check.getByLabel('Miền xét').fill('[0; 2]');
+  await expect(check.getByText(/thuộc đề bài cũ/)).toBeVisible(); // kết quả trên ℝ không mang sang đề mới
+  await check.getByRole('button', { name: 'Xác nhận đề bài' }).click();
+  await expect(check.getByText('Đã xác nhận đề bài (bởi bạn, không phải giáo viên duyệt).')).toBeVisible();
+  await check.getByLabel('Kết quả của bạn').fill('2*x');
+  await check.getByRole('button', { name: 'Kiểm tra bằng máy' }).click();
+  await expect(check.getByLabel('Trạng thái kiểm chứng')).toHaveText(/^Ngoài phạm vi đã kiểm: Cổng toán chỉ chứng minh trên toàn ℝ, không điều kiện; đề bạn đã xác nhận xét trên \[0; 2\]/);
+  await expect(check.getByText(/Kết quả đã được máy kiểm chứng/)).toHaveCount(0);
+  await expect(check.getByLabel('Miền xét')).toHaveValue('[0; 2]');
 });
 
 test('lỗi Toán đã biết (#68): chỉ câu sai bị chặn trong Learn, phần độc lập và câu đã kiểm chứng vẫn học và chấm được', async ({ page }) => {

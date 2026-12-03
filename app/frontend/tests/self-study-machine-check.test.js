@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkLabel, checkState, confirmProblem, problemFingerprint, recordCheck } from '../src/shared/storage/machineCheck.js';
+import { checkLabel, checkState, confirmProblem, coverage, problemFingerprint, recordCheck } from '../src/shared/storage/machineCheck.js';
 import { emptyHistory } from '../src/shared/storage/selfStudyHistory.js';
 
 const problem = { expression: 'x^2', domain: 'ℝ', conditions: '' };
@@ -53,3 +53,51 @@ test('kiểm tra lỗi không làm mất đề bài đã xác nhận (chỉ thê
   assert.equal(checkState(confirmed, 's', 0, fp).confirmed, true); // a failed call records nothing, so this stays true
   assert.equal(confirmed.events.length, 1);
 });
+
+// #73: f(x) = x^3 - 3x has extrema (-1; 2) and (1; -2) on ℝ, but on [0; 2] the maximum is at x = 2 and (-1; 2) is outside.
+// The gate proves claims over all of ℝ with no conditions; a proof for ℝ is not a proof for the problem the learner confirmed.
+const cubic = { expression: 'x^3 - 3*x', domain: 'ℝ', conditions: '' };
+const extrema = { kind: 'extrema', expression: 'max(-1, 2), min(1, -2)' };
+
+test('#73: cùng hàm, máy chứng minh trên ℝ; đề xét trên [0; 2] hay có điều kiện thì chưa kiểm chứng và giữ đề', async () => {
+  for (const narrowed of [{ ...cubic, domain: '[0; 2]' }, { ...cubic, conditions: 'x > 0' }]) {
+    const fp = await problemFingerprint(narrowed);
+    let history = confirmProblem(emptyHistory('L', 'V'), 's', 0, narrowed, fp);
+    history = recordCheck(history, 's', 0, fp, extrema, verified); // the gate's verdict is about ℝ
+    const state = checkState(history, 's', 0, fp);
+    const label = checkLabel(state);
+    assert.equal(label.verified, false);
+    assert.match(label.text, /chỉ chứng minh trên toàn ℝ, không điều kiện/);
+    assert.deepEqual(state.problem, { expression: 'x^3 - 3*x', domain: narrowed.domain, conditions: narrowed.conditions }, 'đề đã xác nhận giữ nguyên');
+    assert.equal(state.confirmed, true, 'xác nhận đề của người học tách khỏi trạng thái máy');
+  }
+  const fp = await problemFingerprint(cubic);
+  const history = recordCheck(confirmProblem(emptyHistory('L', 'V'), 's', 0, cubic, fp), 's', 0, fp, extrema, verified);
+  assert.equal(checkLabel(checkState(history, 's', 0, fp)).verified, true, 'đúng miền ℝ, không điều kiện: kiểm chứng');
+  // on [0; 2] the maximum is (2; 2); the gate, working on ℝ, calls that claim false; that verdict is not about this problem
+  const onInterval = { ...cubic, domain: '[0; 2]' };
+  const fpInterval = await problemFingerprint(onInterval);
+  const failed = recordCheck(confirmProblem(emptyHistory('L', 'V'), 's', 0, onInterval, fpInterval), 's', 0, fpInterval,
+    { kind: 'extrema', expression: 'max(2, 2), min(1, -2)' }, { status: 'failed', reason: 'Khác kết quả trên ℝ' });
+  const label = checkLabel(checkState(failed, 's', 0, fpInterval));
+  assert.equal(label.verified, false);
+  assert.doesNotMatch(label.text, /chứng minh kết quả này sai/);
+  assert.match(label.text, /Ngoài phạm vi đã kiểm/);
+});
+
+test('#73: miền ℝ viết nhiều cách vẫn là ℝ; miền khác hay điều kiện thì không bao phủ', () => {
+  for (const domain of ['ℝ', 'R', ' r ', '\\mathbb{R}', '(-∞; +∞)', '(-∞,+∞)', 'x ∈ ℝ', 'D = ℝ']) assert.equal(coverage({ ...cubic, domain }).covered, true, domain);
+  for (const domain of ['[0; 2]', '(0; +∞)', 'ℝ \\ {0}', 'x ≠ 1', '']) assert.equal(coverage({ ...cubic, domain }).covered, false, domain);
+  assert.equal(coverage({ ...cubic, conditions: 'm > 0' }).covered, false);
+});
+
+test('#73: kết quả ghi kèm phạm vi đã kiểm; đổi miền hay điều kiện không mang kết quả cũ sang', async () => {
+  const fp = await problemFingerprint(cubic);
+  const history = recordCheck(confirmProblem(emptyHistory('L', 'V'), 's', 0, cubic, fp), 's', 0, fp, extrema, verified);
+  assert.deepEqual(history.events.at(-1).checked_on, { domain: 'ℝ', conditions: '' });
+  for (const changed of [{ ...cubic, domain: '[0; 2]' }, { ...cubic, conditions: 'x > 0' }, { ...cubic, expression: 'x^3' }]) {
+    const state = checkState(history, 's', 0, await problemFingerprint(changed));
+    assert.deepEqual([state.current, state.confirmed, checkLabel(state).verified], [false, false, false]);
+  }
+});
+
