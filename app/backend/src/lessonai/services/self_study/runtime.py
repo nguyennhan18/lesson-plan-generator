@@ -1,0 +1,84 @@
+"""Background worker and executor wiring for self-study tasks (T05.2 #67)."""
+import logging
+import os
+import threading
+import time
+
+from lessonai.services.self_study.outline_executor import OutlineExecutor
+from lessonai.services.self_study.tasks import Executor, ExecutorError, Route, StepOutput
+
+logger = logging.getLogger("lessonai.self_study")
+
+
+class CompositeExecutor(Executor):
+    """Routes a step to the executor of its kind. T06 adds the scenes executor here, not a second engine."""
+
+    def __init__(self, by_kind):
+        self.by_kind = by_kind
+
+    def _for(self, step):
+        try:
+            return self.by_kind[step["kind"]]
+        except KeyError:
+            raise ExecutorError("configuration", "no_executor_for_step", f"Chưa có bộ xử lý cho bước {step['kind']}.") from None
+
+    def routes(self, step):
+        return self._for(step).routes(step)
+
+    def run(self, step, route):
+        return self._for(step).run(step, route)
+
+
+class FakeOutlineExecutor(Executor):
+    """Opt-in test provider (LESSONAI_SELF_STUDY_PROVIDER=fake): deterministic outline, no network.
+    Never chosen by default; with no real route configured the task pauses with a configuration error."""
+
+    def __init__(self, delay=0.0):
+        self.delay = delay
+
+    def routes(self, step):
+        return [Route("fake", "outline-test")]
+
+    def run(self, step, route):
+        if self.delay:
+            time.sleep(self.delay)
+        goals = step["input"].get("goals") or ["Bài học"]
+        items = [{"item_id": f"{step['step_id']}-{n}", "title": title, "points": [f"Ý chính {n + 1}"], "source_refs": [], "input_fingerprint": ""}
+                 for n, title in enumerate((["Kiểm tra nền tảng"] if step["input"].get("foundation_check") else []) + [f"Mục: {goal}" for goal in goals])]
+        return StepOutput(payload=items, input_tokens=0, output_tokens=0)
+
+
+def build_executor():
+    if os.getenv("LESSONAI_SELF_STUDY_PROVIDER") == "fake":
+        logger.warning("self-study: using the FAKE test provider; no real model is called")
+        return CompositeExecutor({"outline": FakeOutlineExecutor(float(os.getenv("LESSONAI_SELF_STUDY_FAKE_DELAY", "0")))})
+    return CompositeExecutor({"outline": OutlineExecutor()})
+
+
+class Worker:
+    def __init__(self, service_provider, executor, interval, reconcile_every):
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, args=(service_provider, executor, interval, reconcile_every), daemon=True, name="self-study-worker")
+        self._thread.start()
+
+    def _loop(self, service_provider, executor, interval, reconcile_every):
+        last_reconcile = time.monotonic()
+        while not self._stop.is_set():
+            try:
+                service = service_provider()
+                if time.monotonic() - last_reconcile >= reconcile_every:
+                    service.reconcile()
+                    last_reconcile = time.monotonic()
+                while not self._stop.is_set() and service.run_next(executor):
+                    pass
+            except Exception:  # one bad tick must not kill the worker; state stays in the store
+                logger.exception("self-study worker tick failed")
+            self._stop.wait(interval)
+
+    def stop(self):
+        self._stop.set()
+        self._thread.join(timeout=5)
+
+
+def start_worker(service_provider, executor=None, interval=1.0, reconcile_every=15.0):
+    return Worker(service_provider, executor or build_executor(), interval, reconcile_every)

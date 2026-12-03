@@ -451,12 +451,16 @@ class TaskService:
                 reason = "provider_error"
             else:
                 reason = "invalid_output" if error.kind == "invalid_output" else "configuration_error"
-            conn.execute("UPDATE steps SET state = 'failed', error_code = ?, lease_token = NULL, lease_expires = NULL WHERE step_id = ?",
-                         (error.code, step["step_id"]))
-            task = conn.execute("SELECT state FROM tasks WHERE task_id = ?", (step["task_id"],)).fetchone()
-            if task["state"] in ("queued", "running", "reconciling"):
-                self._touch(conn, step["task_id"], state="paused", pause_reason=reason)
+            self._fail_step(conn, step, error.code, reason)
             return None
+
+    @staticmethod
+    def _fail_step(conn, step, code, reason):
+        conn.execute("UPDATE steps SET state = 'failed', error_code = ?, lease_token = NULL, lease_expires = NULL WHERE step_id = ?",
+                     (code, step["step_id"]))
+        task = conn.execute("SELECT state FROM tasks WHERE task_id = ?", (step["task_id"],)).fetchone()
+        if task["state"] in ("queued", "running", "reconciling"):
+            TaskService._touch(conn, step["task_id"], state="paused", pause_reason=reason)
 
     def run_next(self, executor):
         """Claim one pending step and drive it to a checkpoint. False when nothing is runnable."""
@@ -472,7 +476,15 @@ class TaskService:
         return True
 
     def _drive(self, step, executor):
-        routes = executor.routes(step)
+        try:
+            routes = executor.routes(step)
+            if not routes:
+                raise ExecutorError("configuration", "llm_configuration_error", "Không có tuyến nhà cung cấp khả dụng.")
+        except ExecutorError as error:  # nothing was reserved or sent: stop without spending a call
+            with self.store.txn() as conn:
+                if self._holds(conn, step):
+                    self._fail_step(conn, step, error.code, "configuration_error")
+            return
         kind, route = ("recovery" if step["takeovers_used"] > 0 and step["run_attempts"] == 0 else "initial"), routes[0]
         while True:
             outcome, attempt_id = self._reserve(step, kind, route)

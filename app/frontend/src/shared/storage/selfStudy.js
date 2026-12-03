@@ -281,3 +281,18 @@ export function parseSelfStudyBackup(text) {
   }
   return data.lessons.map(lesson => normalizeSelfStudyLesson({ lesson, versions: lessons.get(lesson.lesson_id) }));
 }
+
+/** Replaces the draft's Mục with `items` (e.g. an applied AI result). Scenes of vanished Mục go with them. */
+export function setOutlineItems(record, items) {
+  return withDraft(record, version => {
+    items.forEach((item, index) => {
+      if (!isFilled(item?.title)) throw new SelfStudyDataError(`Mục ${index + 1} của kết quả chưa có tiêu đề.`);
+    });
+    version.items = items.map(item => ({
+      item_id: item.item_id || newId(), title: String(item.title).trim(), points: cleanList(item.points),
+      source_refs: Array.isArray(item.source_refs) ? clone(item.source_refs) : [], input_fingerprint: '',
+    }));
+    const kept = new Set(version.items.map(item => item.item_id));
+    version.scenes = version.scenes.filter(scene => kept.has(scene.item_id));
+  });
+}

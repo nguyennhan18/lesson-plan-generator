@@ -16,6 +16,7 @@ class OutlineTarget(Strict):
     lesson_id: UUID
     goals: list[str] = Field(default_factory=list)
     learner_context: str = ""
+    foundation_check: bool = False  # T05.2: người học muốn một Mục kiểm tra nền tảng ngắn (không bắt buộc)
 
 
 class ScenesTarget(Strict):

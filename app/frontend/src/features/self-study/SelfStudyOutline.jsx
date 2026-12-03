@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   activeVersion, addOutlineItem, buildSelfStudyBackup, confirmOutline, moveOutlineItem, newSelfStudyLesson,
-  outlineProblem, removeOutlineItem, reopenOutline, updateLessonInfo, updateOutlineItem,
+  outlineProblem, removeOutlineItem, reopenOutline, setOutlineItems, updateLessonInfo, updateOutlineItem,
 } from '../../shared/storage/selfStudy.js';
 import { importSelfStudyBackup, listSelfStudyLessons, loadSelfStudyLesson, saveSelfStudyLesson } from '../../shared/storage/selfStudyStore.js';
+import SelfStudyTasks from './SelfStudyTasks.jsx';
 import '../workbench/workbench.css';
 import './selfStudy.css';
 
@@ -92,6 +93,16 @@ function Editor({ initial, onBack }) {
     }
   }, []);
 
+  // An applied AI result is stored in this browser first; the server hears about it only after that succeeds.
+  const applyItems = useCallback(async items => {
+    try {
+      return await save(setOutlineItems(recordRef.current, items));
+    } catch (failure) {
+      setError(messageOf(failure));
+      return false;
+    }
+  }, [save]);
+
   const confirm = async () => {
     try {
       await save(confirmOutline(recordRef.current));
@@ -142,6 +153,7 @@ function Editor({ initial, onBack }) {
             </label>
           </div>
         </section>
+        <SelfStudyTasks record={record} locked={locked} onApplyItems={applyItems} />
         <section aria-label="Các Mục của Dàn ý">
           <ol className="ss-items">
             {version.items.map((item, index) => (

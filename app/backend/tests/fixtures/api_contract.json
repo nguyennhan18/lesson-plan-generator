@@ -3220,6 +3220,11 @@
             "type": "string",
             "title": "Learner Context",
             "default": ""
+          },
+          "foundation_check": {
+            "type": "boolean",
+            "title": "Foundation Check",
+            "default": false
           }
         },
         "additionalProperties": false,

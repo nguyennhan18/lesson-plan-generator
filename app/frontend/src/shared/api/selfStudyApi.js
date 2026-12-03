@@ -1,0 +1,80 @@
+/** Client of /api/v1/self-study (T05.2 #67). Errors keep the server envelope {code, message, request_id}. */
+const BASE = '/api/v1/self-study';
+
+export class SelfStudyApiError extends Error {
+  constructor(status, code, message, requestId) {
+    super(message);
+    this.name = 'SelfStudyApiError';
+    this.status = status;
+    this.code = code;
+    this.requestId = requestId;
+  }
+}
+
+async function call(method, url, body) {
+  let response;
+  try {
+    response = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
+  } catch {
+    throw new SelfStudyApiError(0, 'network_error', 'Mất kết nối tới máy chủ. Tác vụ đang chạy trên máy chủ không bị dừng.');
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = data?.detail ?? {};
+    throw new SelfStudyApiError(response.status, detail.code || `http_${response.status}`, detail.message || `Máy chủ trả lỗi ${response.status}.`, detail.request_id);
+  }
+  return data;
+}
+
+/**
+ * The 24 h owner session, then the durable recovery link. A browser that never had one is enrolled;
+ * one whose credential is gone or expired is NOT silently re-enrolled (old tasks stay unreachable):
+ * the caller must ask the person and pass { startNew: true }.
+ */
+export async function startSession({ startNew = false } = {}) {
+  await call('POST', '/api/v1/session');
+  if (startNew) return (await call('POST', `${BASE}/recovery`, { action: 'enroll' })).recovery_status;
+  try {
+    return (await call('POST', `${BASE}/recovery`, { action: 'bind' })).recovery_status;
+  } catch (error) {
+    if (error.code !== 'recovery_required') throw error;
+    return (await call('POST', `${BASE}/recovery`, { action: 'enroll' })).recovery_status;
+  }
+}
+
+// Must produce exactly the bytes the server hashes: sorted keys, compact separators, UTF-8 (tasks.canonical).
+const sortKeys = value => (Array.isArray(value) ? value.map(sortKeys)
+  : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sortKeys(value[key])])) : value);
+
+export async function fingerprintOf(value) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(sortKeys(value))));
+  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export const outlineTarget = ({ lessonId, goals, learnerContext, foundationCheck }) => ({
+  kind: 'outline', lesson_id: lessonId, goals, learner_context: learnerContext.trim(), foundation_check: Boolean(foundationCheck),
+});
+
+export const estimate = targets => call('POST', `${BASE}/tasks/estimate`, { targets });
+export const createTask = input => call('POST', `${BASE}/tasks`, input);
+export const listTasks = (limit = 10) => call('GET', `${BASE}/tasks?limit=${limit}`);
+export const getTask = taskId => call('GET', `${BASE}/tasks/${taskId}`);
+export const taskAction = (taskId, body) => call('POST', `${BASE}/tasks/${taskId}/actions`, body);
+export const getResult = (taskId, resultId) => call('GET', `${BASE}/tasks/${taskId}/results/${resultId}`);
+export const sendReceipt = (taskId, resultId, disposition, inputFingerprint) =>
+  call('POST', `${BASE}/tasks/${taskId}/results/${resultId}/receipt`, { disposition, input_fingerprint: inputFingerprint });
+
+/**
+ * Fetch a finished step's result, check it belongs to the input the task recorded, let the caller store
+ * it in the browser, and only then tell the server it was applied. If storing fails nothing is sent and
+ * the result stays on the server.
+ */
+export async function applyCompletedStep(task, step, saveItems) {
+  const result = await getResult(task.task_id, step.result_id);
+  const target = task.targets.find(candidate => candidate.kind === step.kind);
+  if (!target || result.input_fingerprint !== step.input_fingerprint || step.input_fingerprint !== await fingerprintOf(target)) {
+    throw new SelfStudyApiError(0, 'stale_result', 'Kết quả không khớp đầu vào đã gửi nên không được áp dụng.');
+  }
+  await saveItems(result.payload);
+  await sendReceipt(task.task_id, step.result_id, 'applied', step.input_fingerprint);
+}

@@ -13,7 +13,14 @@ from lessonai.api.routes import (
 
 @asynccontextmanager
 async def lifespan(app):
+    import os
+    worker = None
+    if os.getenv("LESSONAI_SELF_STUDY_WORKER", "on") != "off":
+        from lessonai.services.self_study.runtime import start_worker
+        worker = start_worker(self_study.get_service)
     yield
+    if worker:
+        worker.stop()
     close_runner()
 
 
