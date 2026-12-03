@@ -1,0 +1,920 @@
+{
+  "pptx_images": [
+    {
+      "file": "data/raw/Giáo án PPT-GT12 HKI/Tiết-9-bài-3-Chương-1-GT12_Nguyễn Thanh Thảo pb.pptx",
+      "total_slides": 31,
+      "images_found": [
+        {
+          "slide_index": 1,
+          "shape_name": "Group 4",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 1,
+          "shape_name": "Group 8",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 1,
+          "shape_name": "Group 26",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 1,
+          "shape_name": "Picture 34",
+          "image_ext": "png",
+          "image_bytes": 30321,
+          "position_emu": {
+            "left": 528747,
+            "top": 1407042,
+            "width": 3154623,
+            "height": 3197789
+          },
+          "position_traceable": true
+        },
+        {
+          "slide_index": 1,
+          "shape_name": "Picture 27",
+          "image_ext": "png",
+          "image_bytes": 217090,
+          "position_emu": {
+            "left": 20999858,
+            "top": 1432441,
+            "width": 3384142,
+            "height": 3384583
+          },
+          "position_traceable": true
+        },
+        {
+          "slide_index": 2,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 2,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 3,
+          "shape_name": "Group 51",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 3,
+          "shape_name": "Group 73",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 3,
+          "shape_name": "Group 1",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 5,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 6,
+          "shape_name": "Group 151",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 6,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 6,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 6,
+          "shape_name": "Picture 2",
+          "image_ext": "png",
+          "image_bytes": 10440,
+          "position_emu": {
+            "left": 7543800,
+            "top": 3404232,
+            "width": 9372600,
+            "height": 3136130
+          },
+          "position_traceable": true
+        },
+        {
+          "slide_index": 7,
+          "shape_name": "Group 151",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 7,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 7,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 7,
+          "shape_name": "Picture 3",
+          "image_ext": "png",
+          "image_bytes": 12217,
+          "position_emu": {
+            "left": 8127788,
+            "top": 3410260,
+            "width": 9093412,
+            "height": 3399589
+          },
+          "position_traceable": true
+        },
+        {
+          "slide_index": 8,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 8,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 8,
+          "shape_name": "Picture 2",
+          "image_ext": "png",
+          "image_bytes": 35590,
+          "position_emu": {
+            "left": 14702928,
+            "top": 3317935,
+            "width": 8901862,
+            "height": 3301318
+          },
+          "position_traceable": true
+        },
+        {
+          "slide_index": 8,
+          "shape_name": "Group 38",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 9,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 10,
+          "shape_name": "Group 151",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 10,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 10,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 10,
+          "shape_name": "Picture 55",
+          "image_ext": "png",
+          "image_bytes": 4473,
+          "position_emu": {
+            "left": 8420556,
+            "top": 3124201,
+            "width": 5485687,
+            "height": 3352799
+          },
+          "position_traceable": true
+        },
+        {
+          "slide_index": 11,
+          "shape_name": "Group 151",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 11,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 11,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 11,
+          "shape_name": "Picture 2",
+          "image_ext": "png",
+          "image_bytes": 11237,
+          "position_emu": {
+            "left": 11206163,
+            "top": 3200400,
+            "width": 5992215,
+            "height": 4038600
+          },
+          "position_traceable": true
+        },
+        {
+          "slide_index": 12,
+          "shape_name": "Group 151",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 12,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 12,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 12,
+          "shape_name": "Picture 2",
+          "image_ext": "png",
+          "image_bytes": 3875,
+          "position_emu": {
+            "left": 9606369,
+            "top": 3404231,
+            "width": 4279296,
+            "height": 3600511
+          },
+          "position_traceable": true
+        },
+        {
+          "slide_index": 13,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 14,
+          "shape_name": "Group 151",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 14,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 14,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 15,
+          "shape_name": "Group 151",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 15,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 15,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 16,
+          "shape_name": "Group 151",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 16,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 16,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 17,
+          "shape_name": "Group 151",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 17,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 17,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 18,
+          "shape_name": "Group 151",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 18,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 18,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 19,
+          "shape_name": "Group 151",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 19,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 19,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 19,
+          "shape_name": "Picture 57",
+          "image_ext": "png",
+          "image_bytes": 4252,
+          "position_emu": {
+            "left": 10281836,
+            "top": 8821368,
+            "width": 9301564,
+            "height": 3218231
+          },
+          "position_traceable": true
+        },
+        {
+          "slide_index": 20,
+          "shape_name": "Group 151",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 20,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 20,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 20,
+          "shape_name": "Picture 75",
+          "image_ext": "png",
+          "image_bytes": 3847,
+          "position_emu": {
+            "left": 9265449,
+            "top": 8793896,
+            "width": 10013151,
+            "height": 3321904
+          },
+          "position_traceable": true
+        },
+        {
+          "slide_index": 21,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 22,
+          "shape_name": "Group 151",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 22,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 22,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 23,
+          "shape_name": "Group 151",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 23,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 23,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 24,
+          "shape_name": "Group 151",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 24,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 24,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 25,
+          "shape_name": "Group 151",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 25,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 25,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 26,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 27,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 27,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 27,
+          "shape_name": "Picture 51",
+          "image_ext": "png",
+          "image_bytes": 8846,
+          "position_emu": {
+            "left": 15778470,
+            "top": 4038600,
+            "width": 7005330,
+            "height": 3453620
+          },
+          "position_traceable": true
+        },
+        {
+          "slide_index": 28,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 28,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 29,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 30,
+          "shape_name": "Group 151",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 30,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 30,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 30,
+          "shape_name": "Picture 51",
+          "image_ext": "png",
+          "image_bytes": 8846,
+          "position_emu": {
+            "left": 15321270,
+            "top": 4318780,
+            "width": 7005330,
+            "height": 3453620
+          },
+          "position_traceable": true
+        },
+        {
+          "slide_index": 31,
+          "shape_name": "Group 151",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 31,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 31,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 31,
+          "shape_name": "Picture 3",
+          "image_ext": "png",
+          "image_bytes": 3232,
+          "position_emu": {
+            "left": 14021726,
+            "top": 9103944,
+            "width": 9295473,
+            "height": 3056234
+          },
+          "position_traceable": true
+        }
+      ]
+    },
+    {
+      "file": "data/raw/Giáo án PPT-GT12 HKI/Tiết-19-khảo-sát-sự-biến-thiên-và-vẽ-đồ-thị-hàm-số-Giải-tích12-Thanh-Nha-Nguyen-2.pptx",
+      "total_slides": 14,
+      "images_found": [
+        {
+          "slide_index": 1,
+          "shape_name": "Group 4",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 1,
+          "shape_name": "Group 8",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 1,
+          "shape_name": "Group 26",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 1,
+          "shape_name": "Group 26",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 1,
+          "shape_name": "Group 54",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 1,
+          "shape_name": "Picture 34",
+          "image_ext": "png",
+          "image_bytes": 30321,
+          "position_emu": {
+            "left": 528747,
+            "top": 1407042,
+            "width": 3154623,
+            "height": 3197789
+          },
+          "position_traceable": true
+        },
+        {
+          "slide_index": 1,
+          "shape_name": "Picture 27",
+          "image_ext": "png",
+          "image_bytes": 217090,
+          "position_emu": {
+            "left": 20999858,
+            "top": 1432441,
+            "width": 3384142,
+            "height": 3384583
+          },
+          "position_traceable": true
+        },
+        {
+          "slide_index": 2,
+          "shape_name": "Group 26",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 3,
+          "shape_name": "Group 26",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 3,
+          "shape_name": "Group 18",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 4,
+          "shape_name": "Group 26",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 6,
+          "shape_name": "Group 26",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 6,
+          "shape_name": "Group 18",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 6,
+          "shape_name": "Picture 2",
+          "image_ext": "png",
+          "image_bytes": 30747,
+          "position_emu": {
+            "left": 15697200,
+            "top": 6987956,
+            "width": 6883056,
+            "height": 6113241
+          },
+          "position_traceable": true
+        },
+        {
+          "slide_index": 7,
+          "shape_name": "Group 151",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 7,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 7,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 8,
+          "shape_name": "Group 151",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 8,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 8,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 9,
+          "shape_name": "Group 151",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 9,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 9,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 9,
+          "shape_name": "Picture 2",
+          "image_ext": "png",
+          "image_bytes": 6471,
+          "position_emu": {
+            "left": 12999957,
+            "top": 2699638,
+            "width": 10634589,
+            "height": 4664941
+          },
+          "position_traceable": true
+        },
+        {
+          "slide_index": 10,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 10,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 10,
+          "shape_name": "Group 46",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 10,
+          "shape_name": "Picture 82",
+          "image_ext": "png",
+          "image_bytes": 6409,
+          "position_emu": {
+            "left": 4907992,
+            "top": 9809025,
+            "width": 10092831,
+            "height": 3729194
+          },
+          "position_traceable": true
+        },
+        {
+          "slide_index": 11,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 11,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 11,
+          "shape_name": "Group 46",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 11,
+          "shape_name": "Picture 77",
+          "image_ext": "png",
+          "image_bytes": 7319,
+          "position_emu": {
+            "left": 5160955,
+            "top": 8514194,
+            "width": 11506878,
+            "height": 3528832
+          },
+          "position_traceable": true
+        },
+        {
+          "slide_index": 12,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 12,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 12,
+          "shape_name": "Group 44",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 13,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 13,
+          "shape_name": "Group 47",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 13,
+          "shape_name": "Group 45",
+          "note": "group shape — not walked recursively in this probe"
+        },
+        {
+          "slide_index": 14,
+          "shape_name": "Group 147",
+          "note": "group shape — not walked recursively in this probe"
+        }
+      ]
+    }
+  ],
+  "pptx_formulas": [
+    {
+      "file": "data/raw/Giáo án PPT-GT12 HKI/Tiết-9-bài-3-Chương-1-GT12_Nguyễn Thanh Thảo pb.pptx",
+      "omml_nodes_found": 259,
+      "converted_ok": 259,
+      "converted_failed": 0,
+      "sample_converted": [
+        {
+          "slide_index": 3,
+          "latex": "=f\\left(x\\right)"
+        },
+        {
+          "slide_index": 3,
+          "latex": "=f\\left(x\\right)"
+        },
+        {
+          "slide_index": 3,
+          "latex": "\\left\\{\\begin{aligned} \\forall x\\in D, f(x)\\le M \\\\ \\exists {x}_{0}\\in D:f\\left({x}_{0}\\right)=M \\end{aligned}\\right."
+        },
+        {
+          "slide_index": 3,
+          "latex": "=f\\left(x\\right) "
+        },
+        {
+          "slide_index": 3,
+          "latex": "\\left\\{\\begin{aligned} \\forall x\\in D, f(x)\\ge m \\\\ \\exists {x}_{0}\\in D:f\\left({x}_{0}\\right)=m \\end{aligned}\\right."
+        }
+      ],
+      "failures": []
+    },
+    {
+      "file": "data/raw/Giáo án PPT-GT12 HKI/Tiết-19-khảo-sát-sự-biến-thiên-và-vẽ-đồ-thị-hàm-số-Giải-tích12-Thanh-Nha-Nguyen-2.pptx",
+      "omml_nodes_found": 187,
+      "converted_ok": 187,
+      "converted_failed": 0,
+      "sample_converted": [
+        {
+          "slide_index": 2,
+          "latex": "y=f\\left(x\\right) \\left({C}_{1}\\right)"
+        },
+        {
+          "slide_index": 2,
+          "latex": "y=g\\left(x\\right) \\left({C}_{2}\\right)."
+        },
+        {
+          "slide_index": 2,
+          "latex": "\\left({C}_{1}\\right)"
+        },
+        {
+          "slide_index": 2,
+          "latex": "\\left({C}_{2}\\right)"
+        },
+        {
+          "slide_index": 2,
+          "latex": "f\\left(x\\right)=g\\left(x\\right)"
+        }
+      ],
+      "failures": []
+    }
+  ],
+  "pptx_text": [
+    {
+      "file": "data/raw/Giáo án PPT-GT12 HKI/Tiết-9-bài-3-Chương-1-GT12_Nguyễn Thanh Thảo pb.pptx",
+      "total_slides": 31,
+      "title": "GIẢI TÍCH",
+      "sample_slide_1": {
+        "slide_index": 1,
+        "title": "GIẢI TÍCH",
+        "paragraphs": [
+          "Chương 1: ỨNG DỤNG ĐẠO HÀM ĐỂ KHẢO SÁT VÀ VẼ ĐỒ THỊ CỦA HÀM SỐ",
+          "LỚP",
+          "12",
+          "LUYỆN TẬP",
+          "Tiết 9",
+          "Bài 3: GIÁ TRỊ LỚN NHẤT VÀ GIÁ TRỊ NHỎ NHẤT CỦA HÀM SỐ"
+        ],
+        "tables": [],
+        "notes": ""
+      }
+    },
+    {
+      "file": "data/raw/Giáo án PPT-GT12 HKI/Tiết-19-khảo-sát-sự-biến-thiên-và-vẽ-đồ-thị-hàm-số-Giải-tích12-Thanh-Nha-Nguyen-2.pptx",
+      "total_slides": 14,
+      "title": "GIẢI TÍCH",
+      "sample_slide_1": {
+        "slide_index": 1,
+        "title": "GIẢI TÍCH",
+        "paragraphs": [
+          "Chương 1: ỨNG DỤNG ĐẠO HÀM",
+          "ĐỂ KHẢO SÁT VÀ VẼ ĐỒ THỊ HÀM SỐ",
+          "LỚP",
+          "12",
+          "BIỆN LUẬN SỐ NGHIỆM PHƯƠNG TRÌNH BẰNG ĐỒ THỊ",
+          "II",
+          "GIAO ĐIỂM CỦA HAI ĐỒ THỊ",
+          "I",
+          "BÀI TẬP KHẢO SÁT HÀM SỐ & ỨNG DỤNG",
+          "BÀI TẬP TRẮC NGHIỆM"
+        ],
+        "tables": [],
+        "notes": "Hiệu ứng chưa đồng nhất và hợp lí. Nên để khung xuất hiện trước."
+      }
+    }
+  ],
+  "docx_images": {
+    "file": "docs/requirements/archive/GA_test_5512.docx",
+    "images_found_via_relationships": [],
+    "position_traceable": false,
+    "page_number_traceable": false,
+    "note": "python-docx exposes embedded images only via package relationships (no owning paragraph, no page). DOCX has no fixed page breaks in the XML model — page number needs a renderer, not available in this probe with currently-approved libraries."
+  },
+  "docx_text": {
+    "file": "docs/requirements/archive/GA_test_5512.docx",
+    "total_paragraphs": 31,
+    "total_tables": 4,
+    "title": "BÀI 3: CẤP SỐ CỘNG"
+  }
+}

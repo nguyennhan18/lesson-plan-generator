@@ -1,0 +1,1 @@
+{"nodes": [{"id": "pkg_lessonai_backend", "label": "lessonai-backend", "file_type": "code", "type": "package", "ecosystem": "python", "source_file": "app/backend/pyproject.toml", "source_location": "L1", "version": "0.2.0"}], "edges": []}
