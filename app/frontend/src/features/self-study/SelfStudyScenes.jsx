@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  connectOnce, createConfirmation, createTask, estimate, getResult, getTask, listTasks, scenesTarget, sendReceipt, taskAction,
+  connectOnce, createConfirmation, createTask, estimate, getResult, getTask, listTasks, revokeConfirmation, scenesTarget, sendReceipt,
+  taskAction, verifyConfirmations,
 } from '../../shared/api/selfStudyApi.js';
-import { activeVersion, applyGeneratedScenes, moveScene, removeScene, reviewState, updateQuestion, updateScene } from '../../shared/storage/selfStudy.js';
+import {
+  activeVersion, applyGeneratedScenes, moveScene, removeScene, revokeSceneConfirmation, reviewState, updateQuestion, updateScene, WITHDRAWAL_TEXT,
+} from '../../shared/storage/selfStudy.js';
 import { appliedResult, resendReceipts, scenesStepDrift } from '../../shared/storage/selfStudyResults.js';
 import { SourceFigure } from './SelfStudySources.jsx';
 import { flagFigureForReview } from '../../shared/storage/sourceFigures.js';
@@ -28,15 +31,43 @@ function BlockView({ block, onFlag }) {
   return null;
 }
 
-function ReviewLine({ scene }) {
+const at = value => new Date(value).toLocaleString('vi-VN');
+
+/** The stored confirmation is only a claim: what counts is the server's check against the owner's key list and revocations (#71). */
+function reviewLine(scene, check) {
   const review = reviewState(scene);
-  const at = value => new Date(value).toLocaleString('vi-VN');
-  if (review.state === 'confirmed') return <p className="ss-note">{`Giáo viên đã duyệt bản này lúc ${at(review.at)}.`}</p>;
-  if (review.state === 'revoked') return <p className="ss-error" role="status">{`Đã thu hồi xác nhận chuyên môn (duyệt lúc ${at(review.confirmedAt)}) lúc ${at(review.at)} vì nội dung đã đổi. Cần duyệt lại.`}</p>;
-  return <p className="ss-note">Chưa có giáo viên duyệt bản này.</p>;
+  if (review.state === 'revoked') {
+    return review.reason === 'revoked_by_teacher'
+      ? { alert: true, text: `Giáo viên đã thu hồi xác nhận chuyên môn (duyệt lúc ${at(review.confirmedAt)}) lúc ${at(review.at)}. Cần duyệt lại.` }
+      : { alert: true, text: `Đã thu hồi xác nhận chuyên môn (duyệt lúc ${at(review.confirmedAt)}) lúc ${at(review.at)} vì nội dung đã đổi. Cần duyệt lại.` };
+  }
+  if (review.state !== 'confirmed') return { text: 'Chưa có giáo viên duyệt bản này.' };
+  const approved = `Giáo viên đã duyệt bản này lúc ${at(review.at)}.`;
+  if (!check) return { text: `${approved} Đang kiểm chữ ký với danh sách khóa giáo viên…` };
+  if (check.status === 'valid') return { text: `${approved} Chữ ký khớp danh sách khóa giáo viên.` };
+  if (check.status === 'unchecked') return { text: `${approved} Chưa kiểm lại được chữ ký với máy chủ, chưa coi là đã duyệt.` };
+  if (check.status === 'revoked') return { alert: true, stale: true, text: `Giáo viên đã thu hồi xác nhận chuyên môn (duyệt lúc ${at(review.at)}) lúc ${at(check.revoked_at)}. Cần duyệt lại.` };
+  if (check.status === 'key_not_listed') return { alert: true, stale: true, text: `Xác nhận duyệt lúc ${at(review.at)} được ký bằng khóa không còn trong danh sách khóa giáo viên của máy này; coi là chưa duyệt.` };
+  return { alert: true, stale: true, text: `Xác nhận duyệt lúc ${at(review.at)} không còn hiệu lực, coi là chưa duyệt. ${check.reason ?? ''}` };
 }
 
-function SceneCard({ scene, index, count, disabled, canConfirm, onConfirm, onEdit, onEditQuestion, onFlag, onMove, onRemove, onRegenerate }) {
+function ReviewLine({ scene, line }) {
+  const past = scene.confirmation_history ?? [];
+  return (
+    <>
+      {line.alert ? <p className="ss-error" role="status">{line.text}</p> : <p className="ss-note">{line.text}</p>}
+      {past.length > 0 && (
+        <details className="ss-note">
+          <summary>{`Lịch sử duyệt (${past.length})`}</summary>
+          <ol>{past.map((entry, n) => <li key={n}>{`Duyệt lúc ${at(entry.confirmed_at)} · thu hồi lúc ${at(entry.revoked_at)} vì ${WITHDRAWAL_TEXT[entry.reason] ?? 'nội dung đã đổi'}`}</li>)}</ol>
+        </details>
+      )}
+    </>
+  );
+}
+
+function SceneCard({ scene, check, index, count, disabled, canConfirm, onConfirm, onRevoke, onEdit, onEditQuestion, onFlag, onMove, onRemove, onRegenerate }) {
+  const line = reviewLine(scene, check);
   const texts = scene.blocks.filter(block => block.kind === 'text').map(block => block.text);
   return (
     <li className="ss-item" aria-label={`Cảnh ${scene.title}`}>
@@ -49,11 +80,14 @@ function SceneCard({ scene, index, count, disabled, canConfirm, onConfirm, onEdi
         <button type="button" className="wb-btn wb-btn--quiet" disabled={disabled} aria-label={`Tạo lại Cảnh ${scene.title}`} onClick={onRegenerate}>Tạo lại</button>
         <button type="button" className="wb-btn wb-btn--quiet" aria-label={`Xóa Cảnh ${scene.title}`} onClick={onRemove}>Xóa</button>
       </div>
-      <ReviewLine scene={scene} />
+      <ReviewLine scene={scene} line={line} />
       {scene.status === 'blocked' && <p className="ss-error" role="alert">Cảnh này bị chặn vì lỗi đã phát hiện; các Cảnh khác vẫn dùng được. {scene.problems.join(' ')}</p>}
       {scene.status === 'needs_review' && scene.problems?.length > 0 && <p className="ss-note">{scene.problems.join(' ')}</p>}
-      {scene.status !== 'blocked' && !scene.confirmation && (
+      {scene.status !== 'blocked' && (!scene.confirmation || line.stale) && (
         <button type="button" className="wb-btn" disabled={!canConfirm} title={canConfirm ? undefined : 'Lưu Bài học trước khi xác nhận chuyên môn'} aria-label={`Xác nhận chuyên môn Cảnh ${scene.title}`} onClick={onConfirm}>Xác nhận chuyên môn</button>
+      )}
+      {scene.confirmation && !line.stale && (
+        <button type="button" className="wb-btn wb-btn--quiet" disabled={!canConfirm} aria-label={`Thu hồi xác nhận chuyên môn Cảnh ${scene.title}`} onClick={onRevoke}>Thu hồi xác nhận</button>
       )}
       <label className="ss-field">Tên Cảnh
         <input value={scene.title} onChange={event => onEdit({ title: event.target.value })} />
@@ -102,6 +136,7 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [checks, setChecks] = useState({}); // scene_id -> the server's check of the stored confirmation (#71)
   const requestId = useRef(crypto.randomUUID());
 
   const chosen = version.items.filter(item => selected === null || selected.includes(item.item_id));
@@ -224,6 +259,26 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
     setApplied(previous => [...previous, step.step_id]);
   });
 
+  // Re-check every stored confirmation whenever one changes: a removed key or a revocation (also from a backup) shows here.
+  const confirmed = version.scenes.filter(scene => scene.confirmation);
+  const confirmedKey = confirmed.map(scene => `${scene.scene_id}:${scene.confirmation.evidence_id}:${scene.content_fingerprint}`).join('|');
+  useEffect(() => {
+    if (!confirmed.length) return undefined;
+    let alive = true;
+    const tag = item => ({ ...item, evidence_id: confirmed.find(scene => scene.scene_id === item.subject_id)?.confirmation.evidence_id });
+    verifyConfirmations(confirmed.map(scene => ({ token: scene.confirmation.token, scope: 'scene', subject_id: scene.scene_id, content_fingerprint: scene.content_fingerprint })))
+      .then(({ items }) => alive && setChecks(Object.fromEntries(items.map(item => [item.subject_id, tag(item)]))),
+        () => alive && setChecks(Object.fromEntries(confirmed.map(scene => [scene.scene_id, { status: 'unchecked', evidence_id: scene.confirmation.evidence_id }]))));
+    return () => { alive = false; };
+  }, [confirmedKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const checkOf = scene => (checks[scene.scene_id]?.evidence_id === scene.confirmation?.evidence_id ? checks[scene.scene_id] : undefined);
+
+  const revoke = scene => guard(async () => {
+    const revoked = await revokeConfirmation(scene.confirmation, 'Giáo viên thu hồi trong trình soạn Bài học.');
+    onEdit(current => revokeSceneConfirmation(current, scene.scene_id, revoked));
+    setMessage('Đã thu hồi xác nhận trên máy chủ. Bấm "Lưu" để ghi thời điểm thu hồi vào lịch sử duyệt của Bài học.');
+  });
+
   const confirm = scene => guard(async () => {
     const signed = await createConfirmation({ scope: 'scene', lessonId, versionId: version.version_id, subjectId: scene.scene_id, contentFingerprint: scene.content_fingerprint });
     if (!(await onConfirmScene(scene.scene_id, { ...signed, content_fingerprint: scene.content_fingerprint }))) throw new Error('Chưa lưu được xác nhận vào trình duyệt.');
@@ -313,7 +368,8 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
                 {scenes.length === 0 && <p className="ss-note">Chưa có Cảnh.</p>}
                 <ol className="ss-items">
                   {scenes.map((scene, index) => (
-                    <SceneCard key={scene.scene_id} scene={scene} index={index} count={scenes.length} disabled={busy || Boolean(task && ACTIVE.includes(task.state))} canConfirm={saved && session === 'ready' && !busy} onConfirm={() => confirm(scene)}
+                    <SceneCard key={scene.scene_id} scene={scene} check={checkOf(scene)} index={index} count={scenes.length} disabled={busy || Boolean(task && ACTIVE.includes(task.state))} canConfirm={saved && session === 'ready' && !busy}
+                      onConfirm={() => confirm(scene)} onRevoke={() => revoke(scene)}
                       onEdit={changes => onEdit(current => updateScene(current, scene.scene_id, changes))}
                       onEditQuestion={(questionId, changes) => onEdit(current => updateQuestion(current, scene.scene_id, questionId, changes))}
                       onFlag={blockId => onEdit(current => flagFigureForReview(current, scene.scene_id, blockId))}

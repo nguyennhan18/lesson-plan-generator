@@ -80,16 +80,17 @@ def verify_evidence(request):
     items = []
     for evidence in request.evidence:
         item = {"evidence_id": evidence.evidence_id, "status": "unknown", "reason": None, "statement": None, "scope": None}
-        if evidence.kind == "teacher_confirmation":
-            state = confirmations.state_of(evidence.signature or "", "question", evidence.question_id, request.question_fingerprint, evidence.evidence_id)
-            if evidence.question_fingerprint != request.question_fingerprint:
-                item["reason"] = "Bằng chứng thuộc phiên bản cũ của câu hỏi."
-            elif state == "valid":
-                item["status"] = "valid"
-            else:
-                item["reason"] = "Chữ ký xác nhận của giáo viên không còn hiệu lực cho câu này." if state == "invalid" else "Xác nhận được ký bằng khóa không có trên máy này."
-        elif evidence.question_fingerprint != request.question_fingerprint:
+        if evidence.question_fingerprint != request.question_fingerprint:
             item["reason"] = "Bằng chứng thuộc phiên bản cũ của câu hỏi."
+        elif evidence.kind == "teacher_confirmation":
+            # the signature is checked against the owner's key list and the revocations as they are now (#71)
+            state = confirmations.check(evidence.signature or "", "question", evidence.question_id, request.question_fingerprint, evidence.evidence_id)
+            if state["status"] == "valid" and evidence.signer_key_id not in (None, state["key_id"]):
+                item["reason"] = "Bằng chứng ghi sai khóa đã ký."
+            elif state["status"] in ("valid", "revoked"):
+                item.update(status=state["status"], reason=state["reason"])
+            else:
+                item["reason"] = state["reason"]
         elif evidence.check is None or evidence.claim_hash is None:
             item["reason"] = "Bằng chứng máy thiếu phép kiểm."
         else:

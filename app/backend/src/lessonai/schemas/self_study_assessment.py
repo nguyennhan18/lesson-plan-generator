@@ -27,7 +27,7 @@ class Evidence(Strict):
     claim_hash: str | None = Field(default=None, max_length=100)
     statement: dict | str | None = None  # what the gate proved, as it records it
     scope: str | None = Field(default=None, max_length=1000)
-    # teacher_confirmation (signature verification arrives with T09)
+    # teacher_confirmation: the token POST /confirmations returned, checked against the owner's key list (#71)
     signer_key_id: str | None = Field(default=None, max_length=200)
     signature: str | None = Field(default=None, max_length=2000)
 
@@ -49,7 +49,7 @@ class VerifyResponse(Strict):
     evidence: list[EvidenceStatus]
 
 
-# ---- teacher confirmation (T09 #71): signed by the machine-local key (ADR 0005), only through an owner session ----
+# ---- teacher confirmation (T09 #71, ADR 0016): Ed25519 by a teacher key the owner listed, only through an owner session ----
 
 Sha256Hex = Field(pattern=r"^[0-9a-f]{64}$")
 
@@ -82,8 +82,37 @@ class ConfirmationVerifyRequest(Strict):
 
 class ConfirmationStatus(Strict):
     subject_id: str
-    status: Literal["valid", "invalid", "key_changed"]
+    status: Literal["valid", "invalid", "key_not_listed", "revoked"]
+    key_id: str | None = None
+    revoked_at: str | None = None
+    reason: str | None = None
 
 
 class ConfirmationVerifyResponse(Strict):
     items: list[ConfirmationStatus]
+
+
+class RevokeRequest(Strict):
+    token: str = Field(min_length=1, max_length=4000)
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class RevokeResponse(Strict):
+    evidence_id: str
+    key_id: str
+    revoked_at: str
+    reason: str
+
+
+class TeacherKey(Strict):
+    key_id: str
+    label: str
+    scopes: list[Literal["scene", "question"]]
+    status: Literal["active", "removed"]
+    can_sign: bool  # active, allowed, and its private half is on this machine
+    added_at: str | None = None
+    removed_at: str | None = None
+
+
+class TeacherKeyList(Strict):
+    keys: list[TeacherKey]

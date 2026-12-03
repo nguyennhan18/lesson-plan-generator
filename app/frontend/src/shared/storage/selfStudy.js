@@ -165,11 +165,26 @@ export const sceneFingerprint = scene => sha256Hex(canonical({
   blocks: scene.blocks.map(block => (block.kind === 'question' ? { ...block, question: { ...block.question, evidence: undefined } } : block)),
 }));
 
-/** Moves the current confirmation into the scene's history with the moment it stopped counting. */
-export function withdrawConfirmation(scene, reason) {
+/** Moves the current confirmation into the scene's history with the moment it stopped counting (the server's, for a revocation). */
+export function withdrawConfirmation(scene, reason, at = now()) {
   if (!scene.confirmation) return;
-  scene.confirmation_history = [...(scene.confirmation_history ?? []), { ...scene.confirmation, revoked_at: now(), reason }];
+  scene.confirmation_history = [...(scene.confirmation_history ?? []), { ...scene.confirmation, revoked_at: at, reason }];
   scene.confirmation = null;
+}
+
+/** Why a past confirmation stopped counting, as the history shows it. */
+export const WITHDRAWAL_TEXT = {
+  content_changed: 'nội dung đã đổi', content_edited: 'nội dung đã đổi', scene_replaced: 'Cảnh được tạo lại',
+  revoked_by_teacher: 'giáo viên thu hồi', superseded: 'đã có xác nhận mới thay thế',
+};
+
+/** Records in the lesson a revocation the server already wrote (#71): the confirmation moves to history with the server's time. */
+export function revokeSceneConfirmation(record, sceneId, revoked) {
+  const next = clone(record);
+  const scene = findScene(sceneVersion(next), sceneId);
+  if (scene.confirmation?.evidence_id !== revoked.evidence_id) throw new SelfStudyDataError('Xác nhận đã thu hồi không còn là xác nhận hiện tại của Cảnh.');
+  withdrawConfirmation(scene, 'revoked_by_teacher', revoked.revoked_at);
+  return next;
 }
 
 /** Same bytes as the server (tasks.fingerprint): prompt, conditions, ordered options, answer and solution; hints take no part. */
@@ -446,6 +461,7 @@ export function confirmScene(record, sceneId, signed) {
   if (scene.status === 'blocked') throw new SelfStudyDataError('Cảnh bị chặn vì lỗi đã phát hiện nên chưa thể xác nhận chuyên môn.');
   if (!isFilled(scene.content_fingerprint)) throw new SelfStudyDataError('Hãy lưu Bài học trước khi xác nhận chuyên môn.');
   if (signed.content_fingerprint !== scene.content_fingerprint) throw new SelfStudyDataError('Nội dung Cảnh đã đổi sau khi gửi xác nhận; hãy lưu rồi xác nhận lại.');
+  withdrawConfirmation(scene, 'superseded'); // one that no longer counts (revoked, key removed) stays in history
   scene.confirmation = {
     evidence_id: signed.evidence_id, token: signed.token, signer_key_id: signed.signer_key_id,
     confirmed_at: new Date(signed.confirmed_at * 1000).toISOString(), content_fingerprint: scene.content_fingerprint, version_id: record.lesson.active_version_id,

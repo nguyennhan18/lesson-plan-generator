@@ -2036,7 +2036,7 @@
           "Self-study"
         ],
         "summary": "Verify Assessment",
-        "description": "Stateless and LLM-free: `valid` only after the math gate re-proves the claim for this question version.",
+        "description": "Stateless and LLM-free: `valid` only after the math gate re-proves the claim, or a listed teacher key signed this question version.",
         "operationId": "verify_assessment_api_v1_self_study_assessment_verify_post",
         "requestBody": {
           "content": {
@@ -2078,7 +2078,7 @@
           "Self-study"
         ],
         "summary": "Confirm Content",
-        "description": "Teacher confirmation of one content version. Owner session only; no generation or learner path calls this.",
+        "description": "Teacher confirmation of one content version: owner session AND a listed teacher key on this machine; no generation or learner path calls this.",
         "operationId": "confirm_content_api_v1_self_study_confirmations_post",
         "requestBody": {
           "content": {
@@ -2120,7 +2120,7 @@
           "Self-study"
         ],
         "summary": "Verify Confirmations",
-        "description": "Stateless: valid only for exactly this scope, subject and content version, signed by this machine's key.",
+        "description": "valid only for exactly this scope, subject and content version, signed by a key the owner lists now, and not revoked.",
         "operationId": "verify_confirmations_api_v1_self_study_confirmations_verify_post",
         "requestBody": {
           "content": {
@@ -2149,6 +2149,81 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/confirmations/{evidence_id}/revoke": {
+      "post": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Revoke Confirmation",
+        "description": "Append-only revocation by the holder of the key that signed the record; revoking twice keeps the first record.",
+        "operationId": "revoke_confirmation_api_v1_self_study_confirmations__evidence_id__revoke_post",
+        "parameters": [
+          {
+            "name": "evidence_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Evidence Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/confirmations/keys": {
+      "get": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Teacher Keys",
+        "description": "The owner's teacher key list as this machine reads it: ids, labels, status; never key material.",
+        "operationId": "teacher_keys_api_v1_self_study_confirmations_keys_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherKeyList"
                 }
               }
             }
@@ -2774,9 +2849,43 @@
             "enum": [
               "valid",
               "invalid",
-              "key_changed"
+              "key_not_listed",
+              "revoked"
             ],
             "title": "Status"
+          },
+          "key_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Id"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           }
         },
         "additionalProperties": false,
@@ -4276,6 +4385,58 @@
         ],
         "title": "ResolveRequest"
       },
+      "RevokeRequest": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Token"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "token",
+          "reason"
+        ],
+        "title": "RevokeRequest"
+      },
+      "RevokeResponse": {
+        "properties": {
+          "evidence_id": {
+            "type": "string",
+            "title": "Evidence Id"
+          },
+          "key_id": {
+            "type": "string",
+            "title": "Key Id"
+          },
+          "revoked_at": {
+            "type": "string",
+            "title": "Revoked At"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "evidence_id",
+          "key_id",
+          "revoked_at",
+          "reason"
+        ],
+        "title": "RevokeResponse"
+      },
       "ScenesTarget": {
         "properties": {
           "kind": {
@@ -5367,6 +5528,90 @@
           "items"
         ],
         "title": "TaskList"
+      },
+      "TeacherKey": {
+        "properties": {
+          "key_id": {
+            "type": "string",
+            "title": "Key Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "scopes": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "scene",
+                "question"
+              ]
+            },
+            "type": "array",
+            "title": "Scopes"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "removed"
+            ],
+            "title": "Status"
+          },
+          "can_sign": {
+            "type": "boolean",
+            "title": "Can Sign"
+          },
+          "added_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Added At"
+          },
+          "removed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key_id",
+          "label",
+          "scopes",
+          "status",
+          "can_sign"
+        ],
+        "title": "TeacherKey"
+      },
+      "TeacherKeyList": {
+        "properties": {
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/TeacherKey"
+            },
+            "type": "array",
+            "title": "Keys"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "keys"
+        ],
+        "title": "TeacherKeyList"
       },
       "TextBlock": {
         "properties": {

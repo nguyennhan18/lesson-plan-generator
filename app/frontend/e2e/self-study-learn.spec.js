@@ -1,4 +1,23 @@
 import { test, expect } from '@playwright/test';
+import { createPrivateKey, createPublicKey, generateKeyPairSync } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+// #71: only a teacher key the owner listed signs. The test key and list live in this run's throwaway
+// LESSONAI_CONFIG_DIR (the backend reads them on every request), never in the teacher's real config dir.
+function teacherKeys() {
+  const dir = process.env.LESSONAI_CONFIG_DIR;
+  if (!dir) throw new Error('Chạy E2E với LESSONAI_CONFIG_DIR="$(mktemp -d)" (AGENTS.md mục 6) để khóa giáo viên thử nghiệm không nằm trong thư mục cấu hình thật.');
+  const signing = path.join(dir, 'self_study_teacher_signing');
+  const pem = path.join(signing, 'e2e-teacher.pem');
+  if (!fs.existsSync(pem)) {
+    fs.mkdirSync(signing, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(pem, generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
+  }
+  const raw = createPublicKey(createPrivateKey(fs.readFileSync(pem))).export({ type: 'spki', format: 'der' }).subarray(-32);
+  const entry = { public_key: raw.toString('base64'), label: 'GV thử nghiệm E2E', scopes: ['scene', 'question'], added_at: '2026-12-03T00:00:00+00:00' };
+  return { entry, list: keys => fs.writeFileSync(path.join(dir, 'self_study_teacher_keys.json'), JSON.stringify({ version: 1, keys })) };
+}
 
 // T07 #69, ca "Tự tạo và học": Dàn ý đã xác nhận → Cảnh → Learn toàn màn hình, gợi ý/lời giải/câu tương đương,
 // về workspace rồi mở tiếp đúng bước, và còn nguyên sau khi tải lại trang. Backend thật, provider thử nghiệm.
@@ -118,19 +137,31 @@ test('sửa câu thu hồi trạng thái đã kiểm chứng: câu về luyện 
   await expect(learn.getByText(/\b0%/)).toHaveCount(0);
 });
 
-test('Xác nhận chuyên môn gắn nội dung: Learn tách nguồn AI khỏi duyệt, sửa sau khi duyệt thu hồi và nói rõ', async ({ page }) => {
+test('Xác nhận chuyên môn gắn nội dung: chỉ khóa giáo viên trong danh sách ký, Learn tách nguồn AI và Cổng toán khỏi duyệt, sửa sau khi duyệt thu hồi và nói rõ', async ({ page }) => {
+  const keys = teacherKeys();
+  keys.list([]); // chủ dự án chưa cho khóa nào ký
   await lessonWithScenes(page);
   const card = page.getByRole('listitem', { name: 'Cảnh Cảnh: Sự biến thiên' });
   await expect(card.getByText('Nguồn: AI tạo')).toBeVisible();
   await expect(card.getByText('Chưa có giáo viên duyệt bản này.')).toBeVisible();
   await card.getByRole('button', { name: 'Xác nhận chuyên môn Cảnh Cảnh: Sự biến thiên' }).click();
-  await expect(card.getByText(/Giáo viên đã duyệt bản này lúc/)).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'Máy này không có khóa giáo viên được chủ dự án cho phép' })).toBeVisible();
+  await expect(card.getByText('Chưa có giáo viên duyệt bản này.')).toBeVisible();
+
+  keys.list([keys.entry]);
+  await card.getByRole('button', { name: 'Xác nhận chuyên môn Cảnh Cảnh: Sự biến thiên' }).click();
+  await expect(card.getByText(/Giáo viên đã duyệt bản này lúc .*\. Chữ ký khớp danh sách khóa giáo viên\./)).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Học', exact: true }).click();
   const learn = page.getByLabel('Học', { exact: true });
   await expect(learn.getByText(/Nguồn: AI tạo · giáo viên đã duyệt bản này/)).toBeVisible(); // nguồn và duyệt là hai thông tin riêng
   await expect(learn.getByRole('region', { name: 'Đánh giá và Luyện tập' }).getByText('1/1 Cảnh được giáo viên duyệt')).toBeVisible();
+  await learn.getByRole('button', { name: 'Tiếp' }).click();
+  // hai nguồn tin cậy, hai nhãn: giáo viên duyệt Cảnh, còn đáp án do Cổng toán kiểm chứng kèm đúng mệnh đề máy đã chứng minh
+  await expect(learn.getByLabel('Nguồn gốc và duyệt')).toHaveText(/giáo viên đã duyệt bản này/);
+  await expect(learn.getByText('Đánh giá: đáp án đã được Cổng toán kiểm chứng.')).toBeVisible();
+  await expect(learn.getByText(/^Máy chỉ chứng minh mệnh đề này:/)).toBeVisible();
   await learn.getByRole('button', { name: 'Về workspace' }).click();
 
   await card.getByLabel('Nội dung 1 của Cảnh Cảnh: Sự biến thiên').fill('Nội dung đã sửa sau khi duyệt');
@@ -145,6 +176,43 @@ test('Xác nhận chuyên môn gắn nội dung: Learn tách nguồn AI khỏi d
   await learn.getByRole('button', { name: 'Về workspace' }).click();
   await card.getByRole('button', { name: 'Xác nhận chuyên môn Cảnh Cảnh: Sự biến thiên' }).click(); // duyệt lại đúng bản mới
   await expect(card.getByText(/Giáo viên đã duyệt bản này lúc/)).toBeVisible();
+});
+
+test('giáo viên thu hồi xác nhận và chủ dự án gỡ khóa: hết hiệu lực ở trình soạn và Learn, lịch sử giữ thời điểm duyệt và thu hồi', async ({ page }) => {
+  const keys = teacherKeys();
+  keys.list([keys.entry]);
+  await lessonWithScenes(page);
+  const card = page.getByRole('listitem', { name: 'Cảnh Cảnh: Sự biến thiên' });
+  await card.getByRole('button', { name: 'Xác nhận chuyên môn Cảnh Cảnh: Sự biến thiên' }).click();
+  await expect(card.getByText(/Chữ ký khớp danh sách khóa giáo viên/)).toBeVisible();
+
+  await card.getByRole('button', { name: 'Thu hồi xác nhận chuyên môn Cảnh Cảnh: Sự biến thiên' }).click();
+  await expect(card.getByText(/Giáo viên đã thu hồi xác nhận chuyên môn \(duyệt lúc .*\) lúc .*\. Cần duyệt lại\./)).toBeVisible();
+  await page.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
+  await card.getByText('Lịch sử duyệt (1)').click();
+  await expect(card.getByRole('listitem').filter({ hasText: /^Duyệt lúc .* · thu hồi lúc .* vì giáo viên thu hồi$/ })).toHaveCount(1);
+
+  await page.getByRole('button', { name: 'Học', exact: true }).click();
+  const learn = page.getByLabel('Học', { exact: true });
+  await expect(learn.getByText(/Nguồn: AI tạo · giáo viên đã thu hồi xác nhận \(.*\), chưa duyệt lại/)).toBeVisible();
+  await expect(learn.getByRole('region', { name: 'Đánh giá và Luyện tập' }).getByText('0/1 Cảnh được giáo viên duyệt')).toBeVisible();
+  await learn.getByRole('button', { name: 'Về workspace' }).click();
+
+  // duyệt lại, rồi chủ dự án gỡ khóa khỏi danh sách: xác nhận đó thôi được tính ở mọi nơi kiểm lại chữ ký
+  await card.getByRole('button', { name: 'Xác nhận chuyên môn Cảnh Cảnh: Sự biến thiên' }).click();
+  await expect(card.getByText(/Chữ ký khớp danh sách khóa giáo viên/)).toBeVisible();
+  keys.list([{ ...keys.entry, removed_at: '2026-12-03T01:00:00+00:00' }]);
+  try {
+    await page.getByRole('button', { name: 'Học', exact: true }).click();
+    await expect(learn.getByText(/Nguồn: AI tạo · xác nhận được ký bằng khóa không còn trong danh sách khóa giáo viên, coi là chưa duyệt/)).toBeVisible();
+    await expect(learn.getByRole('region', { name: 'Đánh giá và Luyện tập' }).getByText('0/1 Cảnh được giáo viên duyệt')).toBeVisible();
+    await learn.getByRole('button', { name: 'Về workspace' }).click();
+    await expect(card.getByText(/không còn trong danh sách khóa giáo viên của máy này; coi là chưa duyệt/)).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Xác nhận chuyên môn Cảnh Cảnh: Sự biến thiên' })).toBeVisible();
+  } finally {
+    keys.list([keys.entry]);
+  }
 });
 
 test('đồ thị trong Learn: xác nhận đề bài trước, máy chỉ kiểm một mệnh đề, hai trạng thái tách biệt và sửa đề thì kết quả thuộc đề cũ', async ({ page }) => {

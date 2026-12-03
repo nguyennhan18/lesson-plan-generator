@@ -11,7 +11,8 @@ from lessonai.schemas.self_study_tasks import (
 from lessonai.services.self_study.tasks import TaskConflict, TaskService, TransitionError
 
 from lessonai.schemas.self_study_assessment import (
-    ConfirmRequest, ConfirmResponse, ConfirmationVerifyRequest, ConfirmationVerifyResponse, VerifyRequest, VerifyResponse,
+    ConfirmRequest, ConfirmResponse, ConfirmationVerifyRequest, ConfirmationVerifyResponse, RevokeRequest, RevokeResponse,
+    TeacherKeyList, VerifyRequest, VerifyResponse,
 )
 from lessonai.services.self_study import confirmations
 from lessonai.services.self_study.assessment import verify_evidence
@@ -104,17 +105,36 @@ def receipt(task_id: str, result_id: str, body: ReceiptRequest, owner: str = Dep
 
 @router.post("/assessment/verify", response_model=VerifyResponse)
 def verify_assessment(body: VerifyRequest):
-    """Stateless and LLM-free: `valid` only after the math gate re-proves the claim for this question version."""
-    return verify_evidence(body)
+    """Stateless and LLM-free: `valid` only after the math gate re-proves the claim, or a listed teacher key signed this question version."""
+    return confirming(lambda: verify_evidence(body))
+
+
+def confirming(call):
+    try:
+        return call()
+    except confirmations.ConfirmationError as error:
+        raise HTTPException(error.status, detail={"code": error.code, "message": error.message}) from None
 
 
 @router.post("/confirmations", response_model=ConfirmResponse)
 def confirm_content(body: ConfirmRequest, owner: str = Depends(require_owner)):
-    """Teacher confirmation of one content version. Owner session only; no generation or learner path calls this."""
-    return confirmations.confirm(body, owner)
+    """Teacher confirmation of one content version: owner session AND a listed teacher key on this machine; no generation or learner path calls this."""
+    return confirming(lambda: confirmations.confirm(body))
 
 
 @router.post("/confirmations/verify", response_model=ConfirmationVerifyResponse)
 def verify_confirmations(body: ConfirmationVerifyRequest):
-    """Stateless: valid only for exactly this scope, subject and content version, signed by this machine's key."""
-    return confirmations.verify_all(body)
+    """valid only for exactly this scope, subject and content version, signed by a key the owner lists now, and not revoked."""
+    return confirming(lambda: confirmations.verify_all(body))
+
+
+@router.post("/confirmations/{evidence_id}/revoke", response_model=RevokeResponse)
+def revoke_confirmation(evidence_id: str, body: RevokeRequest, owner: str = Depends(require_owner)):
+    """Append-only revocation by the holder of the key that signed the record; revoking twice keeps the first record."""
+    return confirming(lambda: confirmations.revoke(evidence_id, body))
+
+
+@router.get("/confirmations/keys", response_model=TeacherKeyList)
+def teacher_keys(owner: str = Depends(require_owner)):
+    """The owner's teacher key list as this machine reads it: ids, labels, status; never key material."""
+    return confirming(confirmations.keys)

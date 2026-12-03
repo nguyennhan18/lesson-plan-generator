@@ -123,11 +123,18 @@ function MachineCheck({ scene, blockIndex, block, history, onChange }) {
   );
 }
 
-function reviewText(scene, serverValid) {
+/** Teacher approval of the scene, as the server checks it now (#71); never the math gate's verdict on an answer. */
+function reviewText(scene, check) {
   const review = reviewState(scene);
   const at = value => new Date(value).toLocaleDateString('vi-VN');
-  if (review.state === 'confirmed' && serverValid) return `giáo viên đã duyệt bản này (${at(review.at)})`;
-  if (review.state === 'confirmed') return 'xác nhận của giáo viên chưa kiểm lại được, coi là chưa duyệt';
+  if (review.state === 'confirmed') {
+    if (check?.status === 'valid') return `giáo viên đã duyệt bản này (${at(review.at)})`;
+    if (check?.status === 'revoked') return `giáo viên đã thu hồi xác nhận (${at(check.revoked_at)}), chưa duyệt lại`;
+    if (check?.status === 'key_not_listed') return 'xác nhận được ký bằng khóa không còn trong danh sách khóa giáo viên, coi là chưa duyệt';
+    if (check?.status === 'invalid') return `xác nhận không còn hiệu lực, coi là chưa duyệt (${String(check.reason ?? '').replace(/\.$/, '')})`;
+    return 'xác nhận của giáo viên chưa kiểm lại được, coi là chưa duyệt';
+  }
+  if (review.state === 'revoked' && review.reason === 'revoked_by_teacher') return `giáo viên đã thu hồi xác nhận (${at(review.at)}), chưa duyệt lại`;
   if (review.state === 'revoked') return `xác nhận cũ đã thu hồi (${at(review.at)}) vì nội dung đã sửa, chưa duyệt lại`;
   return 'chưa có giáo viên duyệt';
 }
@@ -157,7 +164,7 @@ export default function SelfStudyLearn({ record, onClose }) {
   const [verifiedKeys, setVerifiedKeys] = useState(() => new Set());
   const [verifyNote, setVerifyNote] = useState('');
   const [proofs, setProofs] = useState({});
-  const [approved, setApproved] = useState({}); // scene_id -> true only when the server re-checked the teacher's signature for this content
+  const [approved, setApproved] = useState({}); // scene_id -> the server's check of the teacher's signature for this content (#71)
   const [verifying, setVerifying] = useState(true);
   const writer = useRef(null);
   const startWriter = loaded => {
@@ -198,7 +205,7 @@ export default function SelfStudyLearn({ record, onClose }) {
           if (entry.confirmation && await sceneFingerprint(entry) === entry.content_fingerprint) checks.push({ token: entry.confirmation.token, scope: 'scene', subject_id: entry.scene_id, content_fingerprint: entry.content_fingerprint });
         }
         const { items } = checks.length ? await verifyConfirmations(checks) : { items: [] };
-        if (alive) setApproved(Object.fromEntries(items.filter(item => item.status === 'valid').map(item => [item.subject_id, true])));
+        if (alive) setApproved(Object.fromEntries(items.map(item => [item.subject_id, item])));
       } catch { if (alive) setVerifyNote(previous => previous || 'Chưa kiểm tra lại được xác nhận của giáo viên với máy chủ; các Cảnh được coi là chưa duyệt.'); }
     })();
     return () => { alive = false; };
@@ -242,7 +249,7 @@ export default function SelfStudyLearn({ record, onClose }) {
           </div>
         )}
         {verifyNote && <p className="ss-note" role="status">{verifyNote}</p>}
-        {scenes.length > 0 && <Summary summary={assessmentSummary(history, scenes, verifiedKeys)} approvedCount={scenes.filter(entry => approved[entry.scene_id]).length} total={scenes.length} />}
+        {scenes.length > 0 && <Summary summary={assessmentSummary(history, scenes, verifiedKeys)} approvedCount={scenes.filter(entry => approved[entry.scene_id]?.status === 'valid').length} total={scenes.length} />}
         {scenes.length === 0 && <p className="ss-note">Chưa có Cảnh nào học được. Dựng Cảnh ở workspace trước.</p>}
         {scene && (
           <>

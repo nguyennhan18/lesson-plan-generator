@@ -74,7 +74,15 @@ export const verifyAssessment = question => call('POST', `${BASE}/assessment/ver
 /** Teacher confirmation: only an owner session may write it (the server refuses without one). */
 export const createConfirmation = ({ scope, lessonId, versionId, subjectId, contentFingerprint }) =>
   call('POST', `${BASE}/confirmations`, { scope, lesson_id: lessonId, version_id: versionId, subject_id: subjectId, content_fingerprint: contentFingerprint });
-export const verifyConfirmations = items => call('POST', `${BASE}/confirmations/verify`, { items });
+/** valid | invalid | key_not_listed | revoked per item, checked against the owner's teacher key list now (#71); sent in batches of 50. */
+export async function verifyConfirmations(items) {
+  const checked = [];
+  for (let at = 0; at < items.length; at += 50) checked.push(...(await call('POST', `${BASE}/confirmations/verify`, { items: items.slice(at, at + 50) })).items);
+  return { items: checked };
+}
+/** Revocation by the holder of the key that signed it (owner session); revoking twice returns the first record. */
+export const revokeConfirmation = (confirmation, reason) =>
+  call('POST', `${BASE}/confirmations/${encodeURIComponent(confirmation.evidence_id)}/revoke`, { token: confirmation.token, reason });
 
 /** The existing math gate (#20), unchanged: one claim about the confirmed function, one status back. */
 export async function verifyClaim({ expression, kind, label }) {
