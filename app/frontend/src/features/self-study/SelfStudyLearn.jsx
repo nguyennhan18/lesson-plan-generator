@@ -5,7 +5,7 @@ import { checkLabel, checkState, CLAIM_KINDS, confirmProblem, problemFingerprint
 import { SourceFigure } from './SelfStudySources.jsx';
 import MathText from '../../shared/math/MathText.jsx';
 import {
-  assessmentSummary, emptyHistory, learnScenes, learnVersion, loadHistory, moveTo, openHint, openSolution, questionHistory, resolvePosition, saveHistory, submitAttempt, visibleBlocks,
+  assessmentSummary, emptyHistory, historyWriter, learnScenes, learnVersion, loadHistory, moveTo, openHint, openSolution, questionHistory, resolvePosition, submitAttempt, visibleBlocks,
 } from '../../shared/storage/selfStudyHistory.js';
 import '../workbench/workbench.css';
 import './selfStudy.css';
@@ -152,25 +152,27 @@ export default function SelfStudyLearn({ record, onClose }) {
   const [history, setHistory] = useState(null);
   const [pos, setPos] = useState({ sceneIndex: 0, stepIndex: 0 });
   const [note, setNote] = useState('');
-  const [saveError, setSaveError] = useState('');
+  const [saveStatus, setSaveStatus] = useState({ error: null, pending: 0, saving: false });
   const [loadError, setLoadError] = useState('');
   const [verifiedKeys, setVerifiedKeys] = useState(() => new Set());
   const [verifyNote, setVerifyNote] = useState('');
   const [proofs, setProofs] = useState({});
   const [approved, setApproved] = useState({}); // scene_id -> true only when the server re-checked the teacher's signature for this content
   const [verifying, setVerifying] = useState(true);
-  const latest = useRef(null);
-  const chain = useRef(Promise.resolve());
+  const writer = useRef(null);
+  const startWriter = loaded => {
+    writer.current = historyWriter(loaded, { onChange: setHistory, onStatus: setSaveStatus });
+    setHistory(loaded);
+  };
 
   useEffect(() => {
     if (!version) return;
     loadHistory(lessonId, version.version_id).then(loaded => {
-      latest.current = loaded;
-      setHistory(loaded);
+      startWriter(loaded);
       const where = resolvePosition(scenes, loaded);
       setPos({ sceneIndex: where.sceneIndex, stepIndex: where.stepIndex });
       if (where.lost) setNote('Vị trí đã học trước đó không còn trong phiên bản này. Bạn bắt đầu từ đầu.');
-    }, error => { setLoadError(messageOf(error)); latest.current = emptyHistory(lessonId, version.version_id); setHistory(latest.current); });
+    }, error => { setLoadError(messageOf(error)); startWriter(emptyHistory(lessonId, version.version_id)); });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Evidence counts only after the server's math gate re-proves it for this question version; if it cannot be reached, the answer stays unverified.
@@ -202,20 +204,10 @@ export default function SelfStudyLearn({ record, onClose }) {
     return () => { alive = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Show the change at once, then store it; saves run one after another, and a failure never hides the learning screen.
-  const persist = next => {
-    latest.current = next;
-    setHistory(next);
-    chain.current = chain.current.then(async () => {
-      try {
-        const saved = await saveHistory(latest.current);
-        latest.current = { ...latest.current, revision: saved.revision, events: saved.events, attempts: saved.attempts };
-        setHistory(latest.current);
-        setSaveError('');
-      } catch (error) { setSaveError(messageOf(error)); }
-    });
-  };
-  const change = operation => persist(operation(latest.current));
+  // Show the change at once, then store it; saves run one after another, a change made during a save is never
+  // dropped (#69), and a failure never hides the learning screen.
+  const persist = next => writer.current.persist(next);
+  const change = operation => writer.current.change(operation);
 
   if (!version) return <div className="wb ss"><main className="ss-main"><p className="ss-error" role="alert">Chỉ học được từ Dàn ý đã xác nhận.</p><button type="button" className="wb-btn" onClick={onClose}>Về workspace</button></main></div>;
   if (!history) return <div className="wb ss"><main className="ss-main"><p className="ss-note" role="status">{loadError || 'Đang mở lịch sử học…'}</p></main></div>;
@@ -225,7 +217,7 @@ export default function SelfStudyLearn({ record, onClose }) {
   const stepIndex = Math.min(pos.stepIndex, Math.max(blocks.length - 1, 0));
   const go = (sceneIndex, step) => {
     setPos({ sceneIndex, stepIndex: step });
-    persist(moveTo(latest.current, scenes[sceneIndex].scene_id, step));
+    persist(moveTo(writer.current.current, scenes[sceneIndex].scene_id, step));
   };
   const previous = () => (stepIndex > 0 ? go(pos.sceneIndex, stepIndex - 1) : pos.sceneIndex > 0 && go(pos.sceneIndex - 1, Math.max(visibleBlocks(scenes[pos.sceneIndex - 1], history).length - 1, 0)));
   const next = () => (stepIndex < blocks.length - 1 ? go(pos.sceneIndex, stepIndex + 1) : pos.sceneIndex < scenes.length - 1 && go(pos.sceneIndex + 1, 0));
@@ -237,10 +229,18 @@ export default function SelfStudyLearn({ record, onClose }) {
         <button type="button" className="wb-btn" onClick={onClose}>Về workspace</button>
         <h1>{record.lesson.title || 'Bài học tự học'}</h1>
         {scene && <span className="ss-status">{`Phần ${pos.sceneIndex + 1}/${scenes.length}`}</span>}
+        <span className={`ss-status ${saveStatus.error ? 'ss-status--bad' : ''}`} role="status" aria-label="Lưu lịch sử học">
+          {saveStatus.saving ? 'Lịch sử học: đang lưu…' : saveStatus.error || saveStatus.pending ? `Lịch sử học: ${saveStatus.pending} thao tác chưa lưu` : 'Lịch sử học: đã lưu'}
+        </span>
       </header>
       <main className="ss-main">
         {note && <p className="ss-note" role="status">{note}</p>}
-        {saveError && <div className="ss-error" role="alert"><p>{saveError}</p></div>}
+        {saveStatus.error && (
+          <div className="ss-error" role="alert">
+            <p>{messageOf(saveStatus.error)} {saveStatus.pending > 0 ? `Còn ${saveStatus.pending} thao tác học chưa lưu (gợi ý, lời giải hoặc câu trả lời); chúng vẫn còn trên màn hình.` : ''}</p>
+            <button type="button" className="wb-btn" onClick={() => writer.current.flush()}>Lưu lại lịch sử học</button>
+          </div>
+        )}
         {verifyNote && <p className="ss-note" role="status">{verifyNote}</p>}
         {scenes.length > 0 && <Summary summary={assessmentSummary(history, scenes, verifiedKeys)} approvedCount={scenes.filter(entry => approved[entry.scene_id]).length} total={scenes.length} />}
         {scenes.length === 0 && <p className="ss-note">Chưa có Cảnh nào học được. Dựng Cảnh ở workspace trước.</p>}

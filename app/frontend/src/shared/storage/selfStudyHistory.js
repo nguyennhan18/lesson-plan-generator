@@ -202,3 +202,40 @@ export function assessmentSummary(history, scenes, verifiedKeys) {
   const practiceAttempts = history.attempts.filter(entry => !verified.some(question => sameQuestion(entry, question))).length;
   return { verified: verified.length, answered, correct, practiceAttempts };
 }
+
+
+const entryIds = history => [...history.events.map(event => event.event_id), ...history.attempts.map(entry => entry.attempt_id)];
+
+/**
+ * The open history and its saves (#69). A change shows at once and saves run one after another. Each save stores
+ * the copy as it is when that save starts; what comes back (the store merged with other tabs) is merged INTO the
+ * open copy, so a hint, answer or solution recorded while a save was running is never dropped. A failed save keeps
+ * everything on screen, reports how many entries are not stored yet, and the next save (or flush) stores them.
+ */
+export function historyWriter(initial, { save = saveHistory, onChange = () => {}, onStatus = () => {} } = {}) {
+  let latest = initial;
+  const stored = new Set(entryIds(initial));
+  let chain = Promise.resolve();
+  const pending = () => entryIds(latest).filter(id => !stored.has(id)).length;
+  const flush = () => {
+    chain = chain.then(async () => {
+      onStatus({ error: null, pending: pending(), saving: true });
+      try {
+        const saved = await save(latest);
+        for (const id of entryIds(saved)) stored.add(id);
+        latest = {
+          ...latest, revision: Math.max(latest.revision, saved.revision),
+          events: mergeById(saved.events, latest.events, 'event_id', 'occurred_at'),
+          attempts: mergeById(saved.attempts, latest.attempts, 'attempt_id', 'submitted_at'),
+        };
+        onChange(latest);
+        onStatus({ error: null, pending: pending(), saving: false });
+      } catch (error) {
+        onStatus({ error, pending: pending(), saving: false });
+      }
+    });
+    return chain;
+  };
+  const persist = next => { latest = next; onChange(latest); return flush(); };
+  return { get current() { return latest; }, persist, change: operation => persist(operation(latest)), flush };
+}

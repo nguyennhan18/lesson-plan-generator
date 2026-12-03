@@ -227,3 +227,32 @@ test('lỗi Toán đã biết (#68): chỉ câu sai bị chặn trong Learn, ph�
   await expect(blocked.getByRole('radio')).toHaveCount(0);
   await expect(learn.getByText('Chưa trả lời câu đánh giá nào (1 câu đã kiểm chứng)')).toBeVisible();
 });
+
+test('hai tab cùng học một Bài học (#69): gợi ý ở tab này và câu trả lời ở tab kia đều được giữ sau khi tải lại', async ({ page, context }) => {
+  await lessonWithScenes(page);
+  const open = async tab => {
+    await tab.goto('/');
+    await tab.getByRole('button', { name: 'Soạn Dàn ý tự học' }).click();
+    await tab.getByRole('button', { name: 'Khảo sát hàm số' }).click();
+    await tab.getByRole('button', { name: 'Học', exact: true }).click();
+    const learn = tab.getByLabel('Học', { exact: true });
+    await expect(learn.getByText(/Bước [12]\/2/)).toBeVisible();
+    if (await learn.getByText('Bước 1/2').count()) await learn.getByRole('button', { name: 'Tiếp' }).click(); // a reopened Learn resumes at the step already reached
+    return learn.getByRole('region', { name: 'Câu hỏi' });
+  };
+  const first = await open(page);
+  const other = await context.newPage();
+  const second = await open(other);
+  await first.getByRole('button', { name: 'Mở gợi ý 1' }).click();
+  await expect(first.getByText('Gợi ý 1: nhớ lại định nghĩa')).toBeVisible();
+  await second.getByLabel('Phương án A').check();
+  await second.getByRole('button', { name: 'Nộp câu trả lời' }).click();
+  await expect(second.getByText(/Lượt 1: Phương án A — tự giải/)).toBeVisible();
+  await expect(other.getByRole('status', { name: 'Lưu lịch sử học' })).toHaveText('Lịch sử học: đã lưu'); // close only once it is stored
+  await expect(page.getByRole('status', { name: 'Lưu lịch sử học' })).toHaveText('Lịch sử học: đã lưu');
+  await other.close();
+
+  const again = await open(page);
+  await expect(again.getByText('Gợi ý 1: nhớ lại định nghĩa')).toBeVisible();
+  await expect(again.getByText(/Lượt 1: Phương án A — tự giải/)).toBeVisible();
+});
