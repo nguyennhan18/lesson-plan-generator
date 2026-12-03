@@ -120,7 +120,7 @@ export const sendReceipt = (taskId, resultId, disposition, inputFingerprint) =>
  */
 export async function applyCompletedStep(task, step, saveResult) {
   const result = await getResult(task.task_id, step.result_id);
-  const target = task.targets.find(candidate => candidate.kind === step.kind);
+  const target = task.targets.find(candidate => candidate.kind === step.kind && candidate.lesson_id === step.lesson_id);
   const stale = !target || result.input_fingerprint !== step.input_fingerprint
     || (step.kind === 'outline' && step.input_fingerprint !== await fingerprintOf(target))
     || (step.kind === 'scenes' && !target.item_ids.includes(step.item_id));

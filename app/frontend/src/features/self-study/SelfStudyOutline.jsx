@@ -7,6 +7,7 @@ import { importSelfStudyBackup, listSelfStudyLessons, loadSelfStudyLesson, saveS
 import SelfStudyLearn from './SelfStudyLearn.jsx';
 import SelfStudyScenes from './SelfStudyScenes.jsx';
 import SelfStudySources from './SelfStudySources.jsx';
+import SelfStudyCourse from './SelfStudyCourse.jsx';
 import SelfStudyTasks from './SelfStudyTasks.jsx';
 import '../workbench/workbench.css';
 import './selfStudy.css';
@@ -201,6 +202,7 @@ function Editor({ initial, onBack }) {
 
 export default function SelfStudyOutline({ onClose }) {
   const [lessons, setLessons] = useState(null);
+  const [confirmedRecords, setConfirmedRecords] = useState([]); // full records of the lessons the multi-lesson run can use (T12)
   const [open, setOpen] = useState(null); // a record in the editor
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -208,7 +210,13 @@ export default function SelfStudyOutline({ onClose }) {
 
   const refresh = useCallback(async () => {
     try {
-      setLessons(await listSelfStudyLessons());
+      const summaries = await listSelfStudyLessons();
+      setLessons(summaries);
+      const records = [];
+      for (const summary of summaries.filter(entry => entry.outline_status === 'confirmed')) {
+        try { records.push(await loadSelfStudyLesson(summary.lesson_id)); } catch { /* a damaged record is not offered for generation */ }
+      }
+      setConfirmedRecords(records);
       setError('');
     } catch (failure) {
       setLessons([]);
@@ -259,6 +267,7 @@ export default function SelfStudyOutline({ onClose }) {
         {notice && <p className="ss-note" role="status">{notice}</p>}
         {lessons === null && <p className="ss-note">Đang đọc các Bài học đã lưu…</p>}
         {lessons?.length === 0 && <p className="ss-note">Chưa có Bài học tự học nào trên máy này.</p>}
+        {confirmedRecords.length > 1 && <SelfStudyCourse records={confirmedRecords} onApplied={refresh} />}
         {lessons?.length > 0 && (
           <ul className="ss-list" aria-label="Bài học tự học đã lưu">
             {lessons.map(lesson => (

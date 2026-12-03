@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { activeVersion, addOutlineItem, confirmOutline, newSelfStudyLesson } from '../src/shared/storage/selfStudy.js';
+import { applyStepToRecord, courseCandidates, courseProgress, courseTargets } from '../src/shared/storage/selfStudyCourse.js';
+import { applyCompletedStep } from '../src/shared/api/selfStudyApi.js';
+
+const lesson = (title, items, confirm = true) => {
+  let record = newSelfStudyLesson();
+  record.lesson.title = title;
+  for (const item of items) record = addOutlineItem(record, { title: item });
+  return confirm ? confirmOutline(record) : record;
+};
+
+test('chỉ Bài học đã xác nhận Dàn ý được dựng; Bài học nháp được liệt kê kèm lý do', () => {
+  const [ready, draft] = courseCandidates([lesson('A', ['m1']), lesson('B', ['m1'], false)]);
+  assert.deepEqual([ready.ready, draft.ready, draft.reason], [true, false, 'Dàn ý chưa xác nhận']);
+});
+
+test('mỗi Bài học một mục tiêu `scenes` riêng trong cùng một tác vụ, mang đúng Mục của bài đó', () => {
+  const a = lesson('A', ['a1', 'a2']);
+  const b = lesson('B', ['b1']);
+  const targets = courseTargets([a, b]);
+  assert.deepEqual(targets.map(target => [target.kind, target.lesson_id, target.items.length]), [['scenes', a.lesson.lesson_id, 2], ['scenes', b.lesson.lesson_id, 1]]);
+  assert.equal(targets[1].outline_version_id, activeVersion(b).version_id);
+});
+
+test('tiến độ theo từng bài và danh sách Mục chưa tạo gọi đúng tên bài/Mục', () => {
+  const a = lesson('A', ['a1', 'a2']);
+  const b = lesson('B', ['b1']);
+  const [ia1, ia2] = activeVersion(a).items.map(item => item.item_id);
+  const [ib1] = activeVersion(b).items.map(item => item.item_id);
+  const titles = {
+    [a.lesson.lesson_id]: { title: 'A', items: { [ia1]: 'a1', [ia2]: 'a2' } }, [b.lesson.lesson_id]: { title: 'B', items: { [ib1]: 'b1' } },
+  };
+  const task = { steps: [
+    { lesson_id: a.lesson.lesson_id, item_id: ia1, state: 'completed' }, { lesson_id: a.lesson.lesson_id, item_id: ia2, state: 'completed' },
+    { lesson_id: b.lesson.lesson_id, item_id: ib1, state: 'pending' },
+  ] };
+  const progress = courseProgress(task, titles);
+  assert.deepEqual(progress.map(entry => [entry.title, entry.done, entry.total, entry.pending.map(item => item.title)]), [['A', 2, 2, []], ['B', 0, 1, ['b1']]]);
+});
+
+test('kết quả của một Mục chỉ áp vào đúng bài và đúng Dàn ý đã dùng khi tạo', () => {
+  const a = lesson('A', ['a1']);
+  const item = activeVersion(a).items[0].item_id;
+  const step = { lesson_id: a.lesson.lesson_id, item_id: item };
+  const scene = { scene_id: 's1', item_id: item, title: 'Cảnh', stage: 'visual', blocks: [{ kind: 'text', text: 'x' }], status: 'ready', origin: 'ai', problems: [], source_refs: [], input_fingerprint: 'f' };
+  const [target] = courseTargets([a]);
+  assert.equal(activeVersion(applyStepToRecord(a, step, target, [scene])).scenes.length, 1);
+  assert.throws(() => applyStepToRecord(a, step, { ...target, outline_version_id: 'khac' }, [scene]), /đã đổi sau khi tạo/);
+});
+
+test('áp dụng kết quả chọn đúng mục tiêu của bài chứ không phải mục tiêu `scenes` đầu tiên', async () => {
+  const a = lesson('A', ['a1']);
+  const b = lesson('B', ['b1']);
+  const targets = courseTargets([a, b]);
+  const step = { step_id: 's', lesson_id: b.lesson.lesson_id, item_id: targets[1].item_ids[0], kind: 'scenes', state: 'completed', result_id: 'r', input_fingerprint: 'fp' };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async url => (String(url).includes('/results/r/receipt') || String(url).endsWith('/receipt')
+    ? { ok: true, json: async () => ({}) } : { ok: true, json: async () => ({ payload: [], input_fingerprint: 'fp' }) });
+  try {
+    let stored = false;
+    await applyCompletedStep({ task_id: 't', targets, steps: [step] }, step, async () => { stored = true; });
+    assert.equal(stored, true);
+    await assert.rejects(applyCompletedStep({ task_id: 't', targets: [targets[0]], steps: [step] }, step, async () => {}), /không khớp/); // bài của bước không có trong tác vụ
+  } finally { globalThis.fetch = realFetch; }
+});

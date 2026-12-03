@@ -64,7 +64,7 @@ test('phiên: quyền khôi phục đã mất báo recovery_unavailable, không 
   assert.equal(restarted.length, 2);
 });
 
-const stepFor = async target => ({ step_id: 's1', kind: 'outline', state: 'completed', result_id: 'res1', input_fingerprint: await fingerprintOf(target) });
+const stepFor = async target => ({ step_id: 's1', lesson_id: target.lesson_id, kind: 'outline', state: 'completed', result_id: 'res1', input_fingerprint: await fingerprintOf(target) });
 const items = [{ item_id: 'i1', title: 'Mục AI', points: ['ý'], source_refs: [], input_fingerprint: '' }];
 
 test('kết quả chỉ được xác nhận với máy chủ sau khi nội dung đã ghi vào trình duyệt', async () => {

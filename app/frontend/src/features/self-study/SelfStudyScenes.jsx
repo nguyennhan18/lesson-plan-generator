@@ -115,7 +115,7 @@ export default function SelfStudyScenes({ record, saved, onEdit, onApplyScenes, 
     const { items } = await listTasks(10);
     const mine = items.find(candidate => candidate.targets.some(entry => entry.kind === 'scenes' && entry.lesson_id === lessonId));
     const done = [];
-    for (const step of mine?.steps ?? []) {
+    for (const step of (mine?.steps ?? []).filter(entry => entry.lesson_id === lessonId)) {
       if (step.state !== 'completed' || !step.result_id) continue;
       try { await getResult(mine.task_id, step.result_id); } catch (failure) {
         if (failure.code === 'result_payload_removed') done.push(step.step_id);
@@ -172,8 +172,10 @@ export default function SelfStudyScenes({ record, saved, onEdit, onApplyScenes, 
     setTask(await taskAction(task.task_id, { request_id: crypto.randomUUID(), expected_revision: task.revision, action, ...extra }));
   });
 
-  const target = task?.targets.find(entry => entry.kind === 'scenes');
-  const doneSteps = task ? task.steps.filter(step => step.state === 'completed' && step.result_id && !applied.includes(step.step_id)) : [];
+  // a task over several Bài học (T12) carries the others' steps too; this panel only ever applies and lists its own lesson's
+  const mySteps = task ? task.steps.filter(step => step.lesson_id === lessonId) : [];
+  const target = task?.targets.find(entry => entry.kind === 'scenes' && entry.lesson_id === lessonId);
+  const doneSteps = mySteps.filter(step => step.state === 'completed' && step.result_id && !applied.includes(step.step_id));
   const replaceId = target?.items?.find(entry => entry.scene_id)?.scene_id ?? null;
   const replacing = replaceId ? version.scenes.find(scene => scene.scene_id === replaceId) : null;
   const needsConfirm = Boolean(replacing && replacing.origin === 'manual');
@@ -206,7 +208,7 @@ export default function SelfStudyScenes({ record, saved, onEdit, onApplyScenes, 
   });
 
   const titleOf = itemId => version.items.find(item => item.item_id === itemId)?.title || 'Mục';
-  const showRun = task && !(task.state === 'completed' && doneSteps.length === 0 && task.steps.every(step => step.state === 'completed'));
+  const showRun = task && !(task.state === 'completed' && doneSteps.length === 0 && mySteps.every(step => step.state === 'completed'));
 
   return (
     <section className="ss-form ss-ai" aria-label="Cảnh học">
@@ -224,7 +226,7 @@ export default function SelfStudyScenes({ record, saved, onEdit, onApplyScenes, 
               <p><strong>{STATE_TEXT[task.state]}</strong>{task.pause_reason ? ` — ${PAUSE_TEXT[task.pause_reason]}` : ''}</p>
               {offline && <p className="ss-note" role="status">Mất kết nối. Tác vụ vẫn chạy trên máy chủ; đang thử kết nối lại.</p>}
               <p className="ss-note">Cảnh: đã dùng {task.budget.used} / {task.budget.cap} lượt gọi (dự kiến {task.budget.estimated}).</p>
-              <ul className="ss-steps">{task.steps.map(step => <li key={step.step_id}>{titleOf(step.item_id)}: {STEP_TEXT[step.state]}{step.error_code ? ` (${step.error_code})` : ''}</li>)}</ul>
+              <ul className="ss-steps">{mySteps.map(step => <li key={step.step_id}>{titleOf(step.item_id)}: {STEP_TEXT[step.state]}{step.error_code ? ` (${step.error_code})` : ''}</li>)}</ul>
               <div className="ss-actions">
                 {ACTIVE.includes(task.state) && <button type="button" className="wb-btn" disabled={busy} onClick={() => act('pause')}>Tạm dừng</button>}
                 {(ACTIVE.includes(task.state) || task.state === 'paused') && <button type="button" className="wb-btn" disabled={busy} onClick={() => act('cancel')}>Hủy tác vụ</button>}
