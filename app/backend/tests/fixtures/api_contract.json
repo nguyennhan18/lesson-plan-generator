@@ -1643,10 +1643,441 @@
           }
         }
       }
+    },
+    "/api/v1/self-study/recovery": {
+      "post": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Recovery Action",
+        "operationId": "recovery_action_api_v1_self_study_recovery_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/tasks/estimate": {
+      "post": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Estimate",
+        "operationId": "estimate_api_v1_self_study_tasks_estimate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EstimateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EstimateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/tasks": {
+      "post": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Create Task",
+        "operationId": "create_task_api_v1_self_study_tasks_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "List Tasks",
+        "operationId": "list_tasks_api_v1_self_study_tasks_get",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskList"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/tasks/{task_id}": {
+      "get": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Get Task",
+        "operationId": "get_task_api_v1_self_study_tasks__task_id__get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/tasks/{task_id}/actions": {
+      "post": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Task Action",
+        "operationId": "task_action_api_v1_self_study_tasks__task_id__actions_post",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/tasks/{task_id}/results/{result_id}": {
+      "get": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Get Result",
+        "operationId": "get_result_api_v1_self_study_tasks__task_id__results__result_id__get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "result_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Result Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/tasks/{task_id}/results/{result_id}/receipt": {
+      "post": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Receipt",
+        "operationId": "receipt_api_v1_self_study_tasks__task_id__results__result_id__receipt_post",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "result_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Result Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceiptRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "ActionRequest": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected Revision"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "pause",
+              "retry",
+              "cancel",
+              "grant_calls"
+            ],
+            "title": "Action"
+          },
+          "additional_calls": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Additional Calls"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "request_id",
+          "expected_revision",
+          "action"
+        ],
+        "title": "ActionRequest"
+      },
       "Body_classify_grades_endpoint_api_v1_ingest_classify_grades_post": {
         "properties": {
           "file": {
@@ -1674,6 +2105,34 @@
           "file"
         ],
         "title": "Body_parse_document_endpoint_api_v1_ingest_parse_document_post"
+      },
+      "Budget": {
+        "properties": {
+          "estimated": {
+            "type": "integer",
+            "title": "Estimated"
+          },
+          "cap": {
+            "type": "integer",
+            "title": "Cap"
+          },
+          "used": {
+            "type": "integer",
+            "title": "Used"
+          },
+          "max_cap": {
+            "type": "integer",
+            "title": "Max Cap"
+          }
+        },
+        "type": "object",
+        "required": [
+          "estimated",
+          "cap",
+          "used",
+          "max_cap"
+        ],
+        "title": "Budget"
       },
       "ChartSpec": {
         "properties": {
@@ -1910,6 +2369,61 @@
           "advanced"
         ],
         "title": "ClassProficiency"
+      },
+      "EstimateRequest": {
+        "properties": {
+          "targets": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/OutlineTarget"
+                },
+                {
+                  "$ref": "#/components/schemas/ScenesTarget"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "kind",
+                "mapping": {
+                  "outline": "#/components/schemas/OutlineTarget",
+                  "scenes": "#/components/schemas/ScenesTarget"
+                }
+              }
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Targets"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "targets"
+        ],
+        "title": "EstimateRequest"
+      },
+      "EstimateResponse": {
+        "properties": {
+          "estimated": {
+            "type": "integer",
+            "title": "Estimated"
+          },
+          "suggested_cap": {
+            "type": "integer",
+            "title": "Suggested Cap"
+          },
+          "max_cap": {
+            "type": "integer",
+            "title": "Max Cap"
+          }
+        },
+        "type": "object",
+        "required": [
+          "estimated",
+          "suggested_cap",
+          "max_cap"
+        ],
+        "title": "EstimateResponse"
       },
       "ExecutionSteps": {
         "properties": {
@@ -2683,6 +3197,39 @@
         ],
         "title": "MathSpecVerifyResponse"
       },
+      "OutlineTarget": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "outline",
+            "title": "Kind"
+          },
+          "lesson_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Lesson Id"
+          },
+          "goals": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Goals"
+          },
+          "learner_context": {
+            "type": "string",
+            "title": "Learner Context",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "lesson_id"
+        ],
+        "title": "OutlineTarget"
+      },
       "QuizOptionDetail": {
         "properties": {
           "label": {
@@ -2779,6 +3326,128 @@
         },
         "type": "object",
         "title": "RAGPreviewRequest"
+      },
+      "ReceiptRequest": {
+        "properties": {
+          "disposition": {
+            "type": "string",
+            "enum": [
+              "applied",
+              "discarded"
+            ],
+            "title": "Disposition"
+          },
+          "input_fingerprint": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Input Fingerprint"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "disposition",
+          "input_fingerprint"
+        ],
+        "title": "ReceiptRequest"
+      },
+      "ReceiptResponse": {
+        "properties": {
+          "disposition": {
+            "type": "string",
+            "enum": [
+              "applied",
+              "discarded"
+            ],
+            "title": "Disposition"
+          }
+        },
+        "type": "object",
+        "required": [
+          "disposition"
+        ],
+        "title": "ReceiptResponse"
+      },
+      "RecoveryRequest": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "enroll",
+              "bind",
+              "revoke"
+            ],
+            "title": "Action"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "title": "RecoveryRequest"
+      },
+      "RecoveryResponse": {
+        "properties": {
+          "recovery_status": {
+            "type": "string",
+            "enum": [
+              "enrolled",
+              "bound",
+              "revoked"
+            ],
+            "title": "Recovery Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recovery_status"
+        ],
+        "title": "RecoveryResponse"
+      },
+      "ScenesTarget": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "scenes",
+            "title": "Kind"
+          },
+          "lesson_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Lesson Id"
+          },
+          "outline_version_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Outline Version Id"
+          },
+          "item_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Item Ids"
+          },
+          "source_facts": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Source Facts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "lesson_id",
+          "outline_version_id",
+          "item_ids"
+        ],
+        "title": "ScenesTarget"
       },
       "SlideDeckSchema": {
         "properties": {
@@ -3339,6 +4008,126 @@
         "type": "object",
         "title": "SourceRef"
       },
+      "Step": {
+        "properties": {
+          "step_id": {
+            "type": "string",
+            "title": "Step Id"
+          },
+          "lesson_id": {
+            "type": "string",
+            "title": "Lesson Id"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "outline",
+              "scenes"
+            ],
+            "title": "Kind"
+          },
+          "depends_on_step_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Depends On Step Ids"
+          },
+          "input_fingerprint": {
+            "type": "string",
+            "title": "Input Fingerprint"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "in_flight",
+              "completed",
+              "failed",
+              "unknown",
+              "cancelled"
+            ],
+            "title": "State"
+          },
+          "result_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Id"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step_id",
+          "lesson_id",
+          "kind",
+          "depends_on_step_ids",
+          "input_fingerprint",
+          "state"
+        ],
+        "title": "Step"
+      },
+      "StepResult": {
+        "properties": {
+          "result_id": {
+            "type": "string",
+            "title": "Result Id"
+          },
+          "step_id": {
+            "type": "string",
+            "title": "Step Id"
+          },
+          "input_fingerprint": {
+            "type": "string",
+            "title": "Input Fingerprint"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "payload": {
+            "items": {},
+            "type": "array",
+            "title": "Payload"
+          }
+        },
+        "type": "object",
+        "required": [
+          "result_id",
+          "step_id",
+          "input_fingerprint",
+          "created_at",
+          "payload"
+        ],
+        "title": "StepResult"
+      },
       "TableBlock": {
         "properties": {
           "type": {
@@ -3385,6 +4174,159 @@
           "type"
         ],
         "title": "TableBlock"
+      },
+      "Task": {
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "title": "Task Id"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "reconciling",
+              "paused",
+              "completed",
+              "cancelled"
+            ],
+            "title": "State"
+          },
+          "pause_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "cap_reached",
+                  "provider_error",
+                  "invalid_output",
+                  "recovery_exhausted",
+                  "configuration_error"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pause Reason"
+          },
+          "targets": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Targets"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At"
+          },
+          "budget": {
+            "$ref": "#/components/schemas/Budget"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/Step"
+            },
+            "type": "array",
+            "title": "Steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id",
+          "revision",
+          "state",
+          "targets",
+          "created_at",
+          "updated_at",
+          "budget",
+          "steps"
+        ],
+        "title": "Task"
+      },
+      "TaskInput": {
+        "properties": {
+          "targets": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/OutlineTarget"
+                },
+                {
+                  "$ref": "#/components/schemas/ScenesTarget"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "kind",
+                "mapping": {
+                  "outline": "#/components/schemas/OutlineTarget",
+                  "scenes": "#/components/schemas/ScenesTarget"
+                }
+              }
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Targets"
+          },
+          "initial_cap": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Initial Cap"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "targets",
+          "initial_cap",
+          "request_id"
+        ],
+        "title": "TaskInput"
+      },
+      "TaskList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Task"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "TaskList"
       },
       "TextBlock": {
         "properties": {

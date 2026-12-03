@@ -1,0 +1,499 @@
+"""Self-study task engine (T05.1 #67, contract: docs/architecture/self-study-mvp-t03.md).
+
+Durable state machine on SQLite: a call is counted when it is reserved, before it is sent; the sending
+right is taken with a conditional reserved -> dispatched change; a worker may only write a result while
+it still holds the step's lease token. Later tickets (T06 scenes, T12 many lessons) add steps and an
+Executor, not another engine.
+"""
+import hashlib
+import json
+import os
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+
+from lessonai.core.task_store import TaskStore, new_id, utc_now
+
+MAX_CAP = 100
+LEASE_TTL = 60.0
+ACTIONS = ("pause", "retry", "cancel", "grant_calls")
+NON_TERMINAL = ("queued", "running", "reconciling", "paused")
+
+
+class TaskConflict(Exception):
+    """Same idempotency key, different content."""
+
+
+class TransitionError(Exception):
+    """Business refusal with a stable, snake_case code (maps to HTTP 409/410/422)."""
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+class ExecutorError(Exception):
+    """kind: 'transient' (retry/fallback allowed), 'invalid_output' or 'configuration' (pause)."""
+
+    def __init__(self, kind, code, message=""):
+        super().__init__(message or code)
+        self.kind = kind
+        self.code = code
+
+
+@dataclass(frozen=True)
+class Route:
+    provider: str
+    model: str
+
+
+@dataclass
+class StepOutput:
+    payload: list
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    cost: float | None = None
+
+
+class Executor:
+    """Boundary to the model provider. routes(): primary first, at most one fallback after it."""
+
+    def routes(self, step) -> list[Route]:
+        raise NotImplementedError
+
+    def run(self, step, route: Route) -> StepOutput:
+        raise NotImplementedError
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def fingerprint(value):
+    return hashlib.sha256(canonical(value).encode("utf-8")).hexdigest()
+
+
+def plan_steps(targets):
+    """One step per outline target, one per selected Mục of a scenes target."""
+    plan = []
+    for target in targets:
+        if target["kind"] == "outline":
+            plan.append({"lesson_id": target["lesson_id"], "item_id": None, "kind": "outline", "input": target})
+        elif target["kind"] == "scenes":
+            for item_id in target["item_ids"]:
+                plan.append({
+                    "lesson_id": target["lesson_id"], "item_id": item_id, "kind": "scenes",
+                    "input": {
+                        "lesson_id": target["lesson_id"], "outline_version_id": target["outline_version_id"],
+                        "item_id": item_id, "source_facts": target.get("source_facts", []),
+                    },
+                })
+        else:
+            raise TransitionError("invalid_request", f"Loại mục tiêu không hỗ trợ: {target['kind']}")
+    return plan
+
+
+@dataclass
+class TaskService:
+    store: TaskStore
+    lease_ttl: float = LEASE_TTL
+    heartbeat: bool = True
+    clock: callable = time.time
+    boot_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    fault_hook: callable = None  # test seam: raise at a named boundary to model a crash
+
+    def _fault(self, point):
+        if self.fault_hook:
+            self.fault_hook(point)
+
+    # ---- reads -------------------------------------------------------------------------------
+
+    def estimate(self, targets):
+        estimated = len(plan_steps(targets))
+        return {"estimated": estimated, "suggested_cap": min(2 * estimated, MAX_CAP), "max_cap": MAX_CAP}
+
+    def _task_dict(self, conn, row):
+        steps = conn.execute("SELECT * FROM steps WHERE task_id = ? ORDER BY position", (row["task_id"],)).fetchall()
+        task = {
+            "task_id": row["task_id"], "revision": row["revision"], "state": row["state"],
+            "targets": json.loads(row["targets_json"]), "created_at": row["created_at"], "updated_at": row["updated_at"],
+            "budget": {"estimated": row["estimated"], "cap": row["cap"], "used": row["used"], "max_cap": row["max_cap"]},
+            "steps": [{
+                "step_id": s["step_id"], "lesson_id": s["lesson_id"], "item_id": s["item_id"], "kind": s["kind"],
+                "depends_on_step_ids": json.loads(s["depends_on_json"]), "input_fingerprint": s["input_fingerprint"],
+                "state": s["state"], "result_id": s["result_id"], "error_code": s["error_code"],
+            } for s in steps],
+        }
+        if row["pause_reason"]:
+            task["pause_reason"] = row["pause_reason"]
+        return task
+
+    def get_task(self, owner_id, task_id):
+        with self.store.read() as conn:
+            row = conn.execute("SELECT * FROM tasks WHERE task_id = ? AND owner_id = ?", (task_id, owner_id)).fetchone()
+            return self._task_dict(conn, row) if row else None
+
+    def list_tasks(self, owner_id, cursor=None, limit=20):
+        limit = max(1, min(int(limit), 100))
+        with self.store.read() as conn:
+            rows = conn.execute(
+                "SELECT * FROM tasks WHERE owner_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?",
+                (owner_id, int(cursor) if cursor else 2**62, limit + 1)).fetchall()
+            page = rows[:limit]
+            result = {"items": [self._task_dict(conn, row) for row in page]}
+            if len(rows) > limit:
+                result["next_cursor"] = str(page[-1]["seq"])
+            return result
+
+    def list_attempts(self, task_id):
+        with self.store.read() as conn:
+            rows = conn.execute("SELECT * FROM attempts WHERE task_id = ? ORDER BY reserved_at, rowid", (task_id,)).fetchall()
+            return [dict(row) for row in rows]
+
+    # ---- writes by the owner -------------------------------------------------------------------
+
+    @staticmethod
+    def _touch(conn, task_id, **fields):
+        fields["updated_at"] = utc_now()
+        names = ", ".join(f"{name} = ?" for name in fields)
+        conn.execute(f"UPDATE tasks SET {names}, revision = revision + 1 WHERE task_id = ?", (*fields.values(), task_id))
+
+    def create_task(self, owner_id, task_input):
+        targets = task_input["targets"]
+        plan = plan_steps(targets)
+        if not plan:
+            raise TransitionError("invalid_request", "Cần ít nhất một mục tiêu để tạo tác vụ.")
+        if len(plan) > MAX_CAP:
+            raise TransitionError("cap_reached", f"Kế hoạch cần {len(plan)} lượt gọi đầu tiên, vượt trần {MAX_CAP}. Hãy giảm phạm vi trước khi tạo.")
+        cap = task_input["initial_cap"]
+        if not isinstance(cap, int) or cap < 1 or cap > MAX_CAP:
+            raise TransitionError("cap_reached", f"Hạn mức ban đầu phải từ 1 đến {MAX_CAP} lượt.")
+        request_id = task_input["request_id"]
+        content = fingerprint({"targets": targets, "initial_cap": cap})
+        with self.store.txn() as conn:
+            seen = conn.execute(
+                "SELECT fingerprint, task_id FROM idempotency WHERE owner_id = ? AND scope = 'tasks.create' AND request_id = ?",
+                (owner_id, request_id)).fetchone()
+            if seen:
+                if seen["fingerprint"] != content:
+                    raise TaskConflict("Mã yêu cầu này đã dùng cho nội dung khác.")
+                return self._task_dict(conn, conn.execute("SELECT * FROM tasks WHERE task_id = ?", (seen["task_id"],)).fetchone())
+            task_id, now = new_id(), utc_now()
+            seq = (conn.execute("SELECT COALESCE(MAX(seq), 0) FROM tasks").fetchone()[0]) + 1
+            conn.execute(
+                "INSERT INTO tasks (task_id, seq, owner_id, revision, state, targets_json, created_at, updated_at, estimated, cap, used, max_cap)"
+                " VALUES (?, ?, ?, 1, 'queued', ?, ?, ?, ?, ?, 0, ?)",
+                (task_id, seq, owner_id, canonical(targets), now, now, len(plan), cap, MAX_CAP))
+            for position, step in enumerate(plan):
+                conn.execute(
+                    "INSERT INTO steps (step_id, task_id, position, lesson_id, item_id, kind, depends_on_json, input_fingerprint, input_json, state)"
+                    " VALUES (?, ?, ?, ?, ?, ?, '[]', ?, ?, 'pending')",
+                    (new_id(), task_id, position, step["lesson_id"], step["item_id"], step["kind"],
+                     fingerprint(step["input"]), canonical(step["input"])))
+            conn.execute("INSERT INTO idempotency (owner_id, scope, request_id, fingerprint, task_id) VALUES (?, 'tasks.create', ?, ?, ?)",
+                         (owner_id, request_id, content, task_id))
+            return self._task_dict(conn, conn.execute("SELECT * FROM tasks WHERE task_id = ?", (task_id,)).fetchone())
+
+    def act(self, owner_id, task_id, request_id, expected_revision, action, additional_calls=None):
+        if action not in ACTIONS:
+            raise TransitionError("invalid_request", f"Hành động không hỗ trợ: {action}")
+        scope = f"task:{task_id}:action"
+        content = fingerprint({"action": action, "additional_calls": additional_calls, "expected_revision": expected_revision})
+        with self.store.txn() as conn:
+            row = conn.execute("SELECT * FROM tasks WHERE task_id = ? AND owner_id = ?", (task_id, owner_id)).fetchone()
+            if not row:
+                raise LookupError(task_id)
+            seen = conn.execute("SELECT fingerprint, response_json FROM idempotency WHERE owner_id = ? AND scope = ? AND request_id = ?",
+                                (owner_id, scope, request_id)).fetchone()
+            if seen:
+                if seen["fingerprint"] != content:
+                    raise TaskConflict("Mã yêu cầu này đã dùng cho thao tác khác.")
+                return json.loads(seen["response_json"])
+            if row["revision"] != expected_revision:
+                raise TransitionError("task_conflict", "Tác vụ đã thay đổi. Hãy tải lại trạng thái rồi thử lại.")
+            self._apply_action(conn, row, action, additional_calls)
+            task = self._task_dict(conn, conn.execute("SELECT * FROM tasks WHERE task_id = ?", (task_id,)).fetchone())
+            conn.execute("INSERT INTO idempotency (owner_id, scope, request_id, fingerprint, response_json) VALUES (?, ?, ?, ?, ?)",
+                         (owner_id, scope, request_id, content, canonical(task)))
+            return task
+
+    def _apply_action(self, conn, row, action, additional_calls):
+        task_id, state = row["task_id"], row["state"]
+        wrong = TransitionError("task_conflict", f"Không thể {action} khi tác vụ đang ở trạng thái {state}.")
+        if action == "pause":
+            if state not in ("queued", "running", "reconciling"):
+                raise wrong
+            self._touch(conn, task_id, state="paused", pause_reason="user")
+        elif action == "cancel":
+            if state not in NON_TERMINAL:
+                raise wrong
+            conn.execute(
+                "UPDATE steps SET state = 'cancelled', lease_token = NULL, lease_expires = NULL"
+                " WHERE task_id = ? AND state != 'completed'", (task_id,))
+            self._touch(conn, task_id, state="cancelled", pause_reason=None)
+        elif action == "grant_calls":
+            if state not in NON_TERMINAL:
+                raise wrong
+            if not isinstance(additional_calls, int) or isinstance(additional_calls, bool) or not 1 <= additional_calls <= MAX_CAP:
+                raise TransitionError("invalid_request", f"Số lượt cấp thêm phải là số nguyên từ 1 đến {MAX_CAP}.")
+            self._touch(conn, task_id, cap=row["cap"] + additional_calls)
+        else:  # retry
+            if state != "paused":
+                raise wrong
+            if row["pause_reason"] == "cap_reached" and row["used"] >= row["cap"]:
+                raise TransitionError("cap_reached", "Đã hết lượt gọi. Hãy cấp thêm lượt rồi thử lại.")
+            conn.execute(
+                "UPDATE steps SET state = 'pending', error_code = NULL, lease_token = NULL, lease_expires = NULL,"
+                " retries_used = 0, fallbacks_used = 0, takeovers_used = 0, run_attempts = 0"
+                " WHERE task_id = ? AND state IN ('failed', 'unknown', 'cancelled')", (task_id,))
+            self._touch(conn, task_id, state="queued", pause_reason=None)
+
+    # ---- results ---------------------------------------------------------------------------------
+
+    def _result_row(self, conn, owner_id, task_id, result_id):
+        row = conn.execute(
+            "SELECT r.* FROM results r JOIN tasks t ON t.task_id = r.task_id"
+            " WHERE r.result_id = ? AND r.task_id = ? AND t.owner_id = ?", (result_id, task_id, owner_id)).fetchone()
+        if not row:
+            raise LookupError(result_id)
+        return row
+
+    def get_result(self, owner_id, task_id, result_id):
+        with self.store.read() as conn:
+            row = self._result_row(conn, owner_id, task_id, result_id)
+            if row["payload_removed"]:
+                raise TransitionError("result_payload_removed", "Nội dung kết quả đã được dọn sau khi xác nhận nhận.")
+            return {"result_id": row["result_id"], "step_id": row["step_id"], "input_fingerprint": row["input_fingerprint"],
+                    "created_at": row["created_at"], "payload": json.loads(row["payload_json"])}
+
+    def receipt(self, owner_id, task_id, result_id, disposition, input_fingerprint):
+        if disposition not in ("applied", "discarded"):
+            raise TransitionError("invalid_request", "disposition phải là applied hoặc discarded.")
+        with self.store.txn() as conn:
+            row = self._result_row(conn, owner_id, task_id, result_id)
+            if row["input_fingerprint"] != input_fingerprint:
+                raise TransitionError("task_conflict", "Dấu vân tay đầu vào không khớp kết quả đã lưu.")
+            if row["disposition"]:
+                if row["disposition"] != disposition:
+                    raise TransitionError("task_conflict", f"Kết quả đã được ghi nhận là {row['disposition']}.")
+                return {"disposition": disposition}
+            # No dependent step reads this payload yet (T05.1 has no dependencies), so it can be cleaned now.
+            conn.execute("UPDATE results SET disposition = ?, payload_json = NULL, payload_removed = 1 WHERE result_id = ?",
+                         (disposition, result_id))
+            return {"disposition": disposition}
+
+    # ---- worker ----------------------------------------------------------------------------------
+
+    def reconcile(self, startup=False):
+        """Close dead leases. startup=True: every lease of another service object is dead (a restart);
+        otherwise only expired leases are. A reserved or dispatched call that never closed is `unknown`
+        and stays counted. Each step gets one takeover per run; a second loss pauses the task."""
+        now = self.clock()
+        with self.store.txn() as conn:
+            rows = conn.execute("SELECT * FROM steps WHERE state = 'in_flight'").fetchall()
+            for step in rows:
+                dead = step["lease_expires"] is None or step["lease_expires"] <= now
+                if startup and step["lease_boot"] != self.boot_id:
+                    dead = True
+                if not dead:
+                    continue
+                unclosed = conn.execute(
+                    "UPDATE attempts SET state = 'unknown', finished_at = ? WHERE step_id = ? AND state IN ('reserved', 'dispatched')",
+                    (utc_now(), step["step_id"])).rowcount
+                task = conn.execute("SELECT * FROM tasks WHERE task_id = ?", (step["task_id"],)).fetchone()
+                if task["state"] == "cancelled":
+                    continue
+                if not unclosed:
+                    conn.execute("UPDATE steps SET state = 'pending', lease_token = NULL, lease_expires = NULL WHERE step_id = ?", (step["step_id"],))
+                elif step["takeovers_used"] < 1:
+                    conn.execute(
+                        "UPDATE steps SET state = 'pending', lease_token = NULL, lease_expires = NULL, takeovers_used = takeovers_used + 1,"
+                        " run_attempts = 0 WHERE step_id = ?", (step["step_id"],))
+                else:
+                    conn.execute("UPDATE steps SET state = 'unknown', lease_token = NULL, lease_expires = NULL WHERE step_id = ?", (step["step_id"],))
+                    if task["state"] != "paused" or task["pause_reason"] == "user":
+                        self._touch(conn, task["task_id"], state="paused", pause_reason="recovery_exhausted")
+            # After a restart nothing is running any more: an unpaused task waits in the queue again.
+            for task in conn.execute("SELECT * FROM tasks WHERE state IN ('running', 'reconciling')").fetchall():
+                live = conn.execute("SELECT 1 FROM steps WHERE task_id = ? AND state = 'in_flight'", (task["task_id"],)).fetchone()
+                if live and not startup:
+                    continue
+                self._settle_task(conn, task["task_id"])
+
+    def _settle_task(self, conn, task_id):
+        """completed if every step is, queued if work remains, else leave the state alone."""
+        task = conn.execute("SELECT state, pause_reason FROM tasks WHERE task_id = ?", (task_id,)).fetchone()
+        steps = [row["state"] for row in conn.execute("SELECT state FROM steps WHERE task_id = ?", (task_id,)).fetchall()]
+        if task["state"] in ("cancelled", "completed"):
+            return
+        if steps and all(state == "completed" for state in steps):
+            self._touch(conn, task_id, state="completed", pause_reason=None)
+        elif task["state"] in ("running", "reconciling") and any(state == "pending" for state in steps):
+            self._touch(conn, task_id, state="queued")
+
+    def _claim(self):
+        now = self.clock()
+        with self.store.txn() as conn:
+            row = conn.execute(
+                "SELECT s.*, t.task_id AS tid FROM steps s JOIN tasks t ON t.task_id = s.task_id"
+                " WHERE t.state IN ('queued', 'running') AND s.state = 'pending' ORDER BY t.seq, s.position LIMIT 1").fetchone()
+            if not row:
+                return None
+            token = new_id()
+            conn.execute(
+                "UPDATE steps SET state = 'in_flight', lease_token = ?, lease_boot = ?, lease_pid = ?, lease_expires = ?, error_code = NULL"
+                " WHERE step_id = ?", (token, self.boot_id, os.getpid(), now + self.lease_ttl, row["step_id"]))
+            task = conn.execute("SELECT state FROM tasks WHERE task_id = ?", (row["task_id"],)).fetchone()
+            if task["state"] != "running":
+                self._touch(conn, row["task_id"], state="running")
+            step = dict(row)
+            step.pop("tid")
+            step["lease_token"] = token
+            step["input"] = json.loads(step["input_json"])
+            return step
+
+    def _renewer(self, step):
+        stop = threading.Event()
+
+        def beat():
+            while not stop.wait(self.lease_ttl / 3):
+                with self.store.txn() as conn:
+                    conn.execute("UPDATE steps SET lease_expires = ? WHERE step_id = ? AND lease_token = ? AND state = 'in_flight'",
+                                 (self.clock() + self.lease_ttl, step["step_id"], step["lease_token"]))
+        thread = threading.Thread(target=beat, daemon=True)
+        if self.heartbeat:
+            thread.start()
+        return stop
+
+    @staticmethod
+    def _holds(conn, step):
+        return conn.execute("SELECT 1 FROM steps WHERE step_id = ? AND lease_token = ? AND state = 'in_flight'",
+                            (step["step_id"], step["lease_token"])).fetchone() is not None
+
+    def _release(self, conn, step):
+        """Give the step back (still ours): used when sending is blocked by a pause or the cap."""
+        if self._holds(conn, step):
+            conn.execute("UPDATE steps SET state = 'pending', lease_token = NULL, lease_expires = NULL WHERE step_id = ?", (step["step_id"],))
+
+    def _reserve(self, step, kind, route):
+        """One transaction: lease valid, task running, cap not reached -> count the call and record it."""
+        with self.store.txn() as conn:
+            if not self._holds(conn, step):
+                return "lost", None
+            task = conn.execute("SELECT * FROM tasks WHERE task_id = ?", (step["task_id"],)).fetchone()
+            if task["state"] != "running":
+                self._release(conn, step)
+                self._settle_task(conn, step["task_id"])
+                return "blocked", None
+            if task["used"] >= task["cap"]:
+                self._release(conn, step)
+                self._touch(conn, step["task_id"], state="paused", pause_reason="cap_reached")
+                return "cap", None
+            attempt_id = new_id()
+            conn.execute(
+                "INSERT INTO attempts (attempt_id, step_id, task_id, provider, model, kind, state, reserved_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, 'reserved', ?)",
+                (attempt_id, step["step_id"], step["task_id"], route.provider, route.model, kind, utc_now()))
+            bump = {"retry": "retries_used = retries_used + 1,", "fallback": "fallbacks_used = fallbacks_used + 1,"}.get(kind, "")
+            conn.execute(f"UPDATE steps SET {bump} run_attempts = run_attempts + 1 WHERE step_id = ?", (step["step_id"],))
+            self._touch(conn, step["task_id"], used=task["used"] + 1)
+            return "ok", attempt_id
+
+    def _dispatch(self, step, attempt_id):
+        """reserved -> dispatched, only while the lease holds and the task still runs. Else nothing was sent."""
+        with self.store.txn() as conn:
+            task = conn.execute("SELECT state, pause_reason FROM tasks WHERE task_id = ?", (step["task_id"],)).fetchone()
+            # A pause by the user or a failure stops sending; a pause because the cap is reached does not
+            # cancel calls already reserved within it.
+            open_to_send = task["state"] == "running" or (task["state"] == "paused" and task["pause_reason"] == "cap_reached")
+            if self._holds(conn, step) and open_to_send:
+                conn.execute("UPDATE attempts SET state = 'dispatched', dispatched_at = ? WHERE attempt_id = ? AND state = 'reserved'",
+                             (utc_now(), attempt_id))
+                return True
+            # Certain not to have been sent: close the attempt and give the call back.
+            conn.execute("UPDATE attempts SET state = 'failed', finished_at = ?, error_code = 'aborted_before_dispatch' WHERE attempt_id = ? AND state = 'reserved'",
+                         (utc_now(), attempt_id))
+            conn.execute("UPDATE tasks SET used = used - 1 WHERE task_id = ? AND used > 0", (step["task_id"],))
+            self._release(conn, step)
+            self._settle_task(conn, step["task_id"])
+            return False
+
+    def _commit_success(self, step, attempt_id, output):
+        with self.store.txn() as conn:
+            now = utc_now()
+            conn.execute("UPDATE attempts SET state = 'succeeded', finished_at = ?, input_tokens = ?, output_tokens = ?, cost = ? WHERE attempt_id = ?",
+                         (now, output.input_tokens, output.output_tokens, output.cost, attempt_id))
+            if not self._holds(conn, step):
+                return False  # late or cancelled: the provider answered (counted), the result is dropped
+            result_id = new_id()
+            conn.execute("INSERT INTO results (result_id, step_id, task_id, input_fingerprint, created_at, payload_json) VALUES (?, ?, ?, ?, ?, ?)",
+                         (result_id, step["step_id"], step["task_id"], step["input_fingerprint"], now, canonical(output.payload)))
+            conn.execute("UPDATE steps SET state = 'completed', result_id = ?, lease_token = NULL, lease_expires = NULL, error_code = NULL WHERE step_id = ?",
+                         (result_id, step["step_id"]))
+            self._settle_task(conn, step["task_id"])
+            return True
+
+    def _commit_failure(self, step, attempt_id, error, routes):
+        """Close the attempt, then decide: retry, fallback, or pause. Returns the next (kind, route) or None."""
+        with self.store.txn() as conn:
+            conn.execute("UPDATE attempts SET state = 'failed', finished_at = ?, error_code = ? WHERE attempt_id = ?",
+                         (utc_now(), error.code, attempt_id))
+            if not self._holds(conn, step):
+                return None
+            fresh = conn.execute("SELECT retries_used, fallbacks_used FROM steps WHERE step_id = ?", (step["step_id"],)).fetchone()
+            if error.kind == "transient":
+                if fresh["retries_used"] < 1:
+                    return "retry", routes[0]
+                if len(routes) > 1 and fresh["fallbacks_used"] < 1:
+                    return "fallback", routes[1]
+                reason = "provider_error"
+            else:
+                reason = "invalid_output" if error.kind == "invalid_output" else "configuration_error"
+            conn.execute("UPDATE steps SET state = 'failed', error_code = ?, lease_token = NULL, lease_expires = NULL WHERE step_id = ?",
+                         (error.code, step["step_id"]))
+            task = conn.execute("SELECT state FROM tasks WHERE task_id = ?", (step["task_id"],)).fetchone()
+            if task["state"] in ("queued", "running", "reconciling"):
+                self._touch(conn, step["task_id"], state="paused", pause_reason=reason)
+            return None
+
+    def run_next(self, executor):
+        """Claim one pending step and drive it to a checkpoint. False when nothing is runnable."""
+        step = self._claim()
+        if step is None:
+            return False
+        self._fault("before_reserve")
+        stop = self._renewer(step)
+        try:
+            self._drive(step, executor)
+        finally:
+            stop.set()
+        return True
+
+    def _drive(self, step, executor):
+        routes = executor.routes(step)
+        kind, route = ("recovery" if step["takeovers_used"] > 0 and step["run_attempts"] == 0 else "initial"), routes[0]
+        while True:
+            outcome, attempt_id = self._reserve(step, kind, route)
+            if outcome != "ok":
+                return
+            self._fault("after_reserve")
+            if not self._dispatch(step, attempt_id):
+                return
+            self._fault("after_dispatch")
+            try:
+                output = executor.run(step, route)
+            except ExecutorError as error:
+                failure = error
+            except Exception as error:  # unexpected provider/adapter failure: stop, never improvise
+                failure = ExecutorError("configuration", "executor_failed", type(error).__name__)
+            else:
+                self._fault("before_commit")
+                self._commit_success(step, attempt_id, output)
+                self._fault("after_commit")
+                return
+            following = self._commit_failure(step, attempt_id, failure, routes)
+            if following is None:
+                return
+            kind, route = following

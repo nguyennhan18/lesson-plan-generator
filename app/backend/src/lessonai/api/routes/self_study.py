@@ -1,0 +1,96 @@
+"""Self-study tasks: recovery credential and owner-scoped task API (T05.1 #67)."""
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+
+from lessonai.core import recovery
+from lessonai.core.ownership import require_owner
+from lessonai.core.task_store import StoreBusy
+from lessonai.schemas.self_study_tasks import (
+    ActionRequest, EstimateRequest, EstimateResponse, ReceiptRequest, ReceiptResponse, RecoveryRequest,
+    RecoveryResponse, StepResult, Task, TaskInput, TaskList,
+)
+from lessonai.services.self_study.tasks import TaskConflict, TaskService, TransitionError
+
+router = APIRouter(prefix="/api/v1/self-study", tags=["Self-study"])
+_services = {}
+STATUS = {"task_conflict": 409, "cap_reached": 409, "result_payload_removed": 410, "invalid_request": 422}
+
+
+def get_service():
+    """One service per store file; the first use after a restart reconciles leases the dead process held."""
+    store = recovery.get_store()
+    if store.path not in _services:
+        service = TaskService(store)
+        service.reconcile(startup=True)
+        _services[store.path] = service
+    return _services[store.path]
+
+
+def _http(error):
+    if isinstance(error, TaskConflict):
+        return HTTPException(409, detail={"code": "task_conflict", "message": str(error)})
+    if isinstance(error, TransitionError):
+        return HTTPException(STATUS.get(error.code, 409), detail={"code": error.code, "message": error.message})
+    if isinstance(error, StoreBusy):
+        return HTTPException(503, detail={"code": "store_busy", "message": str(error)})
+    return HTTPException(404, detail={"code": "not_found", "message": "Không tìm thấy trong phạm vi của bạn."})
+
+
+def guarded(call):
+    try:
+        return call()
+    except (TaskConflict, TransitionError, StoreBusy, LookupError) as error:
+        raise _http(error) from None
+
+
+def _targets(targets):
+    return [target.model_dump(mode="json") for target in targets]
+
+
+@router.post("/recovery", response_model=RecoveryResponse)
+def recovery_action(body: RecoveryRequest, request: Request, response: Response, session: str = Depends(require_owner)):
+    if body.action == "enroll":
+        status = recovery.enroll(request, response, session)
+    elif body.action == "bind":
+        status = recovery.bind(request, response, session)
+    else:
+        status = recovery.revoke(response, session)
+    return {"recovery_status": status}
+
+
+@router.post("/tasks/estimate", response_model=EstimateResponse)
+def estimate(body: EstimateRequest, owner: str = Depends(recovery.require_durable_owner)):
+    return guarded(lambda: get_service().estimate(_targets(body.targets)))
+
+
+@router.post("/tasks", response_model=Task, status_code=202)
+def create_task(body: TaskInput, owner: str = Depends(recovery.require_durable_owner)):
+    payload = {"targets": _targets(body.targets), "initial_cap": body.initial_cap, "request_id": str(body.request_id)}
+    return guarded(lambda: get_service().create_task(owner, payload))
+
+
+@router.get("/tasks", response_model=TaskList, response_model_exclude_none=True)
+def list_tasks(cursor: str | None = None, limit: int = 20, owner: str = Depends(recovery.require_durable_owner)):
+    return guarded(lambda: get_service().list_tasks(owner, cursor, limit))
+
+
+@router.get("/tasks/{task_id}", response_model=Task, response_model_exclude_none=True)
+def get_task(task_id: str, owner: str = Depends(recovery.require_durable_owner)):
+    task = guarded(lambda: get_service().get_task(owner, task_id))
+    if task is None:
+        raise _http(LookupError(task_id))
+    return task
+
+
+@router.post("/tasks/{task_id}/actions", response_model=Task, response_model_exclude_none=True)
+def task_action(task_id: str, body: ActionRequest, owner: str = Depends(recovery.require_durable_owner)):
+    return guarded(lambda: get_service().act(owner, task_id, str(body.request_id), body.expected_revision, body.action, body.additional_calls))
+
+
+@router.get("/tasks/{task_id}/results/{result_id}", response_model=StepResult)
+def get_result(task_id: str, result_id: str, owner: str = Depends(recovery.require_durable_owner)):
+    return guarded(lambda: get_service().get_result(owner, task_id, result_id))
+
+
+@router.post("/tasks/{task_id}/results/{result_id}/receipt", response_model=ReceiptResponse)
+def receipt(task_id: str, result_id: str, body: ReceiptRequest, owner: str = Depends(recovery.require_durable_owner)):
+    return guarded(lambda: get_service().receipt(owner, task_id, result_id, body.disposition, body.input_fingerprint))
