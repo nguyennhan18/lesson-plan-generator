@@ -60,6 +60,7 @@ class VisualBlock(Strict):
 class OptionDraft(Strict):
     option_id: str = Field(min_length=1, max_length=40)
     text: str = Field(min_length=1, max_length=500)
+    claim: ClaimSpec | None = None  # optional machine-checkable statement that this option is the answer
 
 
 class QuestionDraft(Strict):

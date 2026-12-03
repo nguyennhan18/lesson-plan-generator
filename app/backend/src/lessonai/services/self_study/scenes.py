@@ -14,6 +14,7 @@ from lessonai.schemas.math_spec_schema import MathClaim, MathFunction
 from lessonai.schemas.self_study_scenes import STAGES, ScenesDraft
 from lessonai.services.math.math_expression import ExpressionError, parse_expression
 from lessonai.services.math.math_spec import verify_claim
+from lessonai.services.self_study.assessment import assess_question, machine_proof
 from lessonai.services.self_study.outline_executor import executor_error, refuse_image_route, text_routes
 from lessonai.services.self_study.tasks import Executor, ExecutorError, StepOutput, fingerprint
 from lessonai.services.visuals.geometry_scene import VisualError, normalize_oxyz_spec, normalize_spec
@@ -62,7 +63,7 @@ def _question_problem(question):
         return "Câu trắc nghiệm cần đúng 4 phương án khác nhau."
     if question.get("answer_option_id") not in ids:
         return "Đáp án không nằm trong các phương án."
-    return None
+    return assess_question(question)[0]
 
 
 def _equivalent_problem(blocks, at):
@@ -113,6 +114,7 @@ def _finish_question(block, base_ids):
     draft = block["question"]
     options = draft.get("options")
     mapping = {option["option_id"]: str(uuid.uuid4()) for option in options or []}
+    proof = assess_question(draft)[1]
     question = {
         "question_id": str(uuid.uuid4()), "kind": draft["question_kind"], "prompt": draft["prompt"], "conditions": draft["conditions"],
         "hints": draft["hints"], "solution_steps": draft["solution_steps"], "evidence": [],
@@ -125,6 +127,8 @@ def _finish_question(block, base_ids):
         question["equivalent_of"] = base_ids[index]
     question["question_fingerprint"] = fingerprint({k: question.get(k) for k in (
         "prompt", "conditions", "options", "answer_option_id", "solution_steps")})
+    if proof:  # only the gate's own result becomes evidence; no proof leaves the list empty (unverified)
+        question["evidence"] = [machine_proof(question["question_id"], question["question_fingerprint"], proof)]
     return {"kind": "question", "question": question}
 
 

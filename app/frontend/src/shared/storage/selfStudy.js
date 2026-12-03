@@ -148,9 +148,18 @@ export async function sealFingerprints(record) {
   const next = clone(record);
   for (const version of next.versions) {
     for (const item of version.items) item.input_fingerprint = await itemFingerprint(item);
+    for (const scene of version.scenes ?? []) {
+      for (const block of scene.blocks ?? []) if (block?.kind === 'question') block.question.question_fingerprint = await questionFingerprint(block.question);
+    }
   }
   return next;
 }
+
+/** Same bytes as the server (tasks.fingerprint): prompt, conditions, ordered options, answer and solution; hints take no part. */
+export const questionFingerprint = question => sha256Hex(canonical({
+  prompt: question.prompt, conditions: question.conditions, options: question.options ?? null,
+  answer_option_id: question.answer_option_id ?? null, solution_steps: question.solution_steps,
+}));
 
 /** A confirmed Dàn ý whose content no longer matches its fingerprints was changed outside the app. */
 export async function assertFingerprints(record) {
@@ -376,5 +385,32 @@ export function removeScene(record, sceneId) {
   const version = sceneVersion(next);
   findScene(version, sceneId);
   version.scenes = version.scenes.filter(scene => scene.scene_id !== sceneId);
+  return next;
+}
+
+/**
+ * Edits the prompt and/or the answer key of one question. Its machine proof is withdrawn at once and is not
+ * restored by editing back: the question has to be verified again as a new version (the fingerprint is
+ * recomputed when the record is saved, so history and evidence of the old text stay with the old text).
+ */
+export function updateQuestion(record, sceneId, questionId, { prompt, answer_option_id }) {
+  const next = clone(record);
+  const scene = findScene(sceneVersion(next), sceneId);
+  const block = scene.blocks.find(entry => entry.kind === 'question' && entry.question.question_id === questionId);
+  if (!block) throw new SelfStudyDataError('Không tìm thấy câu hỏi.');
+  const question = block.question;
+  if (prompt !== undefined) {
+    if (!isFilled(prompt)) throw new SelfStudyDataError('Đề câu hỏi không được để trống.');
+    question.prompt = String(prompt);
+  }
+  if (answer_option_id !== undefined) {
+    if (question.kind !== 'single_choice' || !question.options.some(option => option.option_id === answer_option_id)) throw new SelfStudyDataError('Đáp án phải là một trong bốn phương án.');
+    question.answer_option_id = answer_option_id;
+  }
+  question.evidence = [];
+  scene.origin = 'manual';
+  scene.confirmation = null;
+  if (scene.status !== 'blocked') scene.status = 'needs_review';
+  scene.problems = [...(scene.problems ?? []).filter(text => text !== 'Đã sửa tay, chưa kiểm lại.'), 'Đã sửa tay, chưa kiểm lại.'];
   return next;
 }

@@ -60,13 +60,16 @@ class FakeSceneExecutor(Executor):
         item = step["input"].get("item") or {"title": "Mục"}
         title = item["title"]
         options = [{"option_id": c, "text": f"Phương án {c.upper()}"} for c in "abcd"]
-        def quiz(prompt, **extra):
+        proven = [{**o, "claim": {"function": {"variable": "x", "parameters": [], "expression": "x^2"}, "kind": "derivative",
+                                   "expression": "2*x" if o["option_id"] == "b" else "3*x"}} if o["option_id"] in ("a", "b") else o for o in options]
+
+        def quiz(prompt, choices, **extra):
             return {"kind": "question", "question": {
                 "question_kind": "single_choice", "prompt": prompt, "conditions": [], "hints": ["Gợi ý 1: nhớ lại định nghĩa", "Gợi ý 2: áp dụng công thức"],
-                "solution_steps": ["Bước 1: xác định đại lượng", "Bước 2: thay vào công thức"], "options": options, "answer_option_id": "b", **extra}}
+                "solution_steps": ["Bước 1: xác định đại lượng", "Bước 2: thay vào công thức"], "options": choices, "answer_option_id": "b", **extra}}
         draft = {"title": f"Cảnh: {title}", "stage": "definition", "blocks": [
             {"kind": "text", "text": "; ".join(item.get("points", [])) or title},
-            quiz(f"Câu hỏi về {title}"), quiz(f"Câu tương đương về {title}", equivalent_of_index=1)]}
+            quiz(f"Câu hỏi về {title}", proven), quiz(f"Câu tương đương về {title}", options, equivalent_of_index=1)]}  # first: machine-proved, twin: unverified
         return StepOutput(payload=build_scenes(step, [draft], step["input"].get("scene_id")))
 
 

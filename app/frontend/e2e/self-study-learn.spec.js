@@ -42,7 +42,11 @@ test('Tự tạo và học: gợi ý từng mức, lời giải, câu tương đ
   await quiz.getByLabel('Phương án A').check();
   await quiz.getByRole('button', { name: 'Nộp câu trả lời' }).click();
   await expect(quiz.getByText(/Lượt 1: Phương án A — tự giải, chưa xem lời giải/)).toBeVisible();
-  await expect(quiz.getByText('Chưa chấm điểm ở bước này')).toBeVisible(); // nộp không suy ra đã hiểu
+  await expect(quiz.getByText('Đánh giá: đáp án đã được Cổng toán kiểm chứng.')).toBeVisible();
+  await expect(quiz.getByText(/Lượt 1: .* · Chưa đúng/)).toBeVisible(); // câu đã kiểm chứng mới được chấm
+  const summary = learn.getByRole('region', { name: 'Đánh giá và Luyện tập' });
+  await expect(summary.getByText('0/1 câu đúng ở lần tự giải đầu')).toBeVisible();
+  await expect(summary.getByText(/%/)).toHaveCount(0);
 
   await quiz.getByRole('button', { name: 'Xem lời giải' }).click();
   await expect(quiz.getByLabel('Lời giải')).toBeVisible();
@@ -53,9 +57,12 @@ test('Tự tạo và học: gợi ý từng mức, lời giải, câu tương đ
   await learn.getByRole('button', { name: 'Tiếp' }).click(); // câu kiểm tra lại đã mở khóa
   await expect(learn.getByText('Bước 3/3')).toBeVisible();
   const recheck = learn.getByRole('region', { name: 'Câu kiểm tra lại' });
+  await expect(recheck.getByText('Luyện tập · Đáp án chưa xác minh')).toBeVisible();
   await recheck.getByLabel('Phương án B').check();
   await recheck.getByRole('button', { name: 'Nộp câu trả lời' }).click();
-  await expect(recheck.getByText(/Lượt 1: Phương án B — kiểm tra lại/)).toBeVisible();
+  await expect(recheck.getByText(/Lượt 1: Phương án B — kiểm tra lại$/)).toBeVisible(); // chưa xác minh: không đúng/sai
+  await expect(recheck.getByText(/không chấm đúng\/sai và không tính điểm/)).toBeVisible();
+  await expect(summary.getByText('0/1 câu đúng ở lần tự giải đầu')).toBeVisible(); // luyện tập không vào mẫu số
 
   await learn.getByRole('button', { name: 'Về workspace' }).click();
   await expect(page.getByRole('region', { name: 'Cảnh học' })).toBeVisible();
@@ -88,4 +95,25 @@ test('lịch sử học nằm trong kho riêng, không ghi vào kho nội dung B
     };
   }));
   expect(lessonRows.every(keys => !keys.includes('attempts') && !keys.includes('events'))).toBe(true);
+});
+
+test('sửa câu thu hồi trạng thái đã kiểm chứng: câu về luyện tập, không đủ dữ liệu thì không hiện 0%', async ({ page }) => {
+  await lessonWithScenes(page);
+  await page.getByRole('button', { name: 'Học', exact: true }).click();
+  const learn = page.getByLabel('Học', { exact: true });
+  await learn.getByRole('button', { name: 'Tiếp' }).click();
+  await expect(learn.getByText('Đánh giá: đáp án đã được Cổng toán kiểm chứng.')).toBeVisible();
+  await learn.getByRole('button', { name: 'Về workspace' }).click();
+
+  const card = page.getByRole('listitem', { name: 'Cảnh Cảnh: Sự biến thiên' });
+  await expect(card.getByText('Câu trắc nghiệm · đã kiểm bằng máy')).toBeVisible();
+  await card.getByLabel('Đáp án đúng').first().selectOption({ index: 2 });
+  await expect(card.getByText('Câu trắc nghiệm · đáp án chưa xác minh').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Học', exact: true }).click(); // reopens on the question step
+  await expect(learn.getByText('Luyện tập · Đáp án chưa xác minh')).toBeVisible();
+  await expect(learn.getByRole('region', { name: 'Đánh giá và Luyện tập' }).getByText('Chưa đủ dữ liệu đánh giá')).toBeVisible();
+  await expect(learn.getByText(/\b0%/)).toHaveCount(0);
 });

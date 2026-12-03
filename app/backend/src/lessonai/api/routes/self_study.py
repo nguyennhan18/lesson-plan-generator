@@ -10,6 +10,9 @@ from lessonai.schemas.self_study_tasks import (
 )
 from lessonai.services.self_study.tasks import TaskConflict, TaskService, TransitionError
 
+from lessonai.schemas.self_study_assessment import VerifyRequest, VerifyResponse
+from lessonai.services.self_study.assessment import verify_evidence
+
 router = APIRouter(prefix="/api/v1/self-study", tags=["Self-study"])
 _services = {}
 STATUS = {"task_conflict": 409, "cap_reached": 409, "result_payload_removed": 410, "invalid_request": 422}
@@ -94,3 +97,9 @@ def get_result(task_id: str, result_id: str, owner: str = Depends(recovery.requi
 @router.post("/tasks/{task_id}/results/{result_id}/receipt", response_model=ReceiptResponse)
 def receipt(task_id: str, result_id: str, body: ReceiptRequest, owner: str = Depends(recovery.require_durable_owner)):
     return guarded(lambda: get_service().receipt(owner, task_id, result_id, body.disposition, body.input_fingerprint))
+
+
+@router.post("/assessment/verify", response_model=VerifyResponse)
+def verify_assessment(body: VerifyRequest):
+    """Stateless and LLM-free: `valid` only after the math gate re-proves the claim for this question version."""
+    return verify_evidence(body)

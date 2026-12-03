@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { verifyAssessment } from '../../shared/api/selfStudyApi.js';
+import { questionFingerprint } from '../../shared/storage/selfStudy.js';
 import MathText from '../../shared/math/MathText.jsx';
 import {
-  emptyHistory, learnScenes, learnVersion, loadHistory, moveTo, openHint, openSolution, questionHistory, resolvePosition, saveHistory, submitAttempt, visibleBlocks,
+  assessmentSummary, emptyHistory, learnScenes, learnVersion, loadHistory, moveTo, openHint, openSolution, questionHistory, resolvePosition, saveHistory, submitAttempt, visibleBlocks,
 } from '../../shared/storage/selfStudyHistory.js';
 import '../workbench/workbench.css';
 import './selfStudy.css';
@@ -18,14 +20,14 @@ function Block({ block }) {
   return null;
 }
 
-function Question({ scene, question, history, onChange }) {
+function Question({ scene, question, history, verified, proof, verifying, onChange }) {
   const [choice, setChoice] = useState('');
   const [text, setText] = useState('');
   const [problem, setProblem] = useState('');
   const state = questionHistory(history, question);
   const run = operation => { try { setProblem(''); onChange(operation); } catch (error) { setProblem(messageOf(error)); } };
   const submit = () => run(current => {
-    const next = submitAttempt(current, scene.scene_id, question, question.kind === 'single_choice' ? { option_id: choice } : { text });
+    const next = submitAttempt(current, scene.scene_id, question, question.kind === 'single_choice' ? { option_id: choice } : { text }, { verified });
     setChoice('');
     setText('');
     return next;
@@ -35,6 +37,8 @@ function Question({ scene, question, history, onChange }) {
     <section className="ss-form" aria-label={question.equivalent_of ? 'Câu kiểm tra lại' : 'Câu hỏi'}>
       <h3>{question.equivalent_of ? 'Câu kiểm tra lại (tương đương)' : 'Câu hỏi'}</h3>
       <p><MathText text={question.prompt} /></p>
+      <p className="ss-note">{question.kind !== 'single_choice' ? 'Luyện tập: tự đối chiếu với lời giải.' : verified ? 'Đánh giá: đáp án đã được Cổng toán kiểm chứng.' : 'Luyện tập · Đáp án chưa xác minh'}</p>
+      {verified && proof && <p className="ss-note">{`Máy chỉ chứng minh mệnh đề này: ${proof.statement.kind} của f(${proof.statement.function.variable}) = ${proof.statement.function.expression} là ${proof.statement.expression}. Phạm vi: ${proof.scope}`}</p>}
       {question.conditions.length > 0 && <p className="ss-note">Điều kiện: {question.conditions.join('; ')}</p>}
       {question.kind === 'single_choice'
         ? <fieldset className="ss-field"><legend>Chọn một phương án</legend>
@@ -44,7 +48,7 @@ function Question({ scene, question, history, onChange }) {
           </fieldset>
         : <label className="ss-field">Câu trả lời của bạn<textarea rows={3} value={text} onChange={event => setText(event.target.value)} /></label>}
       <div className="ss-actions">
-        <button type="button" className="wb-btn wb-btn--primary" onClick={submit}>Nộp câu trả lời</button>
+        <button type="button" className="wb-btn wb-btn--primary" disabled={verifying} onClick={submit}>Nộp câu trả lời</button>
         {state.hintsOpened < question.hints.length && <button type="button" className="wb-btn" onClick={() => run(current => openHint(current, scene.scene_id, question, state.hintsOpened))}>{`Mở gợi ý ${state.hintsOpened + 1}`}</button>}
         {!state.solutionOpened && question.solution_steps.length > 0 && <button type="button" className="wb-btn" onClick={() => run(current => openSolution(current, scene.scene_id, question))}>Xem lời giải</button>}
       </div>
@@ -53,13 +57,24 @@ function Question({ scene, question, history, onChange }) {
       {state.solutionOpened && <div aria-label="Lời giải"><strong>Lời giải</strong><ol>{question.solution_steps.map((step, at) => <li key={at}><MathText text={step} /></li>)}</ol></div>}
       {state.attempts.length > 0 && (
         <div aria-label="Lịch sử trả lời">
-          <p className="ss-note">Chưa chấm điểm ở bước này; hãy đối chiếu với lời giải.</p>
+          {!verified && <p className="ss-note">Đáp án chưa xác minh nên không chấm đúng/sai và không tính điểm; hãy đối chiếu với lời giải.</p>}
           <ul className="ss-steps">{state.attempts.map((attempt, at) => (
-            <li key={attempt.attempt_id}>{`Lượt ${at + 1}: ${attempt.response.option_id ? optionText(attempt.response.option_id) : attempt.response.text} — ${attempt.recheck_of ? 'kiểm tra lại' : attempt.solution_seen ? 'trả lời sau khi xem lời giải' : 'tự giải, chưa xem lời giải'}`}</li>
+            <li key={attempt.attempt_id}>{`Lượt ${at + 1}: ${attempt.response.option_id ? optionText(attempt.response.option_id) : attempt.response.text} — ${attempt.recheck_of ? 'kiểm tra lại' : attempt.solution_seen ? 'trả lời sau khi xem lời giải' : 'tự giải, chưa xem lời giải'}${attempt.assessment_at_submission === 'correct' ? ' · Đúng' : attempt.assessment_at_submission === 'incorrect' ? ' · Chưa đúng' : ''}`}</li>
           ))}</ul>
         </div>
       )}
       {state.earlierVersionEntries > 0 && <p className="ss-note">Có {state.earlierVersionEntries} mục lịch sử của phiên bản cũ của câu này; chúng được giữ riêng.</p>}
+    </section>
+  );
+}
+
+function Summary({ summary }) {
+  return (
+    <section className="ss-form" aria-label="Đánh giá và Luyện tập">
+      <p><strong>Đánh giá:</strong> {summary.verified === 0 ? 'Chưa đủ dữ liệu đánh giá'
+        : summary.answered === 0 ? `Chưa trả lời câu đánh giá nào (${summary.verified} câu đã kiểm chứng)`
+          : `${summary.correct}/${summary.answered} câu đúng ở lần tự giải đầu (trên ${summary.verified} câu đã kiểm chứng)`}</p>
+      <p><strong>Luyện tập:</strong> {summary.practiceAttempts} lượt làm, không chấm điểm và không tính vào Đánh giá.</p>
     </section>
   );
 }
@@ -74,6 +89,10 @@ export default function SelfStudyLearn({ record, onClose }) {
   const [note, setNote] = useState('');
   const [saveError, setSaveError] = useState('');
   const [loadError, setLoadError] = useState('');
+  const [verifiedKeys, setVerifiedKeys] = useState(() => new Set());
+  const [verifyNote, setVerifyNote] = useState('');
+  const [proofs, setProofs] = useState({});
+  const [verifying, setVerifying] = useState(true);
   const latest = useRef(null);
   const chain = useRef(Promise.resolve());
 
@@ -86,6 +105,27 @@ export default function SelfStudyLearn({ record, onClose }) {
       setPos({ sceneIndex: where.sceneIndex, stepIndex: where.stepIndex });
       if (where.lost) setNote('Vị trí đã học trước đó không còn trong phiên bản này. Bạn bắt đầu từ đầu.');
     }, error => { setLoadError(messageOf(error)); latest.current = emptyHistory(lessonId, version.version_id); setHistory(latest.current); });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Evidence counts only after the server's math gate re-proves it for this question version; if it cannot be reached, the answer stays unverified.
+  useEffect(() => {
+    const questions = scenes.flatMap(entry => entry.blocks.filter(block => block.kind === 'question').map(block => block.question)).filter(question => question.evidence?.length);
+    let alive = true;
+    (async () => {
+      const keys = new Set();
+      const shown = {};
+      for (const question of questions) {
+        try {
+          // the stored fingerprint must still describe the text on screen; an altered record is never verified
+          if (await questionFingerprint(question) !== question.question_fingerprint) { setVerifyNote('Một câu có nội dung không khớp dấu vân tay đã lưu; câu đó tính là luyện tập.'); continue; }
+          const { evidence } = await verifyAssessment(question);
+          const valid = evidence.find(entry => entry.status === 'valid');
+          if (valid) { keys.add(`${question.question_id}:${question.question_fingerprint}`); shown[question.question_id] = valid; }
+        } catch { if (alive) setVerifyNote('Chưa kiểm tra lại được bằng chứng đáp án với máy chủ; các câu đó tạm tính là luyện tập.'); }
+      }
+      if (alive) { setVerifiedKeys(keys); setProofs(shown); setVerifying(false); }
+    })();
+    return () => { alive = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Show the change at once, then store it; saves run one after another, and a failure never hides the learning screen.
@@ -127,6 +167,8 @@ export default function SelfStudyLearn({ record, onClose }) {
       <main className="ss-main">
         {note && <p className="ss-note" role="status">{note}</p>}
         {saveError && <div className="ss-error" role="alert"><p>{saveError}</p></div>}
+        {verifyNote && <p className="ss-note" role="status">{verifyNote}</p>}
+        {scenes.length > 0 && <Summary summary={assessmentSummary(history, scenes, verifiedKeys)} />}
         {scenes.length === 0 && <p className="ss-note">Chưa có Cảnh nào học được. Dựng Cảnh ở workspace trước.</p>}
         {scene && (
           <>
@@ -139,7 +181,7 @@ export default function SelfStudyLearn({ record, onClose }) {
               <h2>{scene.title}</h2>
               <p className="ss-note">{STAGE_TEXT[scene.stage] ?? ''}{scene.status === 'needs_review' ? ' · Bản nháp, chưa được kiểm hết' : ''}{scene.origin === 'ai' ? ' · Do AI tạo, chưa được giáo viên xác nhận' : ''}</p>
               {block?.kind === 'question'
-                ? <Question key={block.question.question_id} scene={scene} question={block.question} history={history} onChange={change} />
+                ? <Question key={block.question.question_id} scene={scene} question={block.question} history={history} verified={!block.question.equivalent_of && verifiedKeys.has(`${block.question.question_id}:${block.question.question_fingerprint}`)} proof={proofs[block.question.question_id]} verifying={verifying} onChange={change} />
                 : block && <Block block={block} />}
             </article>
             <div className="ss-actions">

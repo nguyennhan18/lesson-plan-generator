@@ -56,9 +56,9 @@ export const solutionSeen = (history, question) => history.events.some(event => 
 /**
  * One submitted answer. `solution_seen` fixes, at submission time, whether the learner had already opened
  * the solution, so "tự giải" and "trả lời sau khi xem lời giải" stay distinguishable. Marking correct or
- * incorrect is not decided here (T08): `assessment_at_submission` stays practice_only.
+ * incorrect only when the caller says the answer is `verified` (the server re-proved it); otherwise it stays practice_only.
  */
-export function submitAttempt(history, sceneId, question, response) {
+export function submitAttempt(history, sceneId, question, response, { verified = false } = {}) {
   const choice = question.kind === 'single_choice';
   if (choice && !question.options.some(option => option.option_id === response?.option_id)) throw new Error('Hãy chọn một phương án.');
   if (!choice && !String(response?.text ?? '').trim()) throw new Error('Hãy viết câu trả lời của bạn trước khi nộp.');
@@ -67,7 +67,8 @@ export function submitAttempt(history, sceneId, question, response) {
     attempt_id: newId(), lesson_id: history.lesson_id, version_id: history.version_id, scene_id: sceneId,
     question_id: question.question_id, question_fingerprint: question.question_fingerprint, submitted_at: now(),
     response: choice ? { option_id: response.option_id } : { text: String(response.text).trim() },
-    assessment_at_submission: 'practice_only', solution_seen: solutionSeen(history, question), evidence_ids: [],
+    assessment_at_submission: verified ? (response.option_id === question.answer_option_id ? 'correct' : 'incorrect') : 'practice_only',
+    solution_seen: solutionSeen(history, question), evidence_ids: verified ? question.evidence.map(entry => entry.evidence_id) : [],
     ...(question.equivalent_of ? { recheck_of: question.equivalent_of } : {}),
   });
   return next;
@@ -170,4 +171,25 @@ export async function saveHistory(history) {
         : new HistorySaveError('unavailable', 'Không lưu được lịch sử học. Bạn vẫn học tiếp được trên màn hình này.'));
     };
   });
+}
+
+/**
+ * Đánh giá vs Luyện tập, recomputed from the evidence that is valid NOW (`verifiedKeys` holds `questionId:fingerprint`).
+ * Only a verified single-choice question enters the assessment; its first unaided graded attempt on the current version counts.
+ * Everything else is practice: attempts are kept, never marked, never in the denominator. No percentage is made up.
+ */
+export function assessmentSummary(history, scenes, verifiedKeys) {
+  const questions = scenes.flatMap(scene => scene.blocks.filter(block => block.kind === 'question').map(block => block.question));
+  const verified = questions.filter(question => question.kind === 'single_choice' && !question.equivalent_of && verifiedKeys.has(`${question.question_id}:${question.question_fingerprint}`));
+  let answered = 0;
+  let correct = 0;
+  for (const question of verified) {
+    // only an attempt recorded as graded, made before the solution was opened, counts; a practice-time attempt is never scored later
+    const first = history.attempts.find(entry => sameQuestion(entry, question) && !entry.recheck_of && !entry.solution_seen && entry.assessment_at_submission !== 'practice_only');
+    if (!first) continue;
+    answered += 1;
+    if (first.response.option_id === question.answer_option_id) correct += 1;
+  }
+  const practiceAttempts = history.attempts.filter(entry => !verified.some(question => sameQuestion(entry, question))).length;
+  return { verified: verified.length, answered, correct, practiceAttempts };
 }

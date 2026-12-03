@@ -2029,6 +2029,48 @@
           }
         }
       }
+    },
+    "/api/v1/self-study/assessment/verify": {
+      "post": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Verify Assessment",
+        "description": "Stateless and LLM-free: `valid` only after the math gate re-proves the claim for this question version.",
+        "operationId": "verify_assessment_api_v1_self_study_assessment_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2424,6 +2466,210 @@
           "max_cap"
         ],
         "title": "EstimateResponse"
+      },
+      "Evidence": {
+        "properties": {
+          "evidence_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Evidence Id"
+          },
+          "question_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Question Id"
+          },
+          "question_fingerprint": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Question Fingerprint"
+          },
+          "issued_at": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Issued At"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "machine_proof",
+              "teacher_confirmation"
+            ],
+            "title": "Kind"
+          },
+          "check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvidenceCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "claim_hash": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claim Hash"
+          },
+          "statement": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
+          },
+          "signer_key_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signer Key Id"
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signature"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "evidence_id",
+          "question_id",
+          "question_fingerprint",
+          "issued_at",
+          "kind"
+        ],
+        "title": "Evidence"
+      },
+      "EvidenceCheck": {
+        "properties": {
+          "function": {
+            "$ref": "#/components/schemas/MathFunction"
+          },
+          "kind": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Kind"
+          },
+          "expression": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Expression"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "function",
+          "kind",
+          "expression"
+        ],
+        "title": "EvidenceCheck"
+      },
+      "EvidenceStatus": {
+        "properties": {
+          "evidence_id": {
+            "type": "string",
+            "title": "Evidence Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "revoked",
+              "unknown"
+            ],
+            "title": "Status"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "statement": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "evidence_id",
+          "status"
+        ],
+        "title": "EvidenceStatus"
       },
       "ExecutionSteps": {
         "properties": {
@@ -4502,6 +4748,48 @@
           "method"
         ],
         "title": "VerificationRecord"
+      },
+      "VerifyRequest": {
+        "properties": {
+          "question_fingerprint": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Question Fingerprint"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/Evidence"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Evidence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "question_fingerprint",
+          "evidence"
+        ],
+        "title": "VerifyRequest"
+      },
+      "VerifyResponse": {
+        "properties": {
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceStatus"
+            },
+            "type": "array",
+            "title": "Evidence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "evidence"
+        ],
+        "title": "VerifyResponse"
       },
       "WorkbenchApprovedOutline": {
         "properties": {

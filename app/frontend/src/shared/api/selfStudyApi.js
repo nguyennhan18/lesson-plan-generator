@@ -68,6 +68,9 @@ export const scenesTarget = ({ lessonId, outlineVersionId, items, sceneId = null
   items: items.map(item => ({ item_id: item.item_id, title: item.title, points: item.points, ...(sceneId ? { scene_id: sceneId } : {}) })),
 });
 
+/** valid | revoked | unknown for each piece of evidence; only `valid` (the math gate re-proved it for THIS question version) counts. */
+export const verifyAssessment = question => call('POST', `${BASE}/assessment/verify`, { question_fingerprint: question.question_fingerprint, evidence: question.evidence });
+
 export const estimate = targets => call('POST', `${BASE}/tasks/estimate`, { targets });
 export const createTask = input => call('POST', `${BASE}/tasks`, input);
 export const listTasks = (limit = 10) => call('GET', `${BASE}/tasks?limit=${limit}`);

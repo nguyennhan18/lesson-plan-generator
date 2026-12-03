@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  activeVersion, addOutlineItem, applyGeneratedScenes, confirmOutline, moveScene, newSelfStudyLesson, removeScene, reopenOutline, updateScene,
+  activeVersion, addOutlineItem, applyGeneratedScenes, confirmOutline, moveScene, newSelfStudyLesson, questionFingerprint, removeScene, reopenOutline, sealFingerprints, updateQuestion, updateScene,
 } from '../src/shared/storage/selfStudy.js';
 import { scenesTarget } from '../src/shared/api/selfStudyApi.js';
 
@@ -88,4 +88,30 @@ test('scenesTarget mang nội dung Mục và, khi tạo lại, đúng một scen
   const target = scenesTarget({ lessonId: 'L', outlineVersionId: 'V', items: [{ item_id: 'i', title: 'T', points: ['p'], extra: 1 }], sceneId: 's' });
   assert.deepEqual(target, { kind: 'scenes', lesson_id: 'L', outline_version_id: 'V', item_ids: ['i'], items: [{ item_id: 'i', title: 'T', points: ['p'], scene_id: 's' }] });
   assert.equal('scene_id' in scenesTarget({ lessonId: 'L', outlineVersionId: 'V', items: [{ item_id: 'i', title: 'T', points: [] }] }).items[0], false);
+});
+
+test('dấu vân tay câu hỏi khớp byte với máy chủ (tiếng Việt, tự luận có options null)', async () => {
+  const choice = { prompt: 'Tính đạo hàm của $x^2$', conditions: ['x thực'], options: [{ option_id: 'a', text: '2x' }, { option_id: 'b', text: 'x²' }], answer_option_id: 'a', solution_steps: ['Áp dụng quy tắc lũy thừa'] };
+  assert.equal(await questionFingerprint({ ...choice, hints: ['bỏ qua'] }), 'ea9b637668bbc992ba857fae7fbd51381e8d6d40b38f3ae0a55db3190735d845');
+  assert.equal(await questionFingerprint({ prompt: 'Tự luận', conditions: [], solution_steps: [] }), '7af855c55bdd92eb9fd1fa50f7e3e1775f68aef3e75ca6728577fcdd3fb8e1ea');
+});
+
+test('sửa đề hoặc đáp án thu hồi bằng chứng, sửa lại về cũ không phục hồi, dấu vân tay mới được ghi khi lưu', async () => {
+  const { record, a } = confirmedLesson();
+  const question = { question_id: 'q', kind: 'single_choice', prompt: 'Đề', conditions: [], hints: [], solution_steps: ['b'], evidence: [{ evidence_id: 'e', question_fingerprint: 'x' }],
+    options: ['a', 'b', 'c', 'd'].map(option_id => ({ option_id, text: option_id })), answer_option_id: 'a', question_fingerprint: '' };
+  let next = applyGeneratedScenes(record, a, [scene('s1', a, 'practice', { blocks: [{ kind: 'question', question }] })]);
+  next = await sealFingerprints(next);
+  const before = activeVersion(next).scenes[0].blocks[0].question.question_fingerprint;
+  next = updateQuestion(next, 's1', 'q', { answer_option_id: 'b' });
+  const edited = activeVersion(next).scenes[0];
+  assert.deepEqual(edited.blocks[0].question.evidence, []);
+  assert.equal(edited.origin, 'manual');
+  next = updateQuestion(next, 's1', 'q', { answer_option_id: 'a' }); // back to the old key
+  assert.deepEqual(activeVersion(next).scenes[0].blocks[0].question.evidence, []); // not restored
+  const changed = updateQuestion(next, 's1', 'q', { prompt: 'Đề mới' });
+  const sealed = await sealFingerprints(changed);
+  assert.notEqual(activeVersion(sealed).scenes[0].blocks[0].question.question_fingerprint, before);
+  assert.throws(() => updateQuestion(next, 's1', 'q', { answer_option_id: 'z' }), /bốn phương án/);
+  assert.throws(() => updateQuestion(next, 's1', 'q', { prompt: ' ' }), /không được để trống/);
 });

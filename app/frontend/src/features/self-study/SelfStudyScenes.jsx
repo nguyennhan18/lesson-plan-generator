@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   applyCompletedStep, connectOnce, createTask, estimate, getResult, getTask, listTasks, scenesTarget, taskAction,
 } from '../../shared/api/selfStudyApi.js';
-import { activeVersion, moveScene, removeScene, updateScene } from '../../shared/storage/selfStudy.js';
+import { activeVersion, moveScene, removeScene, updateQuestion, updateScene } from '../../shared/storage/selfStudy.js';
 import { ACTIVE, PAUSE_TEXT, POLL_MS, STATE_TEXT, STEP_TEXT, messageOf } from './SelfStudyTasks.jsx';
 
 const STAGE_TEXT = { visual: 'Trực quan', definition: 'Định nghĩa / công thức', example: 'Ví dụ có hướng dẫn', practice: 'Luyện cơ bản', application: 'Vận dụng', advanced: 'Nâng cao (tùy chọn)' };
@@ -13,11 +13,10 @@ function BlockView({ block }) {
   if (block.kind === 'worked_example') return <p className="ss-note">Ví dụ: {block.problem} ({block.steps.length} bước)</p>;
   if (block.kind === 'table') return <p className="ss-note">Bảng {block.rows.length} dòng</p>;
   if (block.kind === 'visual') return <p className="ss-note">Hình toán: {block.visual.kind}</p>;
-  if (block.kind === 'question') return <p className="ss-note">Câu hỏi: {block.question.prompt}</p>;
   return null;
 }
 
-function SceneCard({ scene, index, count, disabled, onEdit, onMove, onRemove, onRegenerate }) {
+function SceneCard({ scene, index, count, disabled, onEdit, onEditQuestion, onMove, onRemove, onRegenerate }) {
   const texts = scene.blocks.filter(block => block.kind === 'text').map(block => block.text);
   return (
     <li className="ss-item" aria-label={`Cảnh ${scene.title}`}>
@@ -40,7 +39,23 @@ function SceneCard({ scene, index, count, disabled, onEdit, onMove, onRemove, on
           <textarea rows={3} value={text} onChange={event => onEdit({ texts: texts.map((old, i) => (i === at ? event.target.value : old)) })} />
         </label>
       ))}
-      {scene.blocks.map((block, at) => <BlockView key={at} block={block} />)}
+      {scene.blocks.map((block, at) => (block.kind === 'question'
+        ? (
+          <fieldset className="ss-field" key={at}><legend>{block.question.kind === 'single_choice' ? (block.question.evidence?.length ? 'Câu trắc nghiệm · đã kiểm bằng máy' : 'Câu trắc nghiệm · đáp án chưa xác minh') : 'Câu tự luận'}</legend>
+            <label className="ss-field">Đề câu hỏi
+              <textarea rows={2} value={block.question.prompt} onChange={event => onEditQuestion(block.question.question_id, { prompt: event.target.value })} />
+            </label>
+            {block.question.kind === 'single_choice' && (
+              <label className="ss-field">Đáp án đúng
+                <select value={block.question.answer_option_id} onChange={event => onEditQuestion(block.question.question_id, { answer_option_id: event.target.value })}>
+                  {block.question.options.map((option, n) => <option key={option.option_id} value={option.option_id}>{`${'ABCD'[n]}. ${option.text}`}</option>)}
+                </select>
+              </label>
+            )}
+            <p className="ss-note">Sửa đề hoặc đáp án sẽ thu hồi bằng chứng đã kiểm; câu phải được kiểm chứng lại.</p>
+          </fieldset>
+        )
+        : <BlockView key={at} block={block} />))}
     </li>
   );
 }
@@ -241,6 +256,7 @@ export default function SelfStudyScenes({ record, onEdit, onApplyScenes }) {
                   {scenes.map((scene, index) => (
                     <SceneCard key={scene.scene_id} scene={scene} index={index} count={scenes.length} disabled={busy || Boolean(task && ACTIVE.includes(task.state))}
                       onEdit={changes => onEdit(current => updateScene(current, scene.scene_id, changes))}
+                      onEditQuestion={(questionId, changes) => onEdit(current => updateQuestion(current, scene.scene_id, questionId, changes))}
                       onMove={delta => onEdit(current => moveScene(current, scene.scene_id, delta))}
                       onRemove={() => onEdit(current => removeScene(current, scene.scene_id))}
                       onRegenerate={() => ask(targetFor([item], scene.scene_id), 'Tạo lại Cảnh')} />

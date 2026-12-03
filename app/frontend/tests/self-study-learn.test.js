@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  emptyHistory, HistorySaveError, learnScenes, loadHistory, moveTo, openHint, openSolution, questionHistory, resolvePosition, saveHistory, submitAttempt, visibleBlocks,
+  assessmentSummary, emptyHistory, HistorySaveError, learnScenes, loadHistory, moveTo, openHint, openSolution, questionHistory, resolvePosition, saveHistory, submitAttempt, visibleBlocks,
 } from '../src/shared/storage/selfStudyHistory.js';
 import { installFakeIndexedDB } from './helpers/fakeIndexedDB.js';
 
@@ -100,4 +100,41 @@ test('đầy bộ nhớ: báo lỗi rõ, không báo lưu thành công và bản
   await assert.rejects(() => saveHistory(history), error => error instanceof HistorySaveError && error.reason === 'quota');
   assert.equal(history.attempts.length, 1);
   assert.equal((await loadHistory(LESSON, 'v-quota')).attempts.length, 0);
+});
+
+const proved = q => ({ ...q, evidence: [{ evidence_id: `e-${q.question_id}` }] });
+const keyOf = q => `${q.question_id}:${q.question_fingerprint}`;
+
+test('câu đã kiểm chứng được chấm đúng/sai; câu chưa xác minh chỉ ghi lựa chọn, không đúng/sai', () => {
+  const sure = proved(question('v1'));
+  const unsure = question('u1');
+  let history = submitAttempt(emptyHistory(LESSON, 'v1'), 's1', sure, { option_id: 'b' }, { verified: true });
+  history = submitAttempt(history, 's1', sure, { option_id: 'a' }, { verified: true });
+  history = submitAttempt(history, 's1', unsure, { option_id: 'a' });
+  assert.deepEqual(history.attempts.map(entry => [entry.assessment_at_submission, entry.evidence_ids.length]), [['correct', 1], ['incorrect', 1], ['practice_only', 0]]);
+});
+
+test('Đánh giá chỉ tính câu đã kiểm chứng ở lần đầu; luyện tập không vào mẫu số; chưa có câu nào thì không có số', () => {
+  const sure = proved(question('v1'));
+  const unsure = question('u1');
+  const scenes = [scene('s1', 'i1', [{ kind: 'question', question: sure }, { kind: 'question', question: unsure }])];
+  const verifiedKeys = new Set([keyOf(sure)]);
+  let history = emptyHistory(LESSON, 'v1');
+  assert.deepEqual(assessmentSummary(history, scenes, verifiedKeys), { verified: 1, answered: 0, correct: 0, practiceAttempts: 0 });
+  history = submitAttempt(history, 's1', unsure, { option_id: 'a' });
+  history = submitAttempt(history, 's1', sure, { option_id: 'a' }, { verified: true });
+  history = submitAttempt(history, 's1', sure, { option_id: 'b' }, { verified: true });
+  assert.deepEqual(assessmentSummary(history, scenes, verifiedKeys), { verified: 1, answered: 1, correct: 0, practiceAttempts: 1 });
+  assert.deepEqual(assessmentSummary(history, scenes, new Set()), { verified: 0, answered: 0, correct: 0, practiceAttempts: 3 }); // proof withdrawn: all practice, no denominator
+});
+
+test('lượt làm lúc chưa xác minh không bị chấm lại sau này; lượt sau khi xem lời giải không tính là tự giải', () => {
+  const sure = proved(question('v1'));
+  const scenes = [scene('s1', 'i1', [{ kind: 'question', question: sure }])];
+  const keys = new Set([keyOf(sure)]);
+  let history = submitAttempt(emptyHistory(LESSON, 'v1'), 's1', sure, { option_id: 'a' }); // sent before verification finished
+  assert.deepEqual(assessmentSummary(history, scenes, keys), { verified: 1, answered: 0, correct: 0, practiceAttempts: 0 });
+  history = openSolution(history, 's1', sure);
+  history = submitAttempt(history, 's1', sure, { option_id: 'b' }, { verified: true }); // after the solution: not a first unaided try
+  assert.equal(assessmentSummary(history, scenes, keys).answered, 0);
 });
