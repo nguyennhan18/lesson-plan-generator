@@ -146,3 +146,54 @@ test('Xác nhận chuyên môn gắn nội dung: Learn tách nguồn AI khỏi d
   await card.getByRole('button', { name: 'Xác nhận chuyên môn Cảnh Cảnh: Sự biến thiên' }).click(); // duyệt lại đúng bản mới
   await expect(card.getByText(/Giáo viên đã duyệt bản này lúc/)).toBeVisible();
 });
+
+test('đồ thị trong Learn: xác nhận đề bài trước, máy chỉ kiểm một mệnh đề, hai trạng thái tách biệt và sửa đề thì kết quả thuộc đề cũ', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Soạn Dàn ý tự học' }).click();
+  await page.getByRole('button', { name: 'Bài học mới' }).click();
+  await page.getByLabel('Tên Bài học').fill('Hàm bậc hai');
+  await page.getByRole('button', { name: 'Thêm Mục' }).click();
+  await page.getByLabel('Tiêu đề Mục 1').fill('Đồ thị hàm bậc hai');
+  await page.getByRole('button', { name: 'Xác nhận Dàn ý' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
+  const panel = page.getByRole('region', { name: 'Cảnh học' });
+  await panel.getByRole('button', { name: 'Xem số lượt dự kiến cho Cảnh' }).click();
+  await panel.getByRole('button', { name: 'Xác nhận và tạo Cảnh' }).click();
+  await panel.getByRole('button', { name: 'Áp dụng Cảnh AI' }).click({ timeout: 15000 });
+  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
+  await page.getByRole('button', { name: 'Học', exact: true }).click();
+  const learn = page.getByLabel('Học', { exact: true });
+  await learn.getByRole('button', { name: 'Tiếp' }).click();
+  const check = learn.getByRole('region', { name: 'Kiểm tra bằng máy' });
+
+  await expect(check.getByRole('button', { name: 'Kiểm tra bằng máy' })).toBeDisabled(); // chưa xác nhận đề bài
+  await check.getByRole('button', { name: 'Xác nhận đề bài' }).click();
+  await expect(check.getByText('Hãy ghi miền xét')).toBeVisible(); // miền xét không được tự suy ra
+  await check.getByLabel('Miền xét').fill('ℝ');
+  await check.getByRole('button', { name: 'Xác nhận đề bài' }).click();
+  await expect(check.getByText('Đã xác nhận đề bài (bởi bạn, không phải giáo viên duyệt).')).toBeVisible();
+  await expect(check.getByText('Chưa kiểm tra bằng máy.')).toBeVisible(); // xác nhận đề bài chưa phải kết quả đã kiểm chứng
+
+  await check.getByLabel('Kết quả của bạn').fill('3*x');
+  await check.getByRole('button', { name: 'Kiểm tra bằng máy' }).click();
+  await expect(check.getByText(/Máy chứng minh kết quả này sai/)).toBeVisible();
+  await check.getByLabel('Kết quả của bạn').fill('2*x');
+  await check.getByRole('button', { name: 'Kiểm tra bằng máy' }).click();
+  await expect(check.getByText(/Kết quả đã được máy kiểm chứng\. Chỉ mệnh đề này: derivative = 2\*x/)).toBeVisible();
+  await expect(check.getByText('Đã xác nhận đề bài (bởi bạn, không phải giáo viên duyệt).')).toBeVisible();
+
+  await check.getByLabel('Hàm số f(x)').fill('x^3'); // sửa đề: kết quả cũ không còn thuộc đề này
+  await expect(check.getByText('Chưa xác nhận đề bài.')).toBeVisible();
+  await expect(check.getByText(/thuộc đề bài cũ/)).toBeVisible();
+  await expect(check.getByRole('button', { name: 'Kiểm tra bằng máy' })).toBeDisabled();
+
+  await check.getByLabel('Hàm số f(x)').fill('x^2'); // về đề cũ đã xác nhận: giữ nguyên xác nhận và kết quả
+  await expect(check.getByText('Đã xác nhận đề bài (bởi bạn, không phải giáo viên duyệt).')).toBeVisible();
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Soạn Dàn ý tự học' }).click();
+  await page.getByRole('button', { name: 'Hàm bậc hai' }).click();
+  await page.getByRole('button', { name: 'Học', exact: true }).click();
+  await expect(check.getByText('Đã xác nhận đề bài (bởi bạn, không phải giáo viên duyệt).')).toBeVisible(); // còn sau khi tải lại
+  await expect(check.getByText(/Kết quả đã được máy kiểm chứng/)).toBeVisible();
+});

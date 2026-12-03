@@ -69,7 +69,8 @@ class FakeSceneExecutor(Executor):
                 "solution_steps": ["Bước 1: xác định đại lượng", "Bước 2: thay vào công thức"], "options": choices, "answer_option_id": "b", **extra}}
         draft = {"title": f"Cảnh: {title}", "stage": "definition", "blocks": [
             {"kind": "text", "text": "; ".join(item.get("points", [])) or title},
-            quiz(f"Câu hỏi về {title}", proven), quiz(f"Câu tương đương về {title}", options, equivalent_of_index=1)]}  # first: machine-proved, twin: unverified
+            *([{"kind": "visual", "visual": {"kind": "graph", "data": {"expression": "x^2", "domain": ""}}}] if "đồ thị" in title.lower() else []),
+            quiz(f"Câu hỏi về {title}", proven), quiz(f"Câu tương đương về {title}", options, equivalent_of_index=2 if "đồ thị" in title.lower() else 1)]}  # first: machine-proved, twin: unverified
         return StepOutput(payload=build_scenes(step, [draft], step["input"].get("scene_id")))
 
 

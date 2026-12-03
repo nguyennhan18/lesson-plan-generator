@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { verifyAssessment, verifyConfirmations } from '../../shared/api/selfStudyApi.js';
+import { verifyAssessment, verifyClaim, verifyConfirmations } from '../../shared/api/selfStudyApi.js';
 import { questionFingerprint, reviewState, sceneFingerprint } from '../../shared/storage/selfStudy.js';
+import { checkLabel, checkState, CLAIM_KINDS, confirmProblem, problemFingerprint, recordCheck } from '../../shared/storage/machineCheck.js';
 import MathText from '../../shared/math/MathText.jsx';
 import {
   assessmentSummary, emptyHistory, learnScenes, learnVersion, loadHistory, moveTo, openHint, openSolution, questionHistory, resolvePosition, saveHistory, submitAttempt, visibleBlocks,
@@ -64,6 +65,48 @@ function Question({ scene, question, history, verified, proof, verifying, onChan
         </div>
       )}
       {state.earlierVersionEntries > 0 && <p className="ss-note">Có {state.earlierVersionEntries} mục lịch sử của phiên bản cũ của câu này; chúng được giữ riêng.</p>}
+    </section>
+  );
+}
+
+/** A function figure: the learner confirms the problem first; then the gate checks one claim. Two separate statuses. */
+function MachineCheck({ scene, blockIndex, block, history, onChange }) {
+  const data = block.visual.data ?? {};
+  // reopening shows the problem the learner last confirmed (their own words), not the figure's defaults
+  const [problem, setProblem] = useState(() => checkState(history, scene.scene_id, blockIndex, '').problem
+    ?? { expression: String(data.expression ?? ''), domain: String(data.domain ?? ''), conditions: String(data.conditions ?? '') });
+  const [fingerprint, setFingerprint] = useState('');
+  const [kind, setKind] = useState('derivative');
+  const [label, setLabel] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { let alive = true; problemFingerprint(problem).then(value => { if (alive) setFingerprint(value); }); return () => { alive = false; }; }, [problem]);
+  const state = checkState(history, scene.scene_id, blockIndex, fingerprint);
+  const result = checkLabel(state);
+  const edit = field => event => setProblem({ ...problem, [field]: event.target.value });
+  const check = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const claim = await verifyClaim({ expression: problem.expression.trim(), kind, label: label.trim() });
+      onChange(current => recordCheck(current, scene.scene_id, blockIndex, fingerprint, { kind, expression: label.trim() }, claim));
+    } catch (failure) { setError(`${messageOf(failure)} Đề bài bạn đã xác nhận vẫn được giữ.`); } finally { setBusy(false); }
+  };
+  return (
+    <section className="ss-form" aria-label="Kiểm tra bằng máy">
+      <h3>Đồ thị hàm số</h3>
+      <label className="ss-field">Hàm số f(x)<input value={problem.expression} onChange={edit('expression')} /></label>
+      <label className="ss-field">Miền xét<input value={problem.domain} placeholder="ví dụ ℝ" onChange={edit('domain')} /></label>
+      <label className="ss-field">Điều kiện (nếu có)<input value={problem.conditions} onChange={edit('conditions')} /></label>
+      <p className="ss-note" aria-label="Trạng thái đề bài">{state.confirmed ? 'Đã xác nhận đề bài (bởi bạn, không phải giáo viên duyệt).' : 'Chưa xác nhận đề bài.'}</p>
+      <button type="button" className="wb-btn" disabled={!fingerprint} onClick={() => { try { setError(''); onChange(current => confirmProblem(current, scene.scene_id, blockIndex, problem, fingerprint)); } catch (failure) { setError(messageOf(failure)); } }}>Xác nhận đề bài</button>
+      <label className="ss-field">Mệnh đề cần máy kiểm tra
+        <select value={kind} disabled={!state.confirmed} onChange={event => setKind(event.target.value)}>{CLAIM_KINDS.map(entry => <option key={entry.kind} value={entry.kind}>{entry.label}</option>)}</select>
+      </label>
+      <label className="ss-field">Kết quả của bạn<input value={label} disabled={!state.confirmed} placeholder={CLAIM_KINDS.find(entry => entry.kind === kind)?.example} onChange={event => setLabel(event.target.value)} /></label>
+      <button type="button" className="wb-btn wb-btn--primary" disabled={!state.confirmed || busy || !label.trim()} title={state.confirmed ? undefined : 'Xác nhận đề bài trước khi nhờ máy kiểm tra'} onClick={check}>Kiểm tra bằng máy</button>
+      <p className={result.verified ? 'ss-note' : 'ss-note'} aria-label="Trạng thái kiểm chứng">{result.text}</p>
+      {error && <p className="ss-error" role="alert">{error}</p>}
     </section>
   );
 }
@@ -200,7 +243,9 @@ export default function SelfStudyLearn({ record, onClose }) {
               <h2>{scene.title}</h2>
               <p className="ss-note">{STAGE_TEXT[scene.stage] ?? ''}{scene.status === 'needs_review' ? ' · Bản nháp, chưa được kiểm hết' : ''}</p>
               <p className="ss-note" aria-label="Nguồn gốc và duyệt">{`Nguồn: ${scene.origin === 'ai' ? 'AI tạo' : scene.origin === 'manual' ? 'đã sửa tay' : 'nhập từ bài cũ'} · ${reviewText(scene, approved[scene.scene_id])}`}</p>
-              {block?.kind === 'question'
+              {block?.kind === 'visual' && ['graph', 'bbt'].includes(block.visual.kind) && block.visual.data?.expression
+                ? <MachineCheck key={`${scene.scene_id}-${scene.blocks.indexOf(block)}`} scene={scene} blockIndex={scene.blocks.indexOf(block)} block={block} history={history} onChange={change} />
+                : block?.kind === 'question'
                 ? <Question key={block.question.question_id} scene={scene} question={block.question} history={history} verified={!block.question.equivalent_of && verifiedKeys.has(`${block.question.question_id}:${block.question.question_fingerprint}`)} proof={proofs[block.question.question_id]} verifying={verifying} onChange={change} />
                 : block && <Block block={block} />}
             </article>

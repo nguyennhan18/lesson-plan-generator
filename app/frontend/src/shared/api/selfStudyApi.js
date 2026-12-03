@@ -76,6 +76,14 @@ export const createConfirmation = ({ scope, lessonId, versionId, subjectId, cont
   call('POST', `${BASE}/confirmations`, { scope, lesson_id: lessonId, version_id: versionId, subject_id: subjectId, content_fingerprint: contentFingerprint });
 export const verifyConfirmations = items => call('POST', `${BASE}/confirmations/verify`, { items });
 
+/** The existing math gate (#20), unchanged: one claim about the confirmed function, one status back. */
+export async function verifyClaim({ expression, kind, label }) {
+  const { claims } = await call('POST', '/api/v1/math-spec/verify', {
+    function: { variable: 'x', parameters: [], expression }, claims: [{ id: 'learn-check', kind, expression: label }],
+  });
+  return claims[0];
+}
+
 export const estimate = targets => call('POST', `${BASE}/tasks/estimate`, { targets });
 export const createTask = input => call('POST', `${BASE}/tasks`, input);
 export const listTasks = (limit = 10) => call('GET', `${BASE}/tasks?limit=${limit}`);
