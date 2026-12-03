@@ -137,10 +137,14 @@ class TaskService:
 
     def list_tasks(self, owner_id, cursor=None, limit=20):
         limit = max(1, min(int(limit), 100))
+        try:
+            before = int(cursor) if cursor else 2**62
+        except ValueError:
+            raise TransitionError("invalid_request", "Con trỏ phân trang không hợp lệ.") from None
         with self.store.read() as conn:
             rows = conn.execute(
                 "SELECT * FROM tasks WHERE owner_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?",
-                (owner_id, int(cursor) if cursor else 2**62, limit + 1)).fetchall()
+                (owner_id, before, limit + 1)).fetchall()
             page = rows[:limit]
             result = {"items": [self._task_dict(conn, row) for row in page]}
             if len(rows) > limit:
@@ -295,7 +299,7 @@ class TaskService:
             rows = conn.execute("SELECT * FROM steps WHERE state = 'in_flight'").fetchall()
             for step in rows:
                 dead = step["lease_expires"] is None or step["lease_expires"] <= now
-                if startup and step["lease_boot"] != self.boot_id:
+                if startup and step["lease_boot"] != self.boot_id and not self._owner_alive(step):
                     dead = True
                 if not dead:
                     continue
@@ -321,6 +325,21 @@ class TaskService:
                 if live and not startup:
                     continue
                 self._settle_task(conn, task["task_id"])
+
+    @staticmethod
+    def _owner_alive(step):
+        """A lease of another service object is live only if its process still exists. The same pid
+        with another boot id is a previous object of this process (a restart), so it is dead."""
+        pid = step["lease_pid"]
+        if not pid or pid == os.getpid():
+            return False
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True  # exists, owned by someone else
+        return True
 
     def _settle_task(self, conn, task_id):
         """completed if every step is, queued if work remains, else leave the state alone."""
@@ -359,9 +378,12 @@ class TaskService:
 
         def beat():
             while not stop.wait(self.lease_ttl / 3):
-                with self.store.txn() as conn:
-                    conn.execute("UPDATE steps SET lease_expires = ? WHERE step_id = ? AND lease_token = ? AND state = 'in_flight'",
-                                 (self.clock() + self.lease_ttl, step["step_id"], step["lease_token"]))
+                try:
+                    with self.store.txn() as conn:
+                        conn.execute("UPDATE steps SET lease_expires = ? WHERE step_id = ? AND lease_token = ? AND state = 'in_flight'",
+                                     (self.clock() + self.lease_ttl, step["step_id"], step["lease_token"]))
+                except Exception:  # a busy store must not end the heartbeat; the next beat retries
+                    continue
         thread = threading.Thread(target=beat, daemon=True)
         if self.heartbeat:
             thread.start()
@@ -413,9 +435,12 @@ class TaskService:
                              (utc_now(), attempt_id))
                 return True
             # Certain not to have been sent: close the attempt and give the call back.
-            conn.execute("UPDATE attempts SET state = 'failed', finished_at = ?, error_code = 'aborted_before_dispatch' WHERE attempt_id = ? AND state = 'reserved'",
-                         (utc_now(), attempt_id))
-            conn.execute("UPDATE tasks SET used = used - 1 WHERE task_id = ? AND used > 0", (step["task_id"],))
+            closed = conn.execute("UPDATE attempts SET state = 'failed', finished_at = ?, error_code = 'aborted_before_dispatch' WHERE attempt_id = ? AND state = 'reserved'",
+                                  (utc_now(), attempt_id)).rowcount
+            if closed:  # reconcile may already have made it `unknown`: that call stays counted
+                task = conn.execute("SELECT used FROM tasks WHERE task_id = ?", (step["task_id"],)).fetchone()
+                if task["used"] > 0:
+                    self._touch(conn, step["task_id"], used=task["used"] - 1)
             self._release(conn, step)
             self._settle_task(conn, step["task_id"])
             return False
@@ -480,10 +505,11 @@ class TaskService:
             routes = executor.routes(step)
             if not routes:
                 raise ExecutorError("configuration", "llm_configuration_error", "Không có tuyến nhà cung cấp khả dụng.")
-        except ExecutorError as error:  # nothing was reserved or sent: stop without spending a call
+        except Exception as error:  # nothing was reserved or sent: stop without spending a call
+            code = error.code if isinstance(error, ExecutorError) else "executor_failed"
             with self.store.txn() as conn:
                 if self._holds(conn, step):
-                    self._fail_step(conn, step, error.code, "configuration_error")
+                    self._fail_step(conn, step, code, "configuration_error")
             return
         kind, route = ("recovery" if step["takeovers_used"] > 0 and step["run_attempts"] == 0 else "initial"), routes[0]
         while True:

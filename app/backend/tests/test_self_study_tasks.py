@@ -1,4 +1,5 @@
 """T05.1 (#67): durable tasks, lease fencing, budget and recovery on a real SQLite file, fake provider."""
+import os
 import sqlite3
 import threading
 import time
@@ -469,3 +470,59 @@ def test_migration_backs_up_the_old_file_and_failed_migration_opens_nothing(tmp_
     assert check.execute("PRAGMA user_version").fetchone() == (0,)
     assert check.execute("SELECT name FROM sqlite_master WHERE name='ok'").fetchall() == []
     check.close()
+
+
+def test_startup_reconcile_does_not_steal_the_live_lease_of_another_process(store, monkeypatch):
+    first = TaskService(store)
+    owner = new_owner(first)
+    task = first.create_task(owner, outline_input())
+    claimed = first._claim()
+    assert claimed is not None
+    with store.txn() as conn:  # the step belongs to another, still running, process
+        conn.execute("UPDATE steps SET lease_pid = ?", (os.getpid() + 1,))
+    monkeypatch.setattr(os, "kill", lambda pid, sig: None)  # that pid exists
+    TaskService(store).reconcile(startup=True)
+    assert first.get_task(owner, task["task_id"])["steps"][0]["state"] == "in_flight"
+
+    def gone(pid, sig):
+        raise ProcessLookupError
+
+    monkeypatch.setattr(os, "kill", gone)
+    TaskService(store).reconcile(startup=True)
+    assert first.get_task(owner, task["task_id"])["steps"][0]["state"] == "pending"
+
+
+def test_an_aborted_dispatch_does_not_refund_a_call_reconcile_already_marked_unknown(store):
+    service = TaskService(store)
+    owner = new_owner(service)
+    task = service.create_task(owner, outline_input())
+    step = service._claim()
+    outcome, attempt_id = service._reserve(step, "initial", Route("fake", "primary"))
+    assert outcome == "ok"
+    TaskService(store).reconcile(startup=True)  # the lease is declared dead; the attempt becomes unknown
+    assert service._dispatch(step, attempt_id) is False
+    after = service.get_task(owner, task["task_id"])
+    assert after["budget"]["used"] == 1
+    assert [a["state"] for a in service.list_attempts(task["task_id"])] == ["unknown"]
+
+
+def test_a_failing_routes_lookup_pauses_the_task_instead_of_looping(store):
+    service = TaskService(store)
+    owner = new_owner(service)
+    task = service.create_task(owner, outline_input())
+
+    class Broken(FakeProvider):
+        def routes(self, step):
+            raise RuntimeError("cấu hình nhà cung cấp hỏng")
+
+    service.run_next(Broken())
+    paused = service.get_task(owner, task["task_id"])
+    assert (paused["state"], paused["pause_reason"], paused["budget"]["used"]) == ("paused", "configuration_error", 0)
+    assert service.run_next(Broken()) is False
+
+
+def test_a_non_numeric_list_cursor_is_a_structured_error(service):
+    owner = new_owner(service)
+    with pytest.raises(TransitionError) as caught:
+        service.list_tasks(owner, cursor="khong-phai-so")
+    assert caught.value.code == "invalid_request"

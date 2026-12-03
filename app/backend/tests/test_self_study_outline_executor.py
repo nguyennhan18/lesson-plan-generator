@@ -61,6 +61,7 @@ def test_run_pins_the_route_makes_a_single_text_only_call_and_returns_outline_it
     (call,) = gateway.calls
     assert (call["task_type"], call["single_attempt"], call["model_provider"], call["model_id"]) == ("outline", True, "google", "gemini-text-a")
     assert not {"tools", "response_modalities", "image"} & set(call)
+    assert call["pin_strict"] is True
     assert "kiểm tra nền tảng" in call["prompt"].lower() or "foundation" in call["prompt"].lower()
     titles = [item["title"] for item in output.payload]
     assert titles == ["Kiểm tra nền tảng", "Quy tắc dây chuyền"]
@@ -164,3 +165,15 @@ def test_no_code_path_in_the_backend_can_generate_images():
             if pattern.search(line):
                 hits.append(f"{path.relative_to(root)}:{number}: {line.strip()}")
     assert hits == []
+
+
+def test_a_pinned_model_that_cannot_be_used_is_refused_instead_of_answered_by_another_model(monkeypatch):
+    from lessonai.llm.gateway import LLMGateway, ProviderRoute
+
+    gateway = LLMGateway()
+    gateway.gemini_key = "khong-phai-khoa-that"
+    gateway._dead_models = {"google:da-chet"}
+    monkeypatch.setattr(gateway, "get_active_routes", lambda task: [ProviderRoute("google", "model-khac", api_key="k")])
+    with pytest.raises(ValueError, match="model đã chọn không dùng được"):
+        gateway.generate_structured(prompt="p", system_prompt="s", response_schema=dict, task_type="outline",
+                                    model_provider="google", model_id="da-chet", single_attempt=True, pin_strict=True)

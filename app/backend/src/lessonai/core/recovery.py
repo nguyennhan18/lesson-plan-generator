@@ -45,17 +45,22 @@ def owner_of_session(store, session_token):
     with store.read() as conn:
         row = conn.execute(
             "SELECT o.owner_id FROM session_links l JOIN owners o ON o.owner_id = l.owner_id"
-            " WHERE l.session_hash = ? AND o.revoked_at IS NULL", (digest(session_token),)).fetchone()
+            " WHERE l.session_hash = ? AND o.revoked_at IS NULL AND (o.expires_at IS NULL OR o.expires_at > ?)",
+            (digest(session_token), time.time())).fetchone()
     return row["owner_id"] if row else None
 
 
 def enroll(request: Request, response: Response, session_token: str):
     store = get_store()
-    if owner_of_session(store, session_token):
-        return "enrolled"  # a second tab on the same session gets the same link, not a second owner
     credential = secrets.token_urlsafe(32)
     owner_id = new_id()
     with store.txn() as conn:
+        linked = conn.execute(
+            "SELECT 1 FROM session_links l JOIN owners o ON o.owner_id = l.owner_id"
+            " WHERE l.session_hash = ? AND o.revoked_at IS NULL AND (o.expires_at IS NULL OR o.expires_at > ?)",
+            (digest(session_token), time.time())).fetchone()
+        if linked:  # a second tab on the same session gets the same link, not a second owner
+            return "enrolled"
         conn.execute("INSERT INTO owners (owner_id, recovery_hash, created_at, expires_at) VALUES (?, ?, ?, ?)",
                      (owner_id, digest(credential), utc_now(), time.time() + TTL_SECONDS))
         conn.execute("INSERT OR REPLACE INTO session_links (session_hash, owner_id, created_at) VALUES (?, ?, ?)",

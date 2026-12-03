@@ -79,7 +79,7 @@ class OutlineExecutor(Executor):
         try:
             draft = OutlineDraft.model_validate(self.gateway.generate_structured(
                 prompt=prompt, system_prompt=SYSTEM_PROMPT, response_schema=OutlineDraft, task_type="outline",
-                model_provider=route.provider, model_id=route.model, single_attempt=True,
+                model_provider=route.provider, model_id=route.model, single_attempt=True, pin_strict=True,
                 prompt_name="self_study_outline", prompt_version=PROMPT_VERSION,
             ))
         except ExecutorError:

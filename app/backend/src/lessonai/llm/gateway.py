@@ -461,6 +461,7 @@ class LLMGateway:
         model_id: Optional[str] = None,
         *,
         single_attempt: bool = False,
+        pin_strict: bool = False,
         role_name: Optional[str] = None,
         prompt_name: Optional[str] = None,
         prompt_version: Optional[str] = None,
@@ -483,6 +484,9 @@ class LLMGateway:
                 routes = [ProviderRoute(provider, model_id, api_key=key)] + [
                     route for route in routes if route.model_name != model_id
                 ]
+        if pin_strict and model_id and (not routes or routes[0].model_name != model_id):
+            # The caller (self-study) records and vets exactly this model: never answer with another one.
+            raise ValueError("Không tìm thấy tuyến LLM khả dụng: model đã chọn không dùng được (thiếu khóa hoặc đã bị loại).")
         if not routes:
             raise ValueError(
                 "Không tìm thấy tuyến LLM khả dụng. Kiểm tra API key, quyền truy cập và danh sách model."
