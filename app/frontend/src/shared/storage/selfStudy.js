@@ -296,3 +296,85 @@ export function setOutlineItems(record, items) {
     version.scenes = version.scenes.filter(scene => kept.has(scene.item_id));
   });
 }
+
+// ---- scenes (T06 #68) ----
+
+export const SCENE_STAGES = ['visual', 'definition', 'example', 'practice', 'application', 'advanced'];
+const stageRank = stage => { const at = SCENE_STAGES.indexOf(stage); return at < 0 ? SCENE_STAGES.length : at; };
+
+function sceneVersion(record) {
+  const version = activeVersion(record);
+  if (!version) throw new SelfStudyDataError('Không tìm thấy phiên bản Bài học đang dùng.');
+  return version;
+}
+
+function findScene(version, sceneId) {
+  const scene = version.scenes.find(entry => entry.scene_id === sceneId);
+  if (!scene) throw new SelfStudyDataError('Không tìm thấy Cảnh.');
+  return scene;
+}
+
+/**
+ * Stores the scenes an AI step returned for one Mục. New scenes go to the end of that Mục's scenes in the
+ * default learning order (a stable sort by stage); scenes already there, and the order the teacher chose,
+ * are never touched. With `replaceSceneId` the one scene is replaced in place; a scene the teacher edited
+ * (origin "manual") is kept unless `force` says the teacher chose to replace it.
+ */
+export function applyGeneratedScenes(record, itemId, scenes, { replaceSceneId = null, force = false } = {}) {
+  const next = clone(record);
+  const version = sceneVersion(next);
+  if (!version.items.some(item => item.item_id === itemId)) throw new SelfStudyDataError('Mục của kết quả không còn trong Dàn ý nên chưa áp dụng.');
+  for (const scene of scenes) if (!isRecord(scene) || scene.item_id !== itemId || !isFilled(scene.scene_id)) throw new SelfStudyDataError('Kết quả Cảnh không khớp Mục đã yêu cầu.');
+  if (replaceSceneId) {
+    const at = version.scenes.findIndex(entry => entry.scene_id === replaceSceneId);
+    if (at < 0) throw new SelfStudyDataError('Cảnh cần thay không còn tồn tại.');
+    if (version.scenes[at].origin === 'manual' && !force) throw new SelfStudyDataError('Cảnh này đã được sửa tay nên không bị thay. Chọn thay thế rõ ràng nếu muốn.');
+    if (scenes.length !== 1) throw new SelfStudyDataError('Cần đúng một Cảnh để thay.');
+    version.scenes[at] = { ...scenes[0], scene_id: replaceSceneId };
+    return next;
+  }
+  const known = new Set(version.scenes.map(scene => scene.scene_id));
+  const fresh = scenes.filter(scene => !known.has(scene.scene_id)).sort((a, b) => stageRank(a.stage) - stageRank(b.stage));
+  const last = version.scenes.reduce((index, scene, at) => (scene.item_id === itemId ? at : index), -1);
+  version.scenes.splice(last < 0 ? version.scenes.length : last + 1, 0, ...fresh);
+  return next;
+}
+
+/** A hand edit keeps the scene (origin "manual"), drops any confirmation tied to the old content and asks for a re-check. */
+export function updateScene(record, sceneId, { title, texts }) {
+  const next = clone(record);
+  const scene = findScene(sceneVersion(next), sceneId);
+  if (title !== undefined) scene.title = String(title);
+  if (texts) {
+    let at = 0;
+    for (const block of scene.blocks) if (block.kind === 'text' && at < texts.length) block.text = String(texts[at++]);
+  }
+  scene.origin = 'manual';
+  scene.confirmation = null;
+  if (scene.status !== 'blocked') scene.status = 'needs_review';
+  scene.problems = [...(scene.problems ?? []).filter(text => text !== 'Đã sửa tay, chưa kiểm lại.'), 'Đã sửa tay, chưa kiểm lại.'];
+  return next;
+}
+
+/** Moves a scene inside its Mục. Manual order is final: nothing re-applies the default order later. */
+export function moveScene(record, sceneId, delta) {
+  const next = clone(record);
+  const version = sceneVersion(next);
+  const scene = findScene(version, sceneId);
+  const mates = version.scenes.filter(entry => entry.item_id === scene.item_id);
+  const from = mates.indexOf(scene);
+  const target = mates[from + delta];
+  if (!target) return next;
+  const a = version.scenes.indexOf(scene);
+  const b = version.scenes.indexOf(target);
+  [version.scenes[a], version.scenes[b]] = [version.scenes[b], version.scenes[a]];
+  return next;
+}
+
+export function removeScene(record, sceneId) {
+  const next = clone(record);
+  const version = sceneVersion(next);
+  findScene(version, sceneId);
+  version.scenes = version.scenes.filter(scene => scene.scene_id !== sceneId);
+  return next;
+}

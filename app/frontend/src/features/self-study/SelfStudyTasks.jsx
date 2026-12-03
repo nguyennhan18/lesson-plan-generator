@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  applyCompletedStep, createTask, estimate, listTasks, getResult, getTask, outlineTarget, sendReceipt, startSession, taskAction,
+  applyCompletedStep, createTask, estimate, listTasks, getResult, getTask, outlineTarget, sendReceipt, connectOnce, taskAction,
 } from '../../shared/api/selfStudyApi.js';
 import { activeVersion } from '../../shared/storage/selfStudy.js';
 
-const POLL_MS = 1500;
-const STEP_TEXT = { pending: 'Chưa tạo', in_flight: 'Đang chạy', completed: 'Xong', failed: 'Lỗi', unknown: 'Chưa rõ kết quả', cancelled: 'Đã hủy' };
-const STATE_TEXT = { queued: 'Đang chờ', running: 'Đang chạy', reconciling: 'Đang đối chiếu sau gián đoạn', paused: 'Đã tạm dừng', completed: 'Hoàn tất', cancelled: 'Đã hủy' };
-const PAUSE_TEXT = {
+export const POLL_MS = 1500;
+export const STEP_TEXT = { pending: 'Chưa tạo', in_flight: 'Đang chạy', completed: 'Xong', failed: 'Lỗi', unknown: 'Chưa rõ kết quả', cancelled: 'Đã hủy' };
+export const STATE_TEXT = { queued: 'Đang chờ', running: 'Đang chạy', reconciling: 'Đang đối chiếu sau gián đoạn', paused: 'Đã tạm dừng', completed: 'Hoàn tất', cancelled: 'Đã hủy' };
+export const PAUSE_TEXT = {
   user: 'Bạn đã tạm dừng.',
   cap_reached: 'Đã hết lượt gọi AI trong hạn mức. Cấp thêm lượt rồi bấm Retry.',
   provider_error: 'Nhà cung cấp AI đang lỗi hoặc quá tải. Chưa có nội dung nào bị thay đổi.',
@@ -15,8 +15,8 @@ const PAUSE_TEXT = {
   recovery_exhausted: 'Một lần gọi bị mất dấu. Lượt đó vẫn được tính. Bấm Retry để thử lại.',
   configuration_error: 'Thiếu hoặc sai cấu hình AI (khóa API, model). Kiểm tra rồi bấm Retry.',
 };
-const ACTIVE = ['queued', 'running', 'reconciling'];
-const messageOf = error => error?.message || 'Có lỗi không xác định.';
+export const ACTIVE = ['queued', 'running', 'reconciling'];
+export const messageOf = error => error?.message || 'Có lỗi không xác định.';
 
 /** Assumptions the AI will be given, composed from what the teacher already entered; every line is editable. */
 export function assumptionLines(lesson) {
@@ -51,7 +51,7 @@ export default function SelfStudyTasks({ record, locked, onApplyItems }) {
 
   const connect = useCallback(async options => {
     try {
-      await startSession(options);
+      await connectOnce(options);
       setSession('ready');
       setError('');
       return true;

@@ -42,6 +42,13 @@ export async function startSession({ startNew = false } = {}) {
   }
 }
 
+// Two panels may connect at once on first use; one in-flight call keeps a first visit from enrolling twice.
+let connecting = null;
+export function connectOnce(options) {
+  if (options?.startNew || !connecting) connecting = startSession(options).finally(() => { connecting = null; });
+  return connecting;
+}
+
 // Must produce exactly the bytes the server hashes: sorted keys, compact separators, UTF-8 (tasks.canonical).
 const sortKeys = value => (Array.isArray(value) ? value.map(sortKeys)
   : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sortKeys(value[key])])) : value);
@@ -53,6 +60,12 @@ export async function fingerprintOf(value) {
 
 export const outlineTarget = ({ lessonId, goals, learnerContext, foundationCheck }) => ({
   kind: 'outline', lesson_id: lessonId, goals, learner_context: learnerContext.trim(), foundation_check: Boolean(foundationCheck),
+});
+
+/** `scenes` target: the content of the chosen Mục travels with it (the server never reads the browser's lesson). */
+export const scenesTarget = ({ lessonId, outlineVersionId, items, sceneId = null }) => ({
+  kind: 'scenes', lesson_id: lessonId, outline_version_id: outlineVersionId, item_ids: items.map(item => item.item_id),
+  items: items.map(item => ({ item_id: item.item_id, title: item.title, points: item.points, ...(sceneId ? { scene_id: sceneId } : {}) })),
 });
 
 export const estimate = targets => call('POST', `${BASE}/tasks/estimate`, { targets });
@@ -69,12 +82,13 @@ export const sendReceipt = (taskId, resultId, disposition, inputFingerprint) =>
  * it in the browser, and only then tell the server it was applied. If storing fails nothing is sent and
  * the result stays on the server.
  */
-export async function applyCompletedStep(task, step, saveItems) {
+export async function applyCompletedStep(task, step, saveResult) {
   const result = await getResult(task.task_id, step.result_id);
   const target = task.targets.find(candidate => candidate.kind === step.kind);
-  if (!target || result.input_fingerprint !== step.input_fingerprint || step.input_fingerprint !== await fingerprintOf(target)) {
-    throw new SelfStudyApiError(0, 'stale_result', 'Kết quả không khớp đầu vào đã gửi nên không được áp dụng.');
-  }
-  await saveItems(result.payload);
+  const stale = !target || result.input_fingerprint !== step.input_fingerprint
+    || (step.kind === 'outline' && step.input_fingerprint !== await fingerprintOf(target))
+    || (step.kind === 'scenes' && !target.item_ids.includes(step.item_id));
+  if (stale) throw new SelfStudyApiError(0, 'stale_result', 'Kết quả không khớp đầu vào đã gửi nên không được áp dụng.');
+  await saveResult(result.payload);
   await sendReceipt(task.task_id, step.result_id, 'applied', step.input_fingerprint);
 }

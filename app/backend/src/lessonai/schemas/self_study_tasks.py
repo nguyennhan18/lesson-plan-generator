@@ -19,11 +19,19 @@ class OutlineTarget(Strict):
     foundation_check: bool = False  # T05.2: người học muốn một Mục kiểm tra nền tảng ngắn (không bắt buộc)
 
 
+class ItemRef(Strict):
+    item_id: str
+    title: str
+    points: list[str] = Field(default_factory=list)
+    scene_id: str | None = None  # set to redo exactly one existing scene of the Mục
+
+
 class ScenesTarget(Strict):
     kind: Literal["scenes"]
     lesson_id: UUID
     outline_version_id: UUID
     item_ids: list[str] = Field(min_length=1)
+    items: list[ItemRef] = Field(default_factory=list)  # T06: content of the selected Mục
     source_facts: list[dict] = Field(default_factory=list)
 
 

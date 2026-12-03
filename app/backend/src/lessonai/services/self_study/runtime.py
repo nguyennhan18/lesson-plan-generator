@@ -5,13 +5,14 @@ import threading
 import time
 
 from lessonai.services.self_study.outline_executor import OutlineExecutor
+from lessonai.services.self_study.scenes import SceneExecutor
 from lessonai.services.self_study.tasks import Executor, ExecutorError, Route, StepOutput
 
 logger = logging.getLogger("lessonai.self_study")
 
 
 class CompositeExecutor(Executor):
-    """Routes a step to the executor of its kind. T06 adds the scenes executor here, not a second engine."""
+    """Routes a step to the executor of its kind. One engine; each step kind has its executor."""
 
     def __init__(self, by_kind):
         self.by_kind = by_kind
@@ -48,11 +49,24 @@ class FakeOutlineExecutor(Executor):
         return StepOutput(payload=items, input_tokens=0, output_tokens=0)
 
 
+class FakeSceneExecutor(Executor):
+    """Opt-in test provider for the scenes step: one gated, deterministic scene per Mục. No network."""
+
+    def routes(self, step):
+        return [Route("fake", "scenes-test")]
+
+    def run(self, step, route):
+        from lessonai.services.self_study.scenes import build_scenes
+        item = step["input"].get("item") or {"title": "Mục"}
+        draft = {"title": f"Cảnh: {item['title']}", "stage": "definition", "blocks": [{"kind": "text", "text": "; ".join(item.get("points", [])) or item["title"]}]}
+        return StepOutput(payload=build_scenes(step, [draft], step["input"].get("scene_id")))
+
+
 def build_executor():
     if os.getenv("LESSONAI_SELF_STUDY_PROVIDER") == "fake":
         logger.warning("self-study: using the FAKE test provider; no real model is called")
-        return CompositeExecutor({"outline": FakeOutlineExecutor(float(os.getenv("LESSONAI_SELF_STUDY_FAKE_DELAY", "0")))})
-    return CompositeExecutor({"outline": OutlineExecutor()})
+        return CompositeExecutor({"outline": FakeOutlineExecutor(float(os.getenv("LESSONAI_SELF_STUDY_FAKE_DELAY", "0"))), "scenes": FakeSceneExecutor()})
+    return CompositeExecutor({"outline": OutlineExecutor(), "scenes": SceneExecutor()})
 
 
 class Worker:

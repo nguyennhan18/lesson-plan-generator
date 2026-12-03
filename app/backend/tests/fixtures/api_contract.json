@@ -2688,6 +2688,43 @@
         ],
         "title": "ImageBlock"
       },
+      "ItemRef": {
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "title": "Item Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "points": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Points"
+          },
+          "scene_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "item_id",
+          "title"
+        ],
+        "title": "ItemRef"
+      },
       "LessonActivity": {
         "properties": {
           "activity_number": {
@@ -3434,6 +3471,13 @@
             "type": "array",
             "minItems": 1,
             "title": "Item Ids"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ItemRef"
+            },
+            "type": "array",
+            "title": "Items"
           },
           "source_facts": {
             "items": {

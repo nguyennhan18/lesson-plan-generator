@@ -1,0 +1,256 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  applyCompletedStep, connectOnce, createTask, estimate, getResult, getTask, listTasks, scenesTarget, taskAction,
+} from '../../shared/api/selfStudyApi.js';
+import { activeVersion, moveScene, removeScene, updateScene } from '../../shared/storage/selfStudy.js';
+import { ACTIVE, PAUSE_TEXT, POLL_MS, STATE_TEXT, STEP_TEXT, messageOf } from './SelfStudyTasks.jsx';
+
+const STAGE_TEXT = { visual: 'Trực quan', definition: 'Định nghĩa / công thức', example: 'Ví dụ có hướng dẫn', practice: 'Luyện cơ bản', application: 'Vận dụng', advanced: 'Nâng cao (tùy chọn)' };
+const STATUS_TEXT = { ready: 'Sẵn sàng', needs_review: 'Cần xem lại', blocked: 'Bị chặn' };
+
+function BlockView({ block }) {
+  if (block.kind === 'formula') return <p className="ss-note">Công thức: <code>{block.latex}</code>{block.conditions?.length ? ` (điều kiện: ${block.conditions.join('; ')})` : ''}</p>;
+  if (block.kind === 'worked_example') return <p className="ss-note">Ví dụ: {block.problem} ({block.steps.length} bước)</p>;
+  if (block.kind === 'table') return <p className="ss-note">Bảng {block.rows.length} dòng</p>;
+  if (block.kind === 'visual') return <p className="ss-note">Hình toán: {block.visual.kind}</p>;
+  if (block.kind === 'question') return <p className="ss-note">Câu hỏi: {block.question.prompt}</p>;
+  return null;
+}
+
+function SceneCard({ scene, index, count, disabled, onEdit, onMove, onRemove, onRegenerate }) {
+  const texts = scene.blocks.filter(block => block.kind === 'text').map(block => block.text);
+  return (
+    <li className="ss-item" aria-label={`Cảnh ${scene.title}`}>
+      <div className="ss-item-head">
+        <strong>{STAGE_TEXT[scene.stage] ?? 'Cảnh'}</strong>
+        <span className="ss-status">{STATUS_TEXT[scene.status]}</span>
+        <span className="ss-status">{scene.origin === 'manual' ? 'Đã sửa tay' : 'Bản nháp AI'}</span>
+        <button type="button" className="wb-btn wb-btn--quiet" disabled={index === 0} aria-label={`Đưa Cảnh ${scene.title} lên`} onClick={() => onMove(-1)}>Lên</button>
+        <button type="button" className="wb-btn wb-btn--quiet" disabled={index === count - 1} aria-label={`Đưa Cảnh ${scene.title} xuống`} onClick={() => onMove(1)}>Xuống</button>
+        <button type="button" className="wb-btn wb-btn--quiet" disabled={disabled} aria-label={`Tạo lại Cảnh ${scene.title}`} onClick={onRegenerate}>Tạo lại</button>
+        <button type="button" className="wb-btn wb-btn--quiet" aria-label={`Xóa Cảnh ${scene.title}`} onClick={onRemove}>Xóa</button>
+      </div>
+      {scene.status === 'blocked' && <p className="ss-error" role="alert">Cảnh này bị chặn vì lỗi đã phát hiện; các Cảnh khác vẫn dùng được. {scene.problems.join(' ')}</p>}
+      {scene.status === 'needs_review' && scene.problems?.length > 0 && <p className="ss-note">{scene.problems.join(' ')}</p>}
+      <label className="ss-field">Tên Cảnh
+        <input value={scene.title} onChange={event => onEdit({ title: event.target.value })} />
+      </label>
+      {texts.map((text, at) => (
+        <label className="ss-field" key={at}>{`Nội dung ${at + 1} của Cảnh ${scene.title}`}
+          <textarea rows={3} value={text} onChange={event => onEdit({ texts: texts.map((old, i) => (i === at ? event.target.value : old)) })} />
+        </label>
+      ))}
+      {scene.blocks.map((block, at) => <BlockView key={at} block={block} />)}
+    </li>
+  );
+}
+
+/** Scenes of the confirmed Dàn ý: generate per Mục as a recoverable task, apply each finished step on its own. */
+export default function SelfStudyScenes({ record, onEdit, onApplyScenes }) {
+  const version = activeVersion(record);
+  const lessonId = record.lesson.lesson_id;
+  const [session, setSession] = useState('starting');
+  const [task, setTask] = useState(null);
+  const [selected, setSelected] = useState(null); // null: all Mục
+  const [request, setRequest] = useState(null); // { target, plan, cap } before the task exists
+  const [grant, setGrant] = useState('5');
+  const [confirmManual, setConfirmManual] = useState(false);
+  const [applied, setApplied] = useState([]); // step ids whose result is already in this browser
+  const [offline, setOffline] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const requestId = useRef(crypto.randomUUID());
+
+  const chosen = version.items.filter(item => selected === null || selected.includes(item.item_id));
+  const targetFor = (items, sceneId) => scenesTarget({ lessonId, outlineVersionId: version.version_id, items, sceneId });
+
+  const connect = useCallback(async options => {
+    try { await connectOnce(options); setSession('ready'); setError(''); return true; } catch (failure) {
+      setSession(failure.code === 'recovery_unavailable' ? 'lost' : 'error');
+      setError(messageOf(failure));
+      return false;
+    }
+  }, []);
+
+  const findTask = useCallback(async () => {
+    const { items } = await listTasks(10);
+    const mine = items.find(candidate => candidate.targets.some(entry => entry.kind === 'scenes' && entry.lesson_id === lessonId));
+    const done = [];
+    for (const step of mine?.steps ?? []) {
+      if (step.state !== 'completed' || !step.result_id) continue;
+      try { await getResult(mine.task_id, step.result_id); } catch (failure) {
+        if (failure.code === 'result_payload_removed') done.push(step.step_id);
+      }
+    }
+    setApplied(done);
+    setTask(mine ?? null);
+  }, [lessonId]);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      if (!(await connect()) || !alive) return;
+      try { await findTask(); } catch (failure) { if (alive) setError(messageOf(failure)); }
+    })();
+    return () => { alive = false; };
+  }, [connect, findTask]);
+
+  const refresh = useCallback(async id => {
+    try { setTask(await getTask(id)); setOffline(false); } catch (failure) {
+      if (failure.code === 'network_error') setOffline(true);
+      else if (failure.code === 'session_expired') await connect();
+      else setError(messageOf(failure));
+    }
+  }, [connect]);
+
+  useEffect(() => {
+    if (!task || !ACTIVE.includes(task.state)) return undefined;
+    const timer = setInterval(() => refresh(task.task_id), POLL_MS);
+    return () => clearInterval(timer);
+  }, [task?.task_id, task?.state, refresh]);
+
+  const guard = async work => {
+    setBusy(true);
+    setError('');
+    try { await work(); } catch (failure) {
+      setError(messageOf(failure));
+      if (failure.code === 'task_conflict' && task) await refresh(task.task_id);
+    } finally { setBusy(false); }
+  };
+
+  const ask = (target, label) => guard(async () => {
+    const plan = await estimate([target]);
+    setRequest({ target, plan, cap: String(plan.suggested_cap), label });
+  });
+  const create = () => guard(async () => {
+    const created = await createTask({ targets: [request.target], initial_cap: Number(request.cap), request_id: requestId.current });
+    requestId.current = crypto.randomUUID();
+    setTask(created);
+    setRequest(null);
+    setMessage('');
+  });
+  const act = (action, extra = {}) => guard(async () => {
+    setTask(await taskAction(task.task_id, { request_id: crypto.randomUUID(), expected_revision: task.revision, action, ...extra }));
+  });
+
+  const target = task?.targets.find(entry => entry.kind === 'scenes');
+  const doneSteps = task ? task.steps.filter(step => step.state === 'completed' && step.result_id && !applied.includes(step.step_id)) : [];
+  const replaceId = target?.items?.find(entry => entry.scene_id)?.scene_id ?? null;
+  const replacing = replaceId ? version.scenes.find(scene => scene.scene_id === replaceId) : null;
+  const needsConfirm = Boolean(replacing && replacing.origin === 'manual');
+
+  const applyAll = () => guard(async () => {
+    let count = 0;
+    for (const step of doneSteps) {
+      try {
+        await getResult(task.task_id, step.result_id);
+      } catch (failure) {
+        if (failure.code === 'result_payload_removed') continue; // already applied or discarded
+        throw failure;
+      }
+      await applyCompletedStep(task, step, async scenes => {
+        if (!(await onApplyScenes(step.item_id, scenes, { replaceSceneId: replaceId, force: confirmManual }))) {
+          throw new Error('Chưa lưu được Cảnh vào trình duyệt nên chưa áp dụng. Kết quả AI vẫn còn trên máy chủ.');
+        }
+      });
+      count += 1;
+      setApplied(previous => [...previous, step.step_id]);
+    }
+    setConfirmManual(false);
+    setMessage(`Đã áp dụng ${count} kết quả Cảnh do AI tạo. Đây là bản nháp: hãy đọc, sửa rồi dùng.`);
+    await refresh(task.task_id);
+  });
+
+  const titleOf = itemId => version.items.find(item => item.item_id === itemId)?.title || 'Mục';
+  const showRun = task && !(task.state === 'completed' && doneSteps.length === 0 && task.steps.every(step => step.state === 'completed'));
+
+  return (
+    <section className="ss-form ss-ai" aria-label="Cảnh học">
+      <h2>Cảnh học</h2>
+      {version.outline_status !== 'confirmed' ? <p className="ss-note">Xác nhận Dàn ý trước khi dựng Cảnh học.</p> : (
+        <>
+          {session === 'starting' && <p className="ss-note">Đang kết nối…</p>}
+          {session === 'lost' && <div className="ss-error" role="alert"><p>{error}</p><button type="button" className="wb-btn" onClick={() => connect({ startNew: true })}>Bắt đầu mới</button></div>}
+          {session === 'error' && <div className="ss-error" role="alert"><p>{error}</p><button type="button" className="wb-btn" onClick={() => connect()}>Thử lại</button></div>}
+          {session === 'ready' && error && <div className="ss-error" role="alert"><p>{error}</p></div>}
+          {message && <p className="ss-note" role="status">{message}</p>}
+
+          {session === 'ready' && showRun && (
+            <div className="ss-task" aria-label="Tác vụ tạo Cảnh">
+              <p><strong>{STATE_TEXT[task.state]}</strong>{task.pause_reason ? ` — ${PAUSE_TEXT[task.pause_reason]}` : ''}</p>
+              {offline && <p className="ss-note" role="status">Mất kết nối. Tác vụ vẫn chạy trên máy chủ; đang thử kết nối lại.</p>}
+              <p className="ss-note">Cảnh: đã dùng {task.budget.used} / {task.budget.cap} lượt gọi (dự kiến {task.budget.estimated}).</p>
+              <ul className="ss-steps">{task.steps.map(step => <li key={step.step_id}>{titleOf(step.item_id)}: {STEP_TEXT[step.state]}{step.error_code ? ` (${step.error_code})` : ''}</li>)}</ul>
+              <div className="ss-actions">
+                {ACTIVE.includes(task.state) && <button type="button" className="wb-btn" disabled={busy} onClick={() => act('pause')}>Tạm dừng</button>}
+                {(ACTIVE.includes(task.state) || task.state === 'paused') && <button type="button" className="wb-btn" disabled={busy} onClick={() => act('cancel')}>Hủy tác vụ</button>}
+                {task.state === 'paused' && <button type="button" className="wb-btn wb-btn--primary" disabled={busy} onClick={() => act('retry')}>Retry</button>}
+              </div>
+              {task.state === 'paused' && task.pause_reason === 'cap_reached' && (
+                <div className="ss-actions">
+                  <label className="ss-field">Số lượt cấp thêm
+                    <input inputMode="numeric" value={grant} onChange={event => setGrant(event.target.value)} />
+                  </label>
+                  <button type="button" className="wb-btn" disabled={busy || !(Number(grant) >= 1)} onClick={() => act('grant_calls', { additional_calls: Number(grant) })}>Cấp thêm lượt</button>
+                </div>
+              )}
+              {doneSteps.length > 0 && (
+                <div className="ss-actions">
+                  {needsConfirm && !confirmManual
+                    ? <><span>Cảnh này đã được sửa tay. Thay bằng bản AI?</span>
+                        <button type="button" className="wb-btn wb-btn--primary" onClick={() => setConfirmManual(true)}>Thay cả Cảnh đã sửa tay</button></>
+                    : <button type="button" className="wb-btn wb-btn--primary" disabled={busy} onClick={applyAll}>Áp dụng Cảnh AI</button>}
+                </div>
+              )}
+            </div>
+          )}
+
+          {session === 'ready' && !request && (
+            <div className="ss-form">
+              <fieldset className="ss-field"><legend>Mục cần dựng Cảnh</legend>
+                {version.items.map(item => (
+                  <label key={item.item_id}><input type="checkbox" checked={selected === null || selected.includes(item.item_id)}
+                    onChange={event => {
+                      const base = selected ?? version.items.map(entry => entry.item_id);
+                      setSelected(event.target.checked ? [...base, item.item_id] : base.filter(id => id !== item.item_id));
+                    }} /> {item.title}</label>
+                ))}
+              </fieldset>
+              <button type="button" className="wb-btn" disabled={busy || chosen.length === 0 || (task && ACTIVE.includes(task.state))} onClick={() => ask(targetFor(chosen), 'Tạo Cảnh')}>Xem số lượt dự kiến cho Cảnh</button>
+            </div>
+          )}
+          {request && (
+            <div className="ss-form">
+              <p>Dự kiến {request.plan.estimated} lượt gọi AI. Hạn mức đề xuất: {request.plan.suggested_cap} lượt (tối đa {request.plan.max_cap}). Lượt thử lại và dự phòng cũng được tính.</p>
+              <label className="ss-field">Hạn mức lượt gọi Cảnh
+                <input inputMode="numeric" value={request.cap} onChange={event => setRequest({ ...request, cap: event.target.value })} />
+              </label>
+              <button type="button" className="wb-btn wb-btn--primary" disabled={busy || !(Number(request.cap) >= 1 && Number(request.cap) <= request.plan.max_cap)} onClick={create}>Xác nhận và tạo Cảnh</button>
+              <button type="button" className="wb-btn" onClick={() => setRequest(null)}>Không tạo</button>
+            </div>
+          )}
+
+          {version.items.map(item => {
+            const scenes = version.scenes.filter(scene => scene.item_id === item.item_id);
+            return (
+              <div key={item.item_id} aria-label={`Cảnh của ${item.title}`}>
+                <h3>{item.title}</h3>
+                {scenes.length === 0 && <p className="ss-note">Chưa có Cảnh.</p>}
+                <ol className="ss-items">
+                  {scenes.map((scene, index) => (
+                    <SceneCard key={scene.scene_id} scene={scene} index={index} count={scenes.length} disabled={busy || Boolean(task && ACTIVE.includes(task.state))}
+                      onEdit={changes => onEdit(current => updateScene(current, scene.scene_id, changes))}
+                      onMove={delta => onEdit(current => moveScene(current, scene.scene_id, delta))}
+                      onRemove={() => onEdit(current => removeScene(current, scene.scene_id))}
+                      onRegenerate={() => ask(targetFor([item], scene.scene_id), 'Tạo lại Cảnh')} />
+                  ))}
+                </ol>
+              </div>
+            );
+          })}
+        </>
+      )}
+    </section>
+  );
+}

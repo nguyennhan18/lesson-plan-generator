@@ -1,0 +1,162 @@
+"""Scenes of a Mục (T06 #68): the gate and the executor of the `scenes` step.
+
+Each scene is gated on its own: a scene with a detected math or schema error is `blocked`, one that cannot
+be machine-checked is `needs_review`, and neither stops the independent scenes of the same step. The
+claim check is the existing math gate (services/math/math_spec); visuals reuse the existing validators
+and only the kinds already supported. Text only, like the outline step (same image lock).
+"""
+import json
+import uuid
+
+from latex2mathml.converter import convert as latex_to_mathml
+
+from lessonai.schemas.math_spec_schema import MathClaim, MathFunction
+from lessonai.schemas.self_study_scenes import STAGES, ScenesDraft
+from lessonai.services.math.math_expression import ExpressionError, parse_expression
+from lessonai.services.math.math_spec import verify_claim
+from lessonai.services.self_study.outline_executor import executor_error, refuse_image_route, text_routes
+from lessonai.services.self_study.tasks import Executor, ExecutorError, StepOutput, fingerprint
+from lessonai.services.visuals.geometry_scene import VisualError, normalize_oxyz_spec, normalize_spec
+
+SCENE_PROMPT_VERSION = "self-study-scenes-v1"
+SYSTEM_PROMPT = (
+    "Bạn dựng các Cảnh học cho MỘT Mục của bài học tự học Toán lớp 12. Trả về JSON {\"scenes\": [...]}; mỗi cảnh có title, stage "
+    f"({', '.join(STAGES)}) và blocks. Thứ tự học mặc định: trực quan, định nghĩa/công thức, ví dụ có hướng dẫn, luyện cơ bản, vận dụng, nâng cao (tùy chọn). "
+    "Loại block: text, formula (latex, conditions, claim tùy chọn để máy kiểm), worked_example, table, visual (chỉ graph, bbt, oxyz, solid; solid chỉ cube, "
+    "square_pyramid_regular, square_pyramid_at_a), question (single_choice có đúng 4 phương án và một đáp án, hoặc self_check). "
+    "Chỉ dùng chữ, LaTeX và các block trên. Không đề xuất ảnh, hình do AI tạo hay công cụ. Không khẳng định nguồn hay kết quả đã được kiểm chứng."
+)
+VISUAL_KINDS = ("graph", "bbt", "oxyz", "solid")
+
+
+def _latex_problem(latex):
+    try:
+        latex_to_mathml(latex)
+    except Exception:
+        return "Công thức LaTeX không hợp lệ."
+    return None
+
+
+def _visual_problem(visual):
+    kind, data = visual.get("kind"), visual.get("data") or {}
+    if kind not in VISUAL_KINDS:
+        return f"Loại hình «{kind}» chưa được hỗ trợ (chỉ {', '.join(VISUAL_KINDS)})."
+    try:
+        if kind in ("graph", "bbt"):
+            parse_expression(str(data.get("expression", "")), symbols=("x",))
+        elif kind == "oxyz":
+            normalize_oxyz_spec(data)
+        else:
+            normalize_spec(data)
+    except (ExpressionError, VisualError, ValueError, TypeError, AttributeError) as error:
+        return f"Dữ liệu hình không hợp lệ: {error}"
+    return None
+
+
+def _question_problem(question):
+    if question.get("question_kind") == "self_check":
+        return None
+    options = question.get("options") or []
+    ids = [option.get("option_id") for option in options]
+    if len(options) != 4 or len(set(ids)) != 4:
+        return "Câu trắc nghiệm cần đúng 4 phương án khác nhau."
+    if question.get("answer_option_id") not in ids:
+        return "Đáp án không nằm trong các phương án."
+    return None
+
+
+def gate_scene(scene):
+    """(status, problems): blocked on a detected error, needs_review when a claim cannot be machine-checked."""
+    blocked, review = [], []
+    for block in scene["blocks"]:
+        kind = block.get("kind")
+        if kind == "formula":
+            problem = _latex_problem(block["latex"])
+            if problem:
+                blocked.append(problem)
+            claim = block.get("claim")
+            if claim and not problem:
+                result = verify_claim(MathFunction(**claim["function"]),
+                                      MathClaim(id=str(uuid.uuid4()), kind=claim["kind"], expression=claim["expression"]))
+                if result["status"] == "failed":
+                    blocked.append(f"Mệnh đề toán sai: {result['reason']}")
+                elif result["status"] == "unverified":
+                    review.append(f"Mệnh đề chưa kiểm được bằng máy: {result['reason']}")
+        elif kind == "visual":
+            problem = _visual_problem(block["visual"])
+            if problem:
+                blocked.append(problem)
+        elif kind == "question":
+            problem = _question_problem(block["question"])
+            if problem:
+                blocked.append(problem)
+        elif kind not in ("text", "worked_example", "table"):
+            blocked.append(f"Loại nội dung «{kind}» không được hỗ trợ.")
+    if blocked:
+        return "blocked", blocked + review
+    return ("needs_review", review) if review else ("ready", [])
+
+
+def _finish_question(block):
+    """Question contract: UUID ids, a fingerprint over prompt, conditions, ordered options, answer and solution."""
+    draft = block["question"]
+    options = draft.get("options")
+    mapping = {option["option_id"]: str(uuid.uuid4()) for option in options or []}
+    question = {
+        "question_id": str(uuid.uuid4()), "kind": draft["question_kind"], "prompt": draft["prompt"], "conditions": draft["conditions"],
+        "hints": draft["hints"], "solution_steps": draft["solution_steps"], "evidence": [],
+    }
+    if draft["question_kind"] == "single_choice":
+        question["options"] = [{"option_id": mapping[o["option_id"]], "text": o["text"]} for o in options]
+        question["answer_option_id"] = mapping.get(draft.get("answer_option_id"))
+    question["question_fingerprint"] = fingerprint({k: question.get(k) for k in (
+        "prompt", "conditions", "options", "answer_option_id", "solution_steps")})
+    return {"kind": "question", "question": question}
+
+
+def build_scenes(step, drafts, scene_id=None):
+    """Drafts (model dumps) -> Scene records with their own gate result. Bad scenes stay, marked blocked."""
+    scenes = []
+    for draft in drafts:
+        status, problems = gate_scene(draft)
+        blocks = [_finish_question(b) if b["kind"] == "question" and status != "blocked" else b for b in draft["blocks"]]
+        scenes.append({
+            "scene_id": scene_id or str(uuid.uuid4()), "item_id": step["item_id"], "title": draft["title"], "stage": draft["stage"],
+            "blocks": blocks, "source_refs": [], "input_fingerprint": step["input_fingerprint"],
+            "status": status, "origin": "ai", "problems": problems,
+        })
+    return scenes
+
+
+class SceneExecutor(Executor):
+    def __init__(self, gateway=None):
+        from lessonai.llm.gateway import llm_gateway
+        self.gateway = gateway or llm_gateway
+
+    def routes(self, step):
+        return text_routes(self.gateway, "content_build")
+
+    def run(self, step, route):
+        refuse_image_route(route)
+        data = step["input"]
+        item = data.get("item")
+        if not item:
+            raise ExecutorError("configuration", "missing_item_content", "Thiếu nội dung Mục để dựng Cảnh.")
+        prompt = json.dumps({
+            "Mục": {"tiêu đề": item["title"], "các ý": item.get("points", [])},
+            "dữ kiện nguồn đã đối chiếu": data.get("source_facts", []),
+            "yêu cầu": "Dựng lại đúng một cảnh thay cho cảnh hiện có" if data.get("scene_id") else "Dựng các cảnh cho Mục này",
+        }, ensure_ascii=False)
+        try:
+            draft = ScenesDraft.model_validate(self.gateway.generate_structured(
+                prompt=prompt, system_prompt=SYSTEM_PROMPT, response_schema=ScenesDraft, task_type="content_build",
+                model_provider=route.provider, model_id=route.model, single_attempt=True, pin_strict=True,
+                prompt_name="self_study_scenes", prompt_version=SCENE_PROMPT_VERSION,
+            ))
+        except ExecutorError:
+            raise
+        except Exception as error:
+            raise executor_error(error, "Cảnh học") from None
+        if data.get("scene_id") and len(draft.scenes) != 1:
+            raise ExecutorError("invalid_output", "invalid_ai_output", "Cần đúng một cảnh thay thế.")
+        return StepOutput(payload=build_scenes(step, [scene.model_dump() for scene in draft.scenes], data.get("scene_id")))

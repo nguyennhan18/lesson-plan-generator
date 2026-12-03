@@ -82,14 +82,18 @@ def plan_steps(targets):
         if target["kind"] == "outline":
             plan.append({"lesson_id": target["lesson_id"], "item_id": None, "kind": "outline", "input": target})
         elif target["kind"] == "scenes":
+            contents = {item["item_id"]: item for item in target.get("items", [])}
             for item_id in target["item_ids"]:
-                plan.append({
-                    "lesson_id": target["lesson_id"], "item_id": item_id, "kind": "scenes",
-                    "input": {
-                        "lesson_id": target["lesson_id"], "outline_version_id": target["outline_version_id"],
-                        "item_id": item_id, "source_facts": target.get("source_facts", []),
-                    },
-                })
+                step_input = {
+                    "lesson_id": target["lesson_id"], "outline_version_id": target["outline_version_id"],
+                    "item_id": item_id, "source_facts": target.get("source_facts", []),
+                }
+                if item_id in contents:  # the server never reads the browser's lesson: the Mục travels with the task
+                    content = contents[item_id]
+                    step_input["item"] = {"item_id": item_id, "title": content["title"], "points": content["points"]}
+                    if content.get("scene_id"):
+                        step_input["scene_id"] = content["scene_id"]
+                plan.append({"lesson_id": target["lesson_id"], "item_id": item_id, "kind": "scenes", "input": step_input})
         else:
             raise TransitionError("invalid_request", f"Loại mục tiêu không hỗ trợ: {target['kind']}")
     return plan

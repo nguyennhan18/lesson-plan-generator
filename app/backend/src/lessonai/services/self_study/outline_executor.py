@@ -51,25 +51,39 @@ KIND_BY_CODE = {
 }
 
 
+def text_routes(gateway, task_type):
+    """Up to two text-only routes (primary + one fallback); image-capable models are never routes."""
+    routes = []
+    for route in gateway.get_active_routes(task_type):
+        if is_image_model(route.model_name):
+            logger.warning("self-study: skipped image-capable model %s/%s", route.provider_id, route.model_name)
+            continue
+        routes.append(Route(route.provider_id, route.model_name))
+    if not routes:
+        raise ExecutorError("configuration", "llm_configuration_error", "Không có mô hình văn bản khả dụng. Kiểm tra khóa API và danh sách model.")
+    return routes[:2]
+
+
+def refuse_image_route(route):
+    if is_image_model(route.model):
+        logger.warning("self-study: blocked image-generation route %s/%s before any call", route.provider, route.model)
+        raise ExecutorError("configuration", "image_generation_blocked", "Mô hình sinh ảnh bị chặn trong luồng tự học.")
+
+
+def executor_error(error, target):
+    verdict = classify_generation_error(error, target)
+    return ExecutorError(KIND_BY_CODE.get(verdict["code"], "transient"), verdict["code"], verdict["message"])
+
+
 class OutlineExecutor(Executor):
     def __init__(self, gateway=None):
         self.gateway = gateway or llm_gateway
 
     def routes(self, step):
-        routes = []
-        for route in self.gateway.get_active_routes("outline"):
-            if is_image_model(route.model_name):
-                logger.warning("self-study: skipped image-capable model %s/%s", route.provider_id, route.model_name)
-                continue
-            routes.append(Route(route.provider_id, route.model_name))
-        if not routes:
-            raise ExecutorError("configuration", "llm_configuration_error", "Không có mô hình văn bản khả dụng. Kiểm tra khóa API và danh sách model.")
-        return routes[:2]  # primary + at most one fallback, as the engine allows
+        return text_routes(self.gateway, "outline")
 
     def run(self, step, route):
-        if is_image_model(route.model):
-            logger.warning("self-study: blocked image-generation route %s/%s before any call", route.provider, route.model)
-            raise ExecutorError("configuration", "image_generation_blocked", "Mô hình sinh ảnh bị chặn trong luồng tự học.")
+        refuse_image_route(route)
         target = step["input"]
         prompt = json.dumps({
             "mục tiêu": target.get("goals", []),
@@ -85,9 +99,7 @@ class OutlineExecutor(Executor):
         except ExecutorError:
             raise
         except Exception as error:
-            verdict = classify_generation_error(error, "Dàn ý tự học")
-            kind = KIND_BY_CODE.get(verdict["code"], "transient")
-            raise ExecutorError(kind, verdict["code"], verdict["message"]) from None
+            raise executor_error(error, "Dàn ý tự học") from None
         items = [{"item_id": str(uuid.uuid4()), "title": item.title.strip(), "points": [p.strip() for p in item.points if p.strip()],
                   "source_refs": [], "input_fingerprint": ""} for item in draft.items]
         return StepOutput(payload=items)  # token usage and cost are not reported by the gateway: left unknown
