@@ -73,3 +73,53 @@ test('đóng trang và mở lại: Cảnh đã lưu còn nguyên, tác vụ cũ 
   await expect(again.getByRole('button', { name: 'Xem số lượt dự kiến cho Cảnh' })).toBeVisible();
   await expect(again.getByRole('button', { name: 'Áp dụng Cảnh AI' })).toHaveCount(0);
 });
+
+test('mất biên nhận sau khi đã ghi (#78): mở lại chỉ gửi lại biên nhận, không chèn Cảnh lần hai', async ({ page }) => {
+  await confirmedLesson(page, 'Biên nhận', ['Mục duy nhất']);
+  const panel = page.getByRole('region', { name: 'Cảnh học' });
+  const receipts = [];
+  let drop = true;
+  await page.route('**/api/v1/self-study/tasks/*/results/*/receipt', route => {
+    receipts.push(route.request().postDataJSON().disposition);
+    if (drop) { drop = false; return route.abort('connectionreset'); } // the write committed, the receipt never arrives
+    return route.continue();
+  });
+  await panel.getByRole('button', { name: 'Xem số lượt dự kiến cho Cảnh' }).click();
+  await panel.getByRole('button', { name: 'Xác nhận và tạo Cảnh' }).click();
+  await panel.getByRole('button', { name: 'Áp dụng Cảnh AI' }).click({ timeout: 15000 });
+  await expect(panel.getByText('Mất kết nối tới máy chủ')).toBeVisible();
+  await expect(panel.getByRole('listitem', { name: 'Cảnh Cảnh: Mục duy nhất' })).toHaveCount(1); // stored before the receipt
+  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Soạn Dàn ý tự học' }).click();
+  await page.getByRole('button', { name: 'Biên nhận' }).click();
+  const again = page.getByRole('region', { name: 'Cảnh học' });
+  await expect(again.getByRole('button', { name: 'Xem số lượt dự kiến cho Cảnh' })).toBeVisible({ timeout: 15000 });
+  await expect(again.getByRole('button', { name: 'Áp dụng Cảnh AI' })).toHaveCount(0);
+  await expect(again.getByRole('listitem', { name: 'Cảnh Cảnh: Mục duy nhất' })).toHaveCount(1);
+  expect(receipts).toEqual(['applied', 'applied']); // the lost one, then only the receipt again
+});
+
+test('Mục sửa (giữ ID) rồi xác nhận lại trước khi áp dụng (#78): kết quả cũ thành Cần xem lại, Mục còn khớp vẫn áp dụng', async ({ page }) => {
+  await confirmedLesson(page, 'Kết quả cũ', ['Mục sẽ sửa', 'Mục giữ nguyên']);
+  const panel = page.getByRole('region', { name: 'Cảnh học' });
+  await panel.getByRole('button', { name: 'Xem số lượt dự kiến cho Cảnh' }).click();
+  await panel.getByRole('button', { name: 'Xác nhận và tạo Cảnh' }).click();
+  await expect(panel.getByRole('button', { name: 'Áp dụng Cảnh AI' })).toBeVisible({ timeout: 15000 });
+
+  await page.getByRole('button', { name: 'Sửa tiếp' }).click();
+  await page.getByLabel('Tiêu đề Mục 1').fill('Mục đã sửa tay');
+  await page.getByRole('button', { name: 'Xác nhận Dàn ý' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
+
+  const again = page.getByRole('region', { name: 'Cảnh học' });
+  await again.getByRole('button', { name: 'Áp dụng Cảnh AI' }).click({ timeout: 15000 });
+  await expect(again.getByText('Đã áp dụng 1 kết quả Cảnh do AI tạo')).toBeVisible();
+  const held = again.getByRole('group', { name: 'Cần xem lại: Mục đã sửa tay' });
+  await expect(held.getByText('đã sửa sau khi gửi yêu cầu')).toBeVisible();
+  await expect(again.getByRole('listitem', { name: 'Cảnh Cảnh: Mục giữ nguyên' })).toBeVisible();
+  await expect(page.getByLabel('Tiêu đề Mục 1')).toHaveValue('Mục đã sửa tay');
+  await held.getByRole('button', { name: 'Bỏ kết quả' }).click();
+  await expect(held).toHaveCount(0);
+});

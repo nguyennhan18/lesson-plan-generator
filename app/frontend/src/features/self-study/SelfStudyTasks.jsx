@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  applyCompletedStep, createTask, estimate, listTasks, getResult, getTask, outlineTarget, sendReceipt, connectOnce, taskAction,
+  createTask, estimate, listTasks, getResult, getTask, outlineTarget, sendReceipt, connectOnce, taskAction,
 } from '../../shared/api/selfStudyApi.js';
-import { activeVersion } from '../../shared/storage/selfStudy.js';
+import { setOutlineItems } from '../../shared/storage/selfStudy.js';
+import { appliedResult, mergeOutlineItems, outlineDrift, resendReceipts } from '../../shared/storage/selfStudyResults.js';
 
 export const POLL_MS = 1500;
 export const STEP_TEXT = { pending: 'Chưa tạo', in_flight: 'Đang chạy', completed: 'Xong', failed: 'Lỗi', unknown: 'Chưa rõ kết quả', cancelled: 'Đã hủy' };
@@ -27,7 +28,7 @@ export function assumptionLines(lesson) {
   return lines.join('\n');
 }
 
-export default function SelfStudyTasks({ record, locked, onApplyItems }) {
+export default function SelfStudyTasks({ record, locked, onDeliver }) {
   const lessonId = record.lesson.lesson_id;
   const [session, setSession] = useState('starting'); // starting | ready | lost | error
   const [task, setTask] = useState(null);
@@ -41,9 +42,11 @@ export default function SelfStudyTasks({ record, locked, onApplyItems }) {
   const [plan, setPlan] = useState(null); // { estimated, suggested_cap, max_cap }
   const [cap, setCap] = useState('');
   const [grant, setGrant] = useState('5');
-  const [confirmReplace, setConfirmReplace] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const [busy, setBusy] = useState(false);
   const requestId = useRef(crypto.randomUUID());
+  const recordRef = useRef(record);
+  recordRef.current = record;
 
   const target = () => outlineTarget({
     lessonId, goals: goals.split('\n').map(line => line.trim()).filter(Boolean), learnerContext: assumptions, foundationCheck: foundation,
@@ -71,6 +74,8 @@ export default function SelfStudyTasks({ record, locked, onApplyItems }) {
       try { await getResult(mine.task_id, mine.steps[0].result_id); } catch (failure) {
         if (failure.code === 'result_payload_removed') return setTask(null); // already applied or discarded
       }
+      // written to this browser but the receipt was lost: send only the receipt, never apply twice (#78)
+      if (appliedResult(recordRef.current, mine.steps[0].result_id) && (await resendReceipts(mine, recordRef.current)).length) return setTask(null);
     }
     setTask(mine);
   }, [lessonId]);
@@ -128,13 +133,12 @@ export default function SelfStudyTasks({ record, locked, onApplyItems }) {
     setTask(await taskAction(task.task_id, { request_id: crypto.randomUUID(), expected_revision: task.revision, action, ...extra }));
   });
 
-  const apply = () => guard(async () => {
+  // mode 'replace': the AI Mục replace the draft's; 'merge': keep every Mục already there, add only the new ones.
+  const apply = mode => guard(async () => {
     const step = task.steps.find(entry => entry.state === 'completed' && entry.result_id);
-    await applyCompletedStep(task, step, async items => {
-      if (!(await onApplyItems(items))) throw new Error('Chưa lưu được Dàn ý vào trình duyệt nên chưa áp dụng. Kết quả AI vẫn còn trên máy chủ.');
-    });
+    await onDeliver(task, step, (items, current) => (mode === 'merge' ? mergeOutlineItems(current, items) : setOutlineItems(current, items)));
     setTask(null);
-    setConfirmReplace(false);
+    setReviewing(false);
     setMessage('Đã áp dụng Dàn ý do AI tạo. Đây là bản nháp: hãy đọc, sửa rồi bấm Xác nhận Dàn ý.');
   });
 
@@ -144,7 +148,7 @@ export default function SelfStudyTasks({ record, locked, onApplyItems }) {
     setTask(null);
   });
 
-  const hasItems = activeVersion(record).items.length > 0;
+  const drift = locked ? [] : outlineDrift(record);
   const finished = task?.state === 'completed' && task.steps.some(step => step.result_id);
   const showForm = !task || task.state === 'cancelled' || (task.state === 'completed' && !finished);
 
@@ -184,11 +188,14 @@ export default function SelfStudyTasks({ record, locked, onApplyItems }) {
           )}
           {finished && !locked && (
             <div className="ss-actions">
-              {hasItems && confirmReplace
-                ? <><span>Thay {activeVersion(record).items.length} Mục hiện có bằng kết quả AI?</span>
-                    <button type="button" className="wb-btn wb-btn--primary" disabled={busy} onClick={apply}>Xác nhận thay</button>
-                    <button type="button" className="wb-btn" onClick={() => setConfirmReplace(false)}>Giữ nguyên</button></>
-                : <button type="button" className="wb-btn wb-btn--primary" disabled={busy} onClick={hasItems ? () => setConfirmReplace(true) : apply}>Áp dụng Dàn ý AI</button>}
+              {drift.length && reviewing
+                ? <div role="group" aria-label="Kết quả Dàn ý cần xem lại">
+                    <p><strong>Cần xem lại:</strong> {drift.join(' ')} Chọn cách áp dụng; Mục đã sửa tay chỉ mất khi bạn chọn thay toàn bộ.</p>
+                    <button type="button" className="wb-btn wb-btn--primary" disabled={busy} onClick={() => apply('merge')}>Giữ Mục hiện có, thêm Mục AI chưa có</button>
+                    <button type="button" className="wb-btn" disabled={busy} onClick={() => apply('replace')}>Thay toàn bộ bằng kết quả AI</button>
+                    <button type="button" className="wb-btn" onClick={() => setReviewing(false)}>Giữ nguyên</button>
+                  </div>
+                : <button type="button" className="wb-btn wb-btn--primary" disabled={busy} onClick={drift.length ? () => setReviewing(true) : () => apply('replace')}>Áp dụng Dàn ý AI</button>}
               <button type="button" className="wb-btn" disabled={busy} onClick={discard}>Bỏ kết quả</button>
             </div>
           )}

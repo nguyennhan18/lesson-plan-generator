@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  applyCompletedStep, connectOnce, createConfirmation, createTask, estimate, getResult, getTask, listTasks, scenesTarget, taskAction,
+  connectOnce, createConfirmation, createTask, estimate, getResult, getTask, listTasks, scenesTarget, sendReceipt, taskAction,
 } from '../../shared/api/selfStudyApi.js';
-import { activeVersion, moveScene, removeScene, reviewState, updateQuestion, updateScene } from '../../shared/storage/selfStudy.js';
+import { activeVersion, applyGeneratedScenes, moveScene, removeScene, reviewState, updateQuestion, updateScene } from '../../shared/storage/selfStudy.js';
+import { appliedResult, resendReceipts, scenesStepDrift } from '../../shared/storage/selfStudyResults.js';
 import { SourceFigure } from './SelfStudySources.jsx';
 import { flagFigureForReview } from '../../shared/storage/sourceFigures.js';
 import { ACTIVE, PAUSE_TEXT, POLL_MS, STATE_TEXT, STEP_TEXT, messageOf } from './SelfStudyTasks.jsx';
@@ -84,7 +85,7 @@ function SceneCard({ scene, index, count, disabled, canConfirm, onConfirm, onEdi
 }
 
 /** Scenes of the confirmed Dàn ý: generate per Mục as a recoverable task, apply each finished step on its own. */
-export default function SelfStudyScenes({ record, saved, onEdit, onApplyScenes, onConfirmScene }) {
+export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onConfirmScene }) {
   const version = activeVersion(record);
   const lessonId = record.lesson.lesson_id;
   const [session, setSession] = useState('starting');
@@ -94,6 +95,9 @@ export default function SelfStudyScenes({ record, saved, onEdit, onApplyScenes, 
   const [grant, setGrant] = useState('5');
   const [confirmManual, setConfirmManual] = useState(false);
   const [applied, setApplied] = useState([]); // step ids whose result is already in this browser
+  const [held, setHeld] = useState([]); // [{ step_id, reasons }]: stale results kept for review (#78)
+  const recordRef = useRef(record);
+  recordRef.current = record;
   const [offline, setOffline] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -115,12 +119,18 @@ export default function SelfStudyScenes({ record, saved, onEdit, onApplyScenes, 
     const { items } = await listTasks(10);
     const mine = items.find(candidate => candidate.targets.some(entry => entry.kind === 'scenes' && entry.lesson_id === lessonId));
     const done = [];
+    const written = [];
     for (const step of (mine?.steps ?? []).filter(entry => entry.lesson_id === lessonId)) {
       if (step.state !== 'completed' || !step.result_id) continue;
-      try { await getResult(mine.task_id, step.result_id); } catch (failure) {
+      try {
+        await getResult(mine.task_id, step.result_id);
+        if (appliedResult(recordRef.current, step.result_id)) written.push(step);
+      } catch (failure) {
         if (failure.code === 'result_payload_removed') done.push(step.step_id);
       }
     }
+    // written to this browser before the receipt was lost: send only the receipt (#78)
+    if (written.length) done.push(...await resendReceipts({ ...mine, steps: written }, recordRef.current));
     setApplied(done);
     setTask(mine ?? null);
   }, [lessonId]);
@@ -175,13 +185,17 @@ export default function SelfStudyScenes({ record, saved, onEdit, onApplyScenes, 
   // a task over several Bài học (T12) carries the others' steps too; this panel only ever applies and lists its own lesson's
   const mySteps = task ? task.steps.filter(step => step.lesson_id === lessonId) : [];
   const target = task?.targets.find(entry => entry.kind === 'scenes' && entry.lesson_id === lessonId);
-  const doneSteps = mySteps.filter(step => step.state === 'completed' && step.result_id && !applied.includes(step.step_id));
+  const doneSteps = mySteps.filter(step => step.state === 'completed' && step.result_id && !applied.includes(step.step_id) && !held.some(entry => entry.step_id === step.step_id));
   const replaceId = target?.items?.find(entry => entry.scene_id)?.scene_id ?? null;
   const replacing = replaceId ? version.scenes.find(scene => scene.scene_id === replaceId) : null;
   const needsConfirm = Boolean(replacing && replacing.origin === 'manual');
 
+  const deliverOne = (step, replace) => onDeliver(task, step, (scenes, current) => applyGeneratedScenes(current, step.item_id, scenes, replace ? { replaceSceneId: replaceId, force: confirmManual } : {}));
+
+  // Steps whose Mục changed since the request are held as "Cần xem lại"; the others apply (#78).
   const applyAll = () => guard(async () => {
     let count = 0;
+    const stale = [];
     for (const step of doneSteps) {
       try {
         await getResult(task.task_id, step.result_id);
@@ -189,17 +203,25 @@ export default function SelfStudyScenes({ record, saved, onEdit, onApplyScenes, 
         if (failure.code === 'result_payload_removed') continue; // already applied or discarded
         throw failure;
       }
-      await applyCompletedStep(task, step, async scenes => {
-        if (!(await onApplyScenes(step.item_id, scenes, { replaceSceneId: replaceId, force: confirmManual }))) {
-          throw new Error('Chưa lưu được Cảnh vào trình duyệt nên chưa áp dụng. Kết quả AI vẫn còn trên máy chủ.');
-        }
-      });
+      const reasons = appliedResult(recordRef.current, step.result_id) ? [] : scenesStepDrift(recordRef.current, target, step);
+      if (reasons.length) { stale.push({ step_id: step.step_id, reasons }); continue; }
+      await deliverOne(step, true);
       count += 1;
       setApplied(previous => [...previous, step.step_id]);
     }
+    setHeld(stale);
     setConfirmManual(false);
-    setMessage(`Đã áp dụng ${count} kết quả Cảnh do AI tạo. Đây là bản nháp: hãy đọc, sửa rồi dùng.`);
+    setMessage(`Đã áp dụng ${count} kết quả Cảnh do AI tạo. Đây là bản nháp: hãy đọc, sửa rồi dùng.${stale.length ? ` ${stale.length} kết quả cần xem lại.` : ''}`);
     await refresh(task.task_id);
+  });
+
+  // A held result: the person decides. "Vẫn áp dụng" adds the scenes next to the edited Mục and never replaces a scene edited by hand.
+  const settleHeld = (entry, disposition) => guard(async () => {
+    const step = mySteps.find(candidate => candidate.step_id === entry.step_id);
+    if (disposition === 'applied') await deliverOne(step, false);
+    else await sendReceipt(task.task_id, step.result_id, 'discarded', step.input_fingerprint);
+    setHeld(previous => previous.filter(other => other.step_id !== entry.step_id));
+    setApplied(previous => [...previous, step.step_id]);
   });
 
   const confirm = scene => guard(async () => {
@@ -208,7 +230,7 @@ export default function SelfStudyScenes({ record, saved, onEdit, onApplyScenes, 
   });
 
   const titleOf = itemId => version.items.find(item => item.item_id === itemId)?.title || 'Mục';
-  const showRun = task && !(task.state === 'completed' && doneSteps.length === 0 && mySteps.every(step => step.state === 'completed'));
+  const showRun = task && !(task.state === 'completed' && doneSteps.length === 0 && held.length === 0 && mySteps.every(step => step.state === 'completed'));
 
   return (
     <section className="ss-form ss-ai" aria-label="Cảnh học">
@@ -240,6 +262,13 @@ export default function SelfStudyScenes({ record, saved, onEdit, onApplyScenes, 
                   <button type="button" className="wb-btn" disabled={busy || !(Number(grant) >= 1)} onClick={() => act('grant_calls', { additional_calls: Number(grant) })}>Cấp thêm lượt</button>
                 </div>
               )}
+              {held.map(entry => (
+                <div key={entry.step_id} className="ss-error" role="group" aria-label={`Cần xem lại: ${titleOf(mySteps.find(step => step.step_id === entry.step_id)?.item_id)}`}>
+                  <p><strong>Cần xem lại.</strong> {entry.reasons.join(' ')} Kết quả AI vẫn còn trên máy chủ; phần bạn đã sửa được giữ nguyên.</p>
+                  <button type="button" className="wb-btn" disabled={busy} onClick={() => settleHeld(entry, 'applied')}>Vẫn thêm Cảnh AI vào Mục hiện tại</button>
+                  <button type="button" className="wb-btn" disabled={busy} onClick={() => settleHeld(entry, 'discarded')}>Bỏ kết quả</button>
+                </div>
+              ))}
               {doneSteps.length > 0 && (
                 <div className="ss-actions">
                   {needsConfirm && !confirmManual

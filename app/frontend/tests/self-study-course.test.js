@@ -40,14 +40,15 @@ test('tiến độ theo từng bài và danh sách Mục chưa tạo gọi đún
   assert.deepEqual(progress.map(entry => [entry.title, entry.done, entry.total, entry.pending.map(item => item.title)]), [['A', 2, 2, []], ['B', 0, 1, ['b1']]]);
 });
 
-test('kết quả của một Mục chỉ áp vào đúng bài và đúng Dàn ý đã dùng khi tạo', () => {
+test('kết quả của một Mục chỉ áp vào đúng bài và khi Mục còn đúng nội dung đã dùng khi tạo (#78)', () => {
   const a = lesson('A', ['a1']);
   const item = activeVersion(a).items[0].item_id;
   const step = { lesson_id: a.lesson.lesson_id, item_id: item };
   const scene = { scene_id: 's1', item_id: item, title: 'Cảnh', stage: 'visual', blocks: [{ kind: 'text', text: 'x' }], status: 'ready', origin: 'ai', problems: [], source_refs: [], input_fingerprint: 'f' };
   const [target] = courseTargets([a]);
   assert.equal(activeVersion(applyStepToRecord(a, step, target, [scene])).scenes.length, 1);
-  assert.throws(() => applyStepToRecord(a, step, { ...target, outline_version_id: 'khac' }, [scene]), /đã đổi sau khi tạo/);
+  const sentEarlier = { ...target, items: target.items.map(entry => ({ ...entry, title: 'a1 trước khi sửa' })) };
+  assert.throws(() => applyStepToRecord(a, step, sentEarlier, [scene]), /đã sửa sau khi gửi/);
 });
 
 test('áp dụng kết quả chọn đúng mục tiêu của bài chứ không phải mục tiêu `scenes` đầu tiên', async () => {

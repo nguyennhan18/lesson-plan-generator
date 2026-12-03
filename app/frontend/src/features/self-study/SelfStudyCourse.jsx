@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  applyCompletedStep, connectOnce, createTask, estimate, getResult, listTasks, getTask, taskAction,
+  connectOnce, createTask, estimate, getResult, listTasks, getTask, taskAction,
 } from '../../shared/api/selfStudyApi.js';
-import { applyStepToRecord, courseCandidates, courseProgress, courseTargets } from '../../shared/storage/selfStudyCourse.js';
+import { applyCourseStep, courseCandidates, courseProgress, courseTargets } from '../../shared/storage/selfStudyCourse.js';
 import { activeVersion } from '../../shared/storage/selfStudy.js';
-import { loadSelfStudyLesson, saveSelfStudyLesson } from '../../shared/storage/selfStudyStore.js';
+import { appliedResult, resendReceipts, StaleResultError } from '../../shared/storage/selfStudyResults.js';
 import { ACTIVE, PAUSE_TEXT, POLL_MS, STATE_TEXT, messageOf } from './SelfStudyTasks.jsx';
 
 /** One generation run over several Bài học: one task, one shared cap, finished lessons applied one by one into their own records. */
@@ -31,13 +31,18 @@ export default function SelfStudyCourse({ records, onApplied }) {
     const done = [];
     for (const step of mine?.steps ?? []) {
       if (step.state !== 'completed' || !step.result_id) continue;
-      try { await getResult(mine.task_id, step.result_id); } catch (failure) {
+      try {
+        await getResult(mine.task_id, step.result_id);
+        // written to that lesson before the receipt was lost: send only the receipt (#78)
+        const record = records.find(entry => entry.lesson.lesson_id === step.lesson_id);
+        if (record && appliedResult(record, step.result_id)) done.push(...await resendReceipts({ ...mine, steps: [step] }, record));
+      } catch (failure) {
         if (failure.code === 'result_payload_removed') done.push(step.step_id);
       }
     }
     setApplied(done);
     setTask(mine ?? null);
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- read once on open, like the task list
 
   useEffect(() => {
     let alive = true;
@@ -78,24 +83,27 @@ export default function SelfStudyCourse({ records, onApplied }) {
   const applyAll = () => guard(async () => {
     let count = 0;
     const skipped = [];
+    const review = [];
     for (const step of doneSteps) {
       try { await getResult(task.task_id, step.result_id); } catch (failure) {
         if (failure.code === 'result_payload_removed') continue;
         throw failure;
       }
       try {
-        await applyCompletedStep(task, step, async scenes => {
-          const record = await loadSelfStudyLesson(step.lesson_id); // one lesson at a time: a failure here leaves the other lessons' results untouched
-          const target = task.targets.find(entry => entry.lesson_id === step.lesson_id);
-          await saveSelfStudyLesson(applyStepToRecord(record, step, target, scenes));
-        });
+        await applyCourseStep(task, step); // one lesson at a time: a failure here leaves the other lessons' results untouched
         count += 1;
         setApplied(previous => [...previous, step.step_id]);
       } catch (failure) {
-        skipped.push(`${titles[step.lesson_id]?.title ?? 'Bài học'}: ${messageOf(failure)}`);
+        const where = `${titles[step.lesson_id]?.title ?? 'Bài học'} — ${titles[step.lesson_id]?.items?.[step.item_id] ?? 'Mục'}`;
+        if (failure instanceof StaleResultError) review.push(`${where}: ${failure.reasons.join(' ')}`);
+        else skipped.push(`${where}: ${messageOf(failure)}`);
       }
     }
-    setMessage(`Đã áp dụng ${count} kết quả Cảnh do AI tạo (bản nháp, cần đọc và sửa).${skipped.length ? ` Chưa áp dụng: ${skipped.join(' | ')}` : ''}`);
+    setMessage([
+      `Đã áp dụng ${count} kết quả Cảnh do AI tạo (bản nháp, cần đọc và sửa).`,
+      review.length ? `Cần xem lại (chưa áp dụng, kết quả vẫn còn trên máy chủ): ${review.join(' | ')}` : '',
+      skipped.length ? `Chưa áp dụng: ${skipped.join(' | ')}` : '',
+    ].filter(Boolean).join(' '));
     if (count) await onApplied?.();
     await refresh(task.task_id);
   });

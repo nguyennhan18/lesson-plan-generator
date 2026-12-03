@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  activeVersion, addOutlineItem, applyGeneratedScenes, buildSelfStudyBackup, confirmOutline, confirmScene, moveOutlineItem, newSelfStudyLesson,
-  outlineProblem, removeOutlineItem, reopenOutline, setOutlineItems, updateLessonInfo, updateOutlineItem,
+  activeVersion, addOutlineItem, buildSelfStudyBackup, confirmOutline, confirmScene, moveOutlineItem, newSelfStudyLesson,
+  outlineProblem, removeOutlineItem, reopenOutline, updateLessonInfo, updateOutlineItem,
 } from '../../shared/storage/selfStudy.js';
 import { importSelfStudyBackup, listSelfStudyLessons, loadSelfStudyLesson, saveSelfStudyLesson } from '../../shared/storage/selfStudyStore.js';
+import { deliverStep } from '../../shared/storage/selfStudyResults.js';
 import SelfStudyLearn from './SelfStudyLearn.jsx';
 import SelfStudyScenes from './SelfStudyScenes.jsx';
 import SelfStudySources from './SelfStudySources.jsx';
@@ -99,24 +100,11 @@ function Editor({ initial, onBack }) {
     }
   }, []);
 
-  // An applied AI result is stored in this browser first; the server hears about it only after that succeeds.
-  const applyItems = useCallback(async items => {
-    try {
-      return await save(setOutlineItems(recordRef.current, items));
-    } catch (failure) {
-      setError(messageOf(failure));
-      return false;
-    }
-  }, [save]);
-
-  const applyScenes = useCallback(async (itemId, scenes, options) => {
-    try {
-      return await save(applyGeneratedScenes(recordRef.current, itemId, scenes, options));
-    } catch (failure) {
-      setError(messageOf(failure));
-      return false;
-    }
-  }, [save]);
+  // An applied AI result is stored in this browser first, with its "applied" mark in the same write (#78);
+  // the server hears about it only after that succeeds. build(payload, record) returns the next record.
+  const deliver = useCallback((task, step, build) => deliverStep(task, step, recordRef.current, build, async next => {
+    if (!(await save(next))) throw new Error('Chưa lưu được vào trình duyệt nên chưa áp dụng. Kết quả AI vẫn còn trên máy chủ.');
+  }), [save]);
 
   const confirmSceneContent = useCallback(async (sceneId, signed) => {
     try {
@@ -180,7 +168,7 @@ function Editor({ initial, onBack }) {
             </label>
           </div>
         </section>
-        <SelfStudyTasks record={record} locked={locked} onApplyItems={applyItems} />
+        <SelfStudyTasks record={record} locked={locked} onDeliver={deliver} />
         <section aria-label="Các Mục của Dàn ý">
           <ol className="ss-items">
             {version.items.map((item, index) => (
@@ -193,7 +181,7 @@ function Editor({ initial, onBack }) {
           {version.items.length === 0 && <p className="ss-note">Chưa có Mục nào. Thêm Mục đầu tiên cho Dàn ý.</p>}
           <button type="button" className="wb-btn" disabled={locked} onClick={() => apply(current => addOutlineItem(current, {}))}>Thêm Mục</button>
         </section>
-        {locked && <SelfStudyScenes record={record} saved={saveState === 'saved'} onEdit={apply} onApplyScenes={applyScenes} onConfirmScene={confirmSceneContent} />}
+        {locked && <SelfStudyScenes record={record} saved={saveState === 'saved'} onEdit={apply} onDeliver={deliver} onConfirmScene={confirmSceneContent} />}
         {locked && <SelfStudySources record={record} onEdit={apply} />}
         {locked && <p className="ss-note">Dàn ý đã xác nhận được giữ nguyên. "Sửa tiếp" tạo một bản nháp mới; bản đã xác nhận vẫn còn.</p>}
       </main>

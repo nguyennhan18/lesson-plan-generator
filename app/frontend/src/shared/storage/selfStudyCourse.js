@@ -3,7 +3,9 @@
  * single-lesson panel sends, one per lesson, in one task, so the cap, checkpoints and takeover are the ones from T05.
  */
 import { scenesTarget } from '../api/selfStudyApi.js';
-import { activeVersion, applyGeneratedScenes, SelfStudyDataError } from './selfStudy.js';
+import { activeVersion, applyGeneratedScenes } from './selfStudy.js';
+import { deliverStep, scenesStepDrift, StaleResultError } from './selfStudyResults.js';
+import { loadSelfStudyLesson, saveSelfStudyLesson } from './selfStudyStore.js';
 
 /** Lessons whose Dàn ý is confirmed can have scenes built; the rest are listed with the reason, never silently dropped. */
 export function courseCandidates(records) {
@@ -32,10 +34,19 @@ export function courseProgress(task, titles) {
   return [...byLesson.values()];
 }
 
-/** Puts one finished Mục into its own lesson, only while that lesson still has the Dàn ý the run was built from. */
+/**
+ * Puts one finished Mục into its own lesson, only while that Mục still has the content the run was built from (#78).
+ * A Dàn ý reconfirmed without changes still matches; an edited or removed Mục raises StaleResultError (Cần xem lại).
+ */
 export function applyStepToRecord(record, step, target, scenes) {
-  if (record.lesson.active_version_id !== target.outline_version_id) {
-    throw new SelfStudyDataError('Dàn ý của Bài học đã đổi sau khi tạo nên kết quả này không được áp dụng.');
-  }
+  const reasons = scenesStepDrift(record, target, step);
+  if (reasons.length) throw new StaleResultError(reasons);
   return applyGeneratedScenes(record, step.item_id, scenes);
+}
+
+/** One lesson at a time, read fresh from the store: a failure leaves the other lessons' results on the server. */
+export async function applyCourseStep(task, step) {
+  const record = await loadSelfStudyLesson(step.lesson_id);
+  const target = task.targets.find(entry => entry.kind === 'scenes' && entry.lesson_id === step.lesson_id);
+  return deliverStep(task, step, record, scenes => applyStepToRecord(record, step, target, scenes), saveSelfStudyLesson);
 }
