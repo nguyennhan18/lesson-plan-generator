@@ -59,7 +59,7 @@ def test_each_sdk_error_gets_the_executor_kind_that_decides_retry(executor, step
 
 def run_task(tmp_path, gateway):
     store = TaskStore(tmp_path / "t.sqlite3")
-    service = TaskService(store)
+    service = TaskService(store, sleep=lambda seconds: None)  # #88: the 429 backoff is not waited in tests
     owner = store.create_owner()
     task = service.create_task(owner, {"targets": [dict(STEP["input"])], "initial_cap": 3, "request_id": str(uuid.uuid4())})
     assert service.run_next(CompositeExecutor({"outline": OutlineExecutor(gateway)})) is True

@@ -9,12 +9,13 @@ that names image models (a repository test enforces that).
 """
 import json
 import logging
+import re
 import uuid
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from lessonai.llm.gateway import classify_generation_error, llm_gateway
-from lessonai.services.self_study.tasks import Executor, ExecutorError, Route, StepOutput
+from lessonai.services.self_study.tasks import BACKOFF_DEFAULT, Executor, ExecutorError, Route, StepOutput
 
 logger = logging.getLogger("lessonai.self_study")
 
@@ -70,9 +71,49 @@ def refuse_image_route(route):
         raise ExecutorError("configuration", "image_generation_blocked", "Mô hình sinh ảnh bị chặn trong luồng tự học.")
 
 
+_UNITS = {"h": 3600.0, "m": 60.0, "s": 1.0, "ms": 0.001}
+_GROQ_WAIT = re.compile(r"try again in\s+((?:\d+(?:\.\d+)?(?:ms|h|m|s))+)", re.IGNORECASE)
+_GEMINI_DELAY = re.compile(r"^\s*(\d+(?:\.\d+)?)s\s*$")
+
+
+def _seconds(text):
+    return sum(float(n) * _UNITS[u.lower()] for n, u in re.findall(r"(\d+(?:\.\d+)?)(ms|h|m|s)", text, re.IGNORECASE))
+
+
+def _rate_limit_wait(error):
+    """Seconds a 429 asked us to wait, or BACKOFF_DEFAULT when it names none; None when `error` is no 429.
+    Order: the Retry-After header (the provider's own word), Gemini's RetryInfo.retryDelay, Groq's message text."""
+    chain, seen = [], set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        chain.append(error)
+        error = error.__cause__ or error.__context__
+    for exc in chain:
+        status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+        if status != 429:
+            continue
+        response = getattr(exc, "response", None)
+        headers = getattr(response, "headers", None)
+        try:
+            value = float(headers.get("retry-after")) if headers and headers.get("retry-after") is not None else None
+        except (TypeError, ValueError):
+            value = None
+        if value is not None and value >= 0:
+            return value
+        details = (getattr(exc, "details", None) or {}).get("error", {}).get("details", []) if isinstance(getattr(exc, "details", None), dict) else []
+        for detail in details if isinstance(details, list) else []:
+            match = _GEMINI_DELAY.match(str(detail.get("retryDelay", ""))) if isinstance(detail, dict) else None
+            if match:
+                return float(match.group(1))
+        match = _GROQ_WAIT.search(str(exc))
+        return _seconds(match.group(1)) if match else BACKOFF_DEFAULT
+    return None
+
+
 def executor_error(error, target):
     verdict = classify_generation_error(error, target)
-    return ExecutorError(KIND_BY_CODE.get(verdict["code"], "transient"), verdict["code"], verdict["message"])
+    kind = KIND_BY_CODE.get(verdict["code"], "transient")
+    return ExecutorError(kind, verdict["code"], verdict["message"], retry_after=_rate_limit_wait(error) if kind == "transient" else None)
 
 
 class OutlineExecutor(Executor):

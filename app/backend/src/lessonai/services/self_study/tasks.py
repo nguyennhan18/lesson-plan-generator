@@ -17,6 +17,9 @@ from lessonai.core.task_store import TaskStore, new_id, utc_now
 
 MAX_CAP = 100
 LEASE_TTL = 60.0
+BACKOFF_CAP = 30.0  # longest wait before the one retry on the same route; well inside LEASE_TTL (the heartbeat renews through it)
+BACKOFF_DEFAULT = 5.0  # a 429 that names no wait
+BACKOFF_SLICE = 1.0  # the wait is taken in slices so a cancel, a pause or a lost lease ends it
 ACTIONS = ("pause", "retry", "cancel", "grant_calls")
 NON_TERMINAL = ("queued", "running", "reconciling", "paused")
 
@@ -35,12 +38,14 @@ class TransitionError(Exception):
 
 
 class ExecutorError(Exception):
-    """kind: 'transient' (retry/fallback allowed), 'invalid_output' or 'configuration' (pause)."""
+    """kind: 'transient' (retry/fallback allowed), 'invalid_output' or 'configuration' (pause).
+    retry_after: seconds a 429 asked us to wait (internal; never part of an API envelope), None for any other failure."""
 
-    def __init__(self, kind, code, message=""):
+    def __init__(self, kind, code, message="", retry_after=None):
         super().__init__(message or code)
         self.kind = kind
         self.code = code
+        self.retry_after = retry_after
 
 
 @dataclass(frozen=True)
@@ -105,6 +110,7 @@ class TaskService:
     lease_ttl: float = LEASE_TTL
     heartbeat: bool = True
     clock: callable = time.time
+    sleep: callable = time.sleep  # test seam: the 429 wait
     boot_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     fault_hook: callable = None  # test seam: raise at a named boundary to model a crash
 
@@ -481,7 +487,11 @@ class TaskService:
                 return None
             fresh = conn.execute("SELECT retries_used, fallbacks_used FROM steps WHERE step_id = ?", (step["step_id"],)).fetchone()
             if error.kind == "transient":
-                if fresh["retries_used"] < 1:
+                # A provider that asked for longer than BACKOFF_CAP is never retried sooner than it asked: skip the
+                # retry (no call, no wait) and fall back, or pause. A fallback also ends the retry's chance, so the
+                # asked route is not called again right after.
+                too_long = error.retry_after is not None and error.retry_after > BACKOFF_CAP
+                if fresh["retries_used"] < 1 and fresh["fallbacks_used"] < 1 and not too_long:
                     return "retry", routes[0]
                 if len(routes) > 1 and fresh["fallbacks_used"] < 1:
                     return "fallback", routes[1]
@@ -498,6 +508,20 @@ class TaskService:
         task = conn.execute("SELECT state FROM tasks WHERE task_id = ?", (step["task_id"],)).fetchone()
         if task["state"] in ("queued", "running", "reconciling"):
             TaskService._touch(conn, step["task_id"], state="paused", pause_reason=reason)
+
+    def _still_running(self, step):
+        with self.store.txn() as conn:
+            task = conn.execute("SELECT state FROM tasks WHERE task_id = ?", (step["task_id"],)).fetchone()
+            return self._holds(conn, step) and task["state"] == "running"
+
+    def _wait(self, step, seconds):
+        """The 429 backoff: no call and no budget while it lasts; it ends at once when the step is cancelled, paused or
+        loses its lease (the reserve that follows then sends nothing and settles the step)."""
+        remaining = seconds
+        while remaining > 1e-9 and self._still_running(step):
+            part = min(remaining, BACKOFF_SLICE)
+            self.sleep(part)
+            remaining -= part
 
     def run_next(self, executor):
         """Claim one pending step and drive it to a checkpoint. False when nothing is runnable."""
@@ -524,7 +548,10 @@ class TaskService:
                     self._fail_step(conn, step, code, "configuration_error")
             return
         kind, route = ("recovery" if step["takeovers_used"] > 0 and step["run_attempts"] == 0 else "initial"), routes[0]
+        wait = 0.0
         while True:
+            if wait:
+                self._wait(step, wait)
             outcome, attempt_id = self._reserve(step, kind, route)
             if outcome != "ok":
                 return
@@ -547,3 +574,4 @@ class TaskService:
             if following is None:
                 return
             kind, route = following
+            wait = min(failure.retry_after, BACKOFF_CAP) if kind == "retry" and failure.retry_after else 0.0
