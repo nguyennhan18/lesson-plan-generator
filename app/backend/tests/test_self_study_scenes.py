@@ -6,7 +6,7 @@ import pytest
 
 from lessonai.core.task_store import TaskStore
 from lessonai.services.self_study.runtime import CompositeExecutor
-from lessonai.services.self_study.scenes import SceneExecutor, STAGES, gate_scene
+from lessonai.services.self_study.scenes import SceneExecutor, STAGES, build_scenes, gate_scene
 from lessonai.services.self_study.tasks import ExecutorError, Route, TaskService
 
 LESSON, VERSION = str(uuid.uuid4()), str(uuid.uuid4())
@@ -78,13 +78,6 @@ def test_a_wrong_machine_checked_claim_blocks_and_a_right_one_does_not():
     assert status_of([right]) == "ready"
 
 
-def test_a_claim_outside_the_published_scope_needs_review_and_does_not_block():
-    outside = {"kind": "formula", "latex": "\\int x\\,dx", "conditions": [], "claim": {
-        "function": {"variable": "x", "parameters": [], "expression": "x"}, "kind": "khong_co_phep_kiem", "expression": "x^2/2"}}
-    status, problems = gate_scene({"blocks": [outside]})
-    assert status == "needs_review" and problems
-
-
 @pytest.mark.parametrize("blocks, expected", [
     ([visual("solid", {"polyhedron_type": "cube", "base_edge": 2})], "ready"),
     ([visual("solid", {"polyhedron_type": "cylinder", "base_edge": 2, "height": 3})], "blocked"),
@@ -98,11 +91,18 @@ def test_math_visuals_are_limited_to_supported_kinds_and_valid_data(blocks, expe
     assert status_of(blocks) == expected
 
 
+def question_blocked(blocks, at):
+    """#68/T08.AC04: a malformed question blocks that question only; the scene needs review."""
+    built_scene = build_scenes({"item_id": "i1", "input_fingerprint": "f" * 64}, [scene("practice", blocks)])[0]
+    return built_scene["status"], bool(built_scene["blocks"][at]["question"].get("blocked"))
+
+
 @pytest.mark.parametrize("block, expected", [
-    (question(), "ready"), (question(options=3), "blocked"), (question(answer="z"), "blocked"), (question(kind="self_check"), "ready"),
+    (question(), ("ready", False)), (question(options=3), ("needs_review", True)), (question(answer="z"), ("needs_review", True)),
+    (question(kind="self_check"), ("ready", False)),
 ])
 def test_questions_need_four_options_and_an_answer_among_them(block, expected):
-    assert status_of([block]) == expected
+    assert question_blocked([block], 0) == expected
 
 
 def test_one_bad_scene_does_not_block_the_independent_ones():
@@ -232,5 +232,91 @@ def test_an_equivalent_question_points_at_an_earlier_question_of_the_same_scene(
     [question(), with_equivalent(5)],            # out of range
     [question(), with_equivalent(0), with_equivalent(1)],  # a twin of a twin
 ])
-def test_a_bad_equivalent_reference_blocks_that_scene(blocks):
-    assert status_of(blocks) == "blocked"
+def test_a_bad_equivalent_reference_blocks_that_question(blocks):
+    twin = max(at for at, block in enumerate(blocks) if block["kind"] == "question" and block["question"].get("equivalent_of_index") is not None)
+    assert question_blocked(blocks, twin) == ("needs_review", True)
+
+
+# ---- #68 remediation: block exactly the part with a known math error; shared fixture with #70 ------------
+
+import json
+from pathlib import Path
+
+PARTS = Path(__file__).parent / "fixtures" / "self_study_math_parts.json"
+
+
+def parts_fixture():
+    return json.loads(PARTS.read_text(encoding="utf-8"))
+
+
+def question_state(question):
+    if question.get("blocked"):
+        return "blocked"
+    return "verified" if question["evidence"] else "practice"
+
+
+def test_shared_fixture_blocks_exactly_the_wrong_parts():
+    fixture = parts_fixture()
+    scenes = build_scenes({"item_id": "i1", "input_fingerprint": "f" * 64}, fixture["drafts"])
+    assert [s["status"] for s in scenes] == fixture["expected"]["scenes"]
+    mixed = scenes[3]
+    states = {b["question"]["prompt"]: question_state(b["question"]) for b in mixed["blocks"] if b["kind"] == "question"}
+    assert states == fixture["expected"]["questions"]
+    assert mixed["blocks"][0] == {"kind": "text", "text": "Phần giải thích độc lập vẫn học được"}, "the independent part stays learnable"
+    blocked = [b["question"] for b in mixed["blocks"] if b["kind"] == "question" and b["question"].get("blocked")]
+    assert all(q["problems"] and q["evidence"] == [] for q in blocked), "a blocked question carries its reason and never evidence"
+    assert any("Câu có đáp án sai" in problem for problem in mixed["problems"])
+
+
+def test_a_claim_outside_the_published_scope_is_a_known_error_and_blocks():
+    outside = {"kind": "formula", "latex": "\\int x\\,dx", "conditions": [], "claim": {
+        "function": {"variable": "x", "parameters": [], "expression": "x"}, "kind": "khong_co_phep_kiem", "expression": "x^2/2"}}
+    status, problems = gate_scene({"blocks": [outside]})
+    assert status == "blocked" and "ngoài Phạm vi công bố" in problems[0]
+
+
+def test_a_gate_that_cannot_run_leaves_the_scene_for_review_without_blocking(monkeypatch):
+    from lessonai.services.jobs import JobError
+    import lessonai.services.math.math_spec as math_spec
+
+    class Down:
+        def run(self, *args, **kwargs):
+            raise JobError("job_timeout", "Tác vụ vượt thời hạn; chưa thể kiểm chứng")
+
+    monkeypatch.setattr(math_spec, "get_runner", lambda: Down())
+    formula = {"kind": "formula", "latex": "(x^2)'=2x", "conditions": [], "claim": {
+        "function": {"variable": "x", "parameters": [], "expression": "x^2"}, "kind": "derivative", "expression": "2*x"}}
+    status, problems = gate_scene({"blocks": [formula]})
+    assert status == "needs_review" and "chưa kiểm được" in problems[0]
+
+
+def normalized(value, names=None):
+    """Random ids and times -> stable names, so the built scenes can be compared with the snapshot the frontend reuses."""
+    import re
+    names = {} if names is None else names
+    if isinstance(value, dict):
+        return {key: ("<time>" if key == "issued_at" else normalized(item, names)) for key, item in value.items()}
+    if isinstance(value, list):
+        return [normalized(item, names) for item in value]
+    if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", value):
+        return names.setdefault(value, f"id-{len(names) + 1}")
+    return value
+
+
+def built_parts():
+    fixture = parts_fixture()
+    scenes = build_scenes({"item_id": "i1", "input_fingerprint": "f" * 64}, fixture["drafts"])
+    return normalized(scenes)
+
+
+def test_the_built_snapshot_the_frontend_learns_from_is_what_the_gate_produces():
+    """If the gate changes, regenerate `built` (see the fixture's _doc) and re-run the Learn test in the frontend."""
+    snapshot = parts_fixture()["built"]
+    fresh = built_parts()
+    for scene in fresh:  # fingerprints depend on random ids; the frontend recomputes them itself
+        for block in scene["blocks"]:
+            if block["kind"] == "question":
+                block["question"].pop("question_fingerprint")
+                for evidence in block["question"]["evidence"]:
+                    evidence.pop("question_fingerprint")
+    assert fresh == snapshot

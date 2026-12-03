@@ -49,14 +49,21 @@ def test_schema_valid_answer_key_alone_is_never_verified():
     assert evidence_of(built(quiz())) == []  # a well-formed question with an answer key, no machine proof
 
 
-def test_a_claim_outside_the_published_scope_stays_unverified_without_blocking():
-    scene = built(quiz(claim("x", kind="khong_co_phep_kiem")))
-    assert scene["status"] == "ready" and evidence_of(scene) == []
+def blocked_question(scene):
+    """#68: a question error blocks that question only; the scene stays learnable and asks for review."""
+    question = scene["blocks"][0]["question"]
+    assert scene["status"] == "needs_review" and question.get("blocked") is True and question["evidence"] == []
+    return question
 
 
-def test_an_answer_the_gate_proves_false_blocks_that_scene():
-    scene = built(quiz(claim("3*x")))
-    assert scene["status"] == "blocked" and any("sai" in problem for problem in scene["problems"])
+def test_an_answer_outside_the_published_scope_is_a_known_error_and_blocks_that_question():
+    question = blocked_question(built(quiz(claim("x", kind="khong_co_phep_kiem"))))
+    assert "ngoài Phạm vi công bố" in question["problems"][0]
+
+
+def test_an_answer_the_gate_proves_false_blocks_that_question():
+    question = blocked_question(built(quiz(claim("3*x"))))
+    assert "sai" in question["problems"][0]
 
 
 def test_a_deliberately_wrong_distractor_does_not_block_or_unprove_the_question():
@@ -65,17 +72,20 @@ def test_a_deliberately_wrong_distractor_does_not_block_or_unprove_the_question(
 
 
 def test_a_distractor_the_gate_proves_true_means_two_right_answers_and_blocks():
-    scene = built(quiz(claim("2*x"), {"a": claim("2*x")}))
-    assert scene["status"] == "blocked" and any("nhiều hơn một" in problem for problem in scene["problems"])
+    question = blocked_question(built(quiz(claim("2*x"), {"a": claim("2*x")})))
+    assert "nhiều hơn một" in question["problems"][0]
 
 
 def test_a_bad_question_does_not_block_an_independent_scene():
     good, bad = {"title": "A", "stage": "practice", "blocks": [quiz(claim("2*x"))]}, {"title": "B", "stage": "practice", "blocks": [quiz(claim("3*x"))]}
-    assert [s["status"] for s in build_scenes(STEP, [good, bad])] == ["ready", "blocked"]
+    scenes = build_scenes(STEP, [good, bad])
+    assert [s["status"] for s in scenes] == ["ready", "needs_review"]
+    assert "blocked" not in scenes[0]["blocks"][0]["question"] and blocked_question(scenes[1])
 
 
 def test_gate_scene_reports_the_same_verdicts():
-    assert gate_scene({"blocks": [quiz(claim("3*x"))]})[0] == "blocked"
+    status, problems = gate_scene({"blocks": [quiz(claim("3*x"))]})
+    assert status == "needs_review" and "bị chặn" in problems[0]
     assert gate_scene({"blocks": [quiz(claim("2*x"))]})[0] == "ready"
 
 

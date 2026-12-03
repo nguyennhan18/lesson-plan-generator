@@ -59,6 +59,7 @@ export const solutionSeen = (history, question) => history.events.some(event => 
  * incorrect only when the caller says the answer is `verified` (the server re-proved it); otherwise it stays practice_only.
  */
 export function submitAttempt(history, sceneId, question, response, { verified = false } = {}) {
+  if (question.blocked) throw new Error('Câu này bị chặn vì lỗi Toán đã phát hiện nên không nộp được.'); // #68: no answer, no score, whatever approval it once had
   const choice = question.kind === 'single_choice';
   if (choice && !question.options.some(option => option.option_id === response?.option_id)) throw new Error('Hãy chọn một phương án.');
   if (!choice && !String(response?.text ?? '').trim()) throw new Error('Hãy viết câu trả lời của bạn trước khi nộp.');
@@ -96,7 +97,10 @@ export function visibleBlocks(scene, history) {
   }).map(block => {
     // a part that depends on a source figure waits until that figure is confirmed; the independent parts stay usable
     const figure = block.depends_on_figure ? figures.get(block.depends_on_figure) : null;
-    return figure && figure.status !== 'resolved' ? { kind: 'pending_source', figure_name: figure.display_name } : block;
+    if (figure && figure.status !== 'resolved') return { kind: 'pending_source', figure_name: figure.display_name };
+    // #68: a question with a detected math error is shown only as blocked, with its reason and without its options or key
+    if (block.kind === 'question' && block.question.blocked) return { kind: 'blocked_question', prompt: block.question.prompt, problems: block.question.problems ?? [] };
+    return block;
   });
 }
 
@@ -185,7 +189,7 @@ export async function saveHistory(history) {
  */
 export function assessmentSummary(history, scenes, verifiedKeys) {
   const questions = scenes.flatMap(scene => scene.blocks.filter(block => block.kind === 'question').map(block => block.question));
-  const verified = questions.filter(question => question.kind === 'single_choice' && !question.equivalent_of && verifiedKeys.has(`${question.question_id}:${question.question_fingerprint}`));
+  const verified = questions.filter(question => question.kind === 'single_choice' && !question.blocked && !question.equivalent_of && verifiedKeys.has(`${question.question_id}:${question.question_fingerprint}`));
   let answered = 0;
   let correct = 0;
   for (const question of verified) {

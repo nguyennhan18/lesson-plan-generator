@@ -75,7 +75,9 @@ class FakeSceneExecutor(Executor):
         draft = {"title": f"Cảnh: {title}", "stage": "definition", "blocks": [
             {"kind": "text", "text": "; ".join(item.get("points", [])) or title},
             *([{"kind": "visual", "visual": {"kind": "graph", "data": {"expression": "x^2", "domain": ""}}}] if "đồ thị" in title.lower() else []),
-            quiz(f"Câu hỏi về {title}", proven), quiz(f"Câu tương đương về {title}", options, equivalent_of_index=2 if "đồ thị" in title.lower() else 1)]}  # first: machine-proved, twin: unverified
+            quiz(f"Câu hỏi về {title}", proven), quiz(f"Câu tương đương về {title}", options, equivalent_of_index=2 if "đồ thị" in title.lower() else 1),  # first: machine-proved, twin: unverified
+            # "lỗi toán" in the Mục title adds a question whose key the gate proves wrong (#68: only that question is blocked)
+            *([quiz(f"Câu có đáp án sai về {title}", [{**o, "claim": proven[0]["claim"]} if o["option_id"] == "b" else o for o in options])] if "lỗi toán" in title.lower() else [])]}
         return StepOutput(payload=build_scenes(step, [draft], step["input"].get("scene_id")))
 
 

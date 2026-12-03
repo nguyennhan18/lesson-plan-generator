@@ -30,12 +30,25 @@ def check_claim(function, kind, expression):
     return outcome
 
 
+def known_error(outcome):
+    """A detected math error (#68, T06.AC03/T08.AC04): proven false, outside the Phạm vi công bố, or unreadable.
+    A gate that did not run is not an error: the part stays unverified (practice), never blocked."""
+    if outcome["status"] == "failed":
+        return f"Cổng toán chứng minh là sai: {outcome['reason']}"
+    if outcome["status"] == "unverified" and outcome.get("cause") in ("no_check", "out_of_scope"):
+        return f"Mệnh đề ngoài Phạm vi công bố của Cổng toán: {outcome['reason']}"
+    if outcome["status"] == "unverified" and outcome.get("cause") == "invalid_input":
+        return f"Công thức trong mệnh đề không hợp lệ: {outcome['reason']}"
+    return None
+
+
 def assess_question(question):
     """(problem, proof) for a drafted single-choice question.
 
-    The answer option's claim: proven false blocks the question, proven true gives machine proof, anything
-    else leaves it unverified. A distractor the gate proves false is the intended case and changes nothing;
-    one it proves TRUE means the question has two right answers and is blocked.
+    The answer option's claim: a known error (proven false, outside the published scope, unreadable) blocks the
+    question, proven true gives machine proof, a gate that did not run leaves it unverified. A question with no
+    claim at all is only short of evidence: practice, never blocked. A distractor the gate proves false is the
+    intended case and changes nothing; one it proves TRUE means the question has two right answers and is blocked.
     """
     if question.get("question_kind") != "single_choice":
         return None, None
@@ -46,8 +59,9 @@ def assess_question(question):
             continue
         outcome = check_claim(claim["function"], claim["kind"], claim["expression"])
         if option["option_id"] == answer:
-            if outcome["status"] == "failed":
-                return f"Đáp án đúng bị Cổng toán chứng minh là sai: {outcome['reason']}", None
+            problem = known_error(outcome)
+            if problem:
+                return f"Đáp án: {problem}", None
             if outcome["status"] == "verified":
                 proof = {"check": {"function": claim["function"], "kind": claim["kind"], "expression": claim["expression"]},
                          "claim_hash": outcome["claim_hash"], "statement": outcome["record"]["statement"], "scope": outcome["record"]["scope"]}

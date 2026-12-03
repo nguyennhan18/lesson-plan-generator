@@ -1,7 +1,10 @@
 """Scenes of a Mục (T06 #68): the gate and the executor of the `scenes` step.
 
-Each scene is gated on its own: a scene with a detected math or schema error is `blocked`, one that cannot
-be machine-checked is `needs_review`, and neither stops the independent scenes of the same step. The
+The gate blocks exactly the part with a detected error (#68): a wrong or out-of-scope formula claim, bad LaTeX or
+an unsupported visual blocks its scene (T06.AC03); a wrong, out-of-scope or malformed question blocks only that
+question (T08.AC04), and the rest of the scene stays learnable with the scene in `needs_review`. A claim the gate
+could not run on is `needs_review`; a question without any claim is only short of evidence (practice). Nothing
+here stops the independent scenes of the same step. The
 claim check is the existing math gate (services/math/math_spec); visuals reuse the existing validators
 and only the kinds already supported. Text only, like the outline step (same image lock).
 """
@@ -14,7 +17,7 @@ from lessonai.schemas.math_spec_schema import MathClaim, MathFunction
 from lessonai.schemas.self_study_scenes import STAGES, ScenesDraft
 from lessonai.services.math.math_expression import ExpressionError, parse_expression
 from lessonai.services.math.math_spec import verify_claim
-from lessonai.services.self_study.assessment import assess_question, machine_proof
+from lessonai.services.self_study.assessment import assess_question, known_error, machine_proof
 from lessonai.services.self_study.outline_executor import executor_error, refuse_image_route, text_routes
 from lessonai.services.self_study.tasks import Executor, ExecutorError, StepOutput, fingerprint
 from lessonai.services.visuals.geometry_scene import VisualError, normalize_oxyz_spec, normalize_spec
@@ -77,9 +80,22 @@ def _equivalent_problem(blocks, at):
     return None
 
 
+def question_problems(scene):
+    """{block index: reason} for each question with a detected error; only that question is blocked."""
+    problems = {}
+    for at, block in enumerate(scene["blocks"]):
+        if block.get("kind") == "question":
+            problem = _question_problem(block["question"]) or _equivalent_problem(scene["blocks"], at)
+            if problem:
+                problems[at] = problem
+    return problems
+
+
 def gate_scene(scene):
-    """(status, problems): blocked on a detected error, needs_review when a claim cannot be machine-checked."""
+    """(status, problems): blocked on a detected scene-level error, needs_review when a claim could not be checked
+    or a question of the scene is blocked on its own."""
     blocked, review = [], []
+    per_question = question_problems(scene)
     for at, block in enumerate(scene["blocks"]):
         kind = block.get("kind")
         if kind == "formula":
@@ -90,8 +106,9 @@ def gate_scene(scene):
             if claim and not problem:
                 result = verify_claim(MathFunction(**claim["function"]),
                                       MathClaim(id=str(uuid.uuid4()), kind=claim["kind"], expression=claim["expression"]))
-                if result["status"] == "failed":
-                    blocked.append(f"Mệnh đề toán sai: {result['reason']}")
+                error = known_error(result)
+                if error:
+                    blocked.append(f"Mệnh đề toán: {error}")
                 elif result["status"] == "unverified":
                     review.append(f"Mệnh đề chưa kiểm được bằng máy: {result['reason']}")
         elif kind == "visual":
@@ -99,9 +116,8 @@ def gate_scene(scene):
             if problem:
                 blocked.append(problem)
         elif kind == "question":
-            problem = _question_problem(block["question"]) or _equivalent_problem(scene["blocks"], at)
-            if problem:
-                blocked.append(problem)
+            if at in per_question:
+                review.append(f"Câu hỏi «{block['question'].get('prompt', '')[:80]}» bị chặn: {per_question[at]}")
         elif kind not in ("text", "worked_example", "table"):
             blocked.append(f"Loại nội dung «{kind}» không được hỗ trợ.")
     if blocked:
@@ -109,12 +125,13 @@ def gate_scene(scene):
     return ("needs_review", review) if review else ("ready", [])
 
 
-def _finish_question(block, base_ids):
-    """Question contract: UUID ids, a fingerprint over prompt, conditions, ordered options, answer and solution."""
+def _finish_question(block, base_ids, problem=None):
+    """Question contract: UUID ids, a fingerprint over prompt, conditions, ordered options, answer and solution.
+    A question with a detected error keeps its text for the author but is marked blocked and never gets evidence."""
     draft = block["question"]
     options = draft.get("options")
     mapping = {option["option_id"]: str(uuid.uuid4()) for option in options or []}
-    proof = assess_question(draft)[1]
+    proof = None if problem else assess_question(draft)[1]
     question = {
         "question_id": str(uuid.uuid4()), "kind": draft["question_kind"], "prompt": draft["prompt"], "conditions": draft["conditions"],
         "hints": draft["hints"], "solution_steps": draft["solution_steps"], "evidence": [],
@@ -123,12 +140,15 @@ def _finish_question(block, base_ids):
         question["options"] = [{"option_id": mapping[o["option_id"]], "text": o["text"]} for o in options]
         question["answer_option_id"] = mapping.get(draft.get("answer_option_id"))
     index = draft.get("equivalent_of_index")
-    if index is not None:
+    if index is not None and index in base_ids:  # a bad reference is a blocked question with no link
         question["equivalent_of"] = base_ids[index]
     question["question_fingerprint"] = fingerprint({k: question.get(k) for k in (
         "prompt", "conditions", "options", "answer_option_id", "solution_steps")})
     if proof:  # only the gate's own result becomes evidence; no proof leaves the list empty (unverified)
         question["evidence"] = [machine_proof(question["question_id"], question["question_fingerprint"], proof)]
+    if problem:
+        question["blocked"] = True
+        question["problems"] = [problem]
     return {"kind": "question", "question": question}
 
 
@@ -137,10 +157,11 @@ def build_scenes(step, drafts, scene_id=None):
     scenes = []
     for draft in drafts:
         status, problems = gate_scene(draft)
+        per_question = question_problems(draft)
         blocks, base_ids = [], {}
         for at, block in enumerate(draft["blocks"]):
             if block["kind"] == "question" and status != "blocked":
-                block = _finish_question(block, base_ids)
+                block = _finish_question(block, base_ids, per_question.get(at))
                 base_ids[at] = block["question"]["question_id"]
             blocks.append(block)
         scenes.append({

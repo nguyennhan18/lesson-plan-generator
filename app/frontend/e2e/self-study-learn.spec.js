@@ -197,3 +197,33 @@ test('đồ thị trong Learn: xác nhận đề bài trước, máy chỉ kiể
   await expect(check.getByText('Đã xác nhận đề bài (bởi bạn, không phải giáo viên duyệt).')).toBeVisible(); // còn sau khi tải lại
   await expect(check.getByText(/Kết quả đã được máy kiểm chứng/)).toBeVisible();
 });
+
+test('lỗi Toán đã biết (#68): chỉ câu sai bị chặn trong Learn, phần độc lập và câu đã kiểm chứng vẫn học và chấm được', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Soạn Dàn ý tự học' }).click();
+  await page.getByRole('button', { name: 'Bài học mới' }).click();
+  await page.getByLabel('Tên Bài học').fill('Chặn đúng phần');
+  await page.getByRole('button', { name: 'Thêm Mục' }).click();
+  await page.getByLabel('Tiêu đề Mục 1').fill('Đạo hàm lỗi toán');
+  await page.getByRole('button', { name: 'Xác nhận Dàn ý' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
+  const panel = page.getByRole('region', { name: 'Cảnh học' });
+  await panel.getByRole('button', { name: 'Xem số lượt dự kiến cho Cảnh' }).click();
+  await panel.getByRole('button', { name: 'Xác nhận và tạo Cảnh' }).click();
+  await panel.getByRole('button', { name: 'Áp dụng Cảnh AI' }).click({ timeout: 15000 });
+  await expect(panel.getByText(/Câu bị chặn vì lỗi Toán/)).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Học', exact: true }).click();
+  const learn = page.getByLabel('Học', { exact: true });
+  await expect(learn.getByText('Bước 1/3')).toBeVisible();
+  await learn.getByRole('button', { name: 'Tiếp' }).click();
+  const quiz = learn.getByRole('region', { name: 'Câu hỏi' });
+  await expect(quiz.getByText('Đánh giá: đáp án đã được Cổng toán kiểm chứng.')).toBeVisible({ timeout: 15000 });
+  await learn.getByRole('button', { name: 'Tiếp' }).click();
+  const blocked = learn.getByRole('status', { name: 'Câu hỏi bị chặn' });
+  await expect(blocked.getByText('Câu hỏi bị chặn vì lỗi Toán đã phát hiện.')).toBeVisible();
+  await expect(blocked.getByText(/Cổng toán chứng minh là sai/)).toBeVisible();
+  await expect(blocked.getByRole('radio')).toHaveCount(0);
+  await expect(learn.getByText('Chưa trả lời câu đánh giá nào (1 câu đã kiểm chứng)')).toBeVisible();
+});

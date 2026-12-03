@@ -65,7 +65,7 @@ function SceneCard({ scene, index, count, disabled, canConfirm, onConfirm, onEdi
       ))}
       {scene.blocks.map((block, at) => (block.kind === 'question'
         ? (
-          <fieldset className="ss-field" key={at}><legend>{block.question.kind === 'single_choice' ? (block.question.evidence?.length ? 'Câu trắc nghiệm · đã kiểm bằng máy' : 'Câu trắc nghiệm · đáp án chưa xác minh') : 'Câu tự luận'}</legend>
+          <fieldset className="ss-field" key={at}><legend>{block.question.blocked ? `Câu bị chặn vì lỗi Toán, không dùng trong Learn: ${(block.question.problems ?? []).join(' ')}` : block.question.kind === 'single_choice' ? (block.question.evidence?.length ? 'Câu trắc nghiệm · đã kiểm bằng máy' : 'Câu trắc nghiệm · đáp án chưa xác minh') : 'Câu tự luận'}</legend>
             <label className="ss-field">Đề câu hỏi
               <textarea rows={2} value={block.question.prompt} onChange={event => onEditQuestion(block.question.question_id, { prompt: event.target.value })} />
             </label>

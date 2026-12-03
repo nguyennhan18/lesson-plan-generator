@@ -19,6 +19,15 @@ function Block({ block }) {
   if (block.kind === 'worked_example') return <div><p><MathText text={block.problem} /></p><ol>{block.steps.map((text, at) => <li key={at}><MathText text={text} /></li>)}</ol></div>;
   if (block.kind === 'table') return <table><thead><tr>{block.header.map((cell, at) => <th key={at}>{cell}</th>)}</tr></thead><tbody>{block.rows.map((row, r) => <tr key={r}>{row.map((cell, c) => <td key={c}>{cell}</td>)}</tr>)}</tbody></table>;
   if (block.kind === 'source_figure') return block.status === 'resolved' ? <SourceFigure block={block} /> : <p className="ss-note" role="status">{`Hình nguồn (${block.display_name}) chờ đối chiếu nên chưa hiển thị.`}</p>;
+  if (block.kind === 'blocked_question') {
+    return (
+      <section className="ss-error" role="status" aria-label="Câu hỏi bị chặn">
+        <p><strong>Câu hỏi bị chặn vì lỗi Toán đã phát hiện.</strong> Câu này không làm và không tính điểm; các phần khác của Cảnh vẫn học được.</p>
+        <p><MathText text={block.prompt} /></p>
+        <ul>{block.problems.map((problem, at) => <li key={at}>{problem}</li>)}</ul>
+      </section>
+    );
+  }
   if (block.kind === 'pending_source') return <p className="ss-note" role="status">{`Phần này chờ đối chiếu hình nguồn (${block.figure_name}) nên chưa hiển thị. Các phần khác vẫn học được.`}</p>;
   if (block.kind === 'visual') return <p className="ss-note">Hình toán ({block.visual.kind}) sẽ hiển thị ở bản kế tiếp.</p>;
   return null;
@@ -166,7 +175,7 @@ export default function SelfStudyLearn({ record, onClose }) {
 
   // Evidence counts only after the server's math gate re-proves it for this question version; if it cannot be reached, the answer stays unverified.
   useEffect(() => {
-    const questions = scenes.flatMap(entry => entry.blocks.filter(block => block.kind === 'question').map(block => block.question)).filter(question => question.evidence?.length);
+    const questions = scenes.flatMap(entry => entry.blocks.filter(block => block.kind === 'question').map(block => block.question)).filter(question => !question.blocked && question.evidence?.length);
     let alive = true;
     (async () => {
       const keys = new Set();
