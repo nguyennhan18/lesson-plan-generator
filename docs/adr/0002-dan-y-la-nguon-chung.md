@@ -4,6 +4,8 @@ status: accepted
 
 # Dàn ý là nguồn chung của Bộ slide và Kế hoạch bài dạy
 
+Quyết định này áp dụng cho luồng soạn dạy 5512. Xem [ADR 0016](0016-bai-hoc-tu-hoc-va-tac-vu-phuc-hoi.md) cho Bài học tự học.
+
 Trước đây Bộ slide được dựng từ Kế hoạch bài dạy, nên mỗi Bài giảng phải đi qua chuỗi Dàn ý → Kế hoạch bài dạy → Bộ slide. Nay cả Bộ slide và Kế hoạch bài dạy đều dựng trực tiếp từ Dàn ý đã duyệt. Luồng chính (prompt → Dàn ý → Bộ slide → Trình chiếu) chỉ sinh Bộ slide; Kế hoạch bài dạy chỉ được sinh khi giáo viên yêu cầu. Lý do: giáo viên chuẩn bị tiết dạy theo đúng thứ tự này, luồng chính bớt một lượt gọi AI (xem hệ quả về quota trong ADR 0001), và hai sản phẩm đồng bộ qua cùng một nguồn đã duyệt thay vì để sai sót của Kế hoạch bài dạy lan sang slide.
 
 ## Considered Options

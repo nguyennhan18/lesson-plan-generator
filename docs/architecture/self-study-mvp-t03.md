@@ -1,0 +1,135 @@
+# Thiết kế MVP tự học Toán · T03
+
+Chủ dự án đã duyệt thiết kế và hợp đồng qua Q1–Q21 của [T03](https://github.com/nguyennhan18/lesson-plan-generator/issues/65). Căn cứ gồm [đặc tả MVP](https://github.com/nguyennhan18/lesson-plan-generator/issues/62) và [hồ sơ bàn giao](../../project-management/handoffs/t03-self-study-mvp-2026-12-03.md).
+
+## Quyết định đã chốt
+
+- Mỗi Bài học luôn có ID riêng để theo dõi, kể cả khi học độc lập. Khóa học tham chiếu Bài học và giữ thứ tự cùng quan hệ tiên quyết. Đưa một Bài học vào Khóa học hoặc đổi thứ tự giữ nguyên tiến độ nếu nội dung học giữ nguyên. Tạo bản sao có ID mới khi muốn chỉnh riêng cho một Khóa học.
+- Dàn ý tự học tổ chức nội dung theo Mục dàn ý tự học. Mỗi Mục có thể sinh nhiều Cảnh. Bài học tự học sử dụng luồng linh hoạt, độc lập với cấu trúc bốn Hoạt động của Công văn 5512. Thời điểm nghỉ đường sinh mới của luồng 5512 còn mở.
+- Ngân sách đếm số lượt gọi cho toàn Tác vụ tạo bài, kể cả tác vụ nhiều Bài học. Server tính một lượt khi giữ chỗ trước mỗi lần gửi, gồm lượt đầu, fallback và Retry. Khi mất dấu sau giữ chỗ, giữ lượt đã tính và ghi lần gọi là chưa rõ kết quả. Trước khi tạo, giao diện hiện số lượt dự kiến và đề xuất hạn mức bằng hai lần số đó để người dùng xác nhận. Khi hết lượt, người dùng nhập số lượt muốn cấp thêm và xác nhận riêng. Server ghi lần cấp vào cùng tác vụ. Trần ban đầu là 100 lượt trên mỗi tác vụ.
+- Luồng tự học bỏ bước tự bổ sung kiến thức tự do giữa Dàn ý đã duyệt và lúc dựng nội dung. Cảnh bám Dàn ý đã duyệt và dữ kiện nguồn đã đối chiếu. Nội dung diễn giải do AI tạo mang nhãn bản nháp. Phần phụ thuộc vào công thức hoặc điều kiện nguồn chưa rõ chờ đối chiếu. Câu hỏi chỉ được đưa vào Đánh giá khi có căn cứ kiểm chứng hoặc Xác nhận chuyên môn còn hiệu lực.
+- Learn giữ cố định phiên bản nội dung cho đến khi người học chủ động chuyển. Lượt trả lời gắn với ID câu và dấu vân tay nội dung đã học. Phần còn nguyên nội dung có thể dùng lại tiến độ; câu đã sửa bắt đầu tiến độ mới và lịch sử cũ vẫn truy về câu đã làm.
+- Khi thu hồi Xác nhận chuyên môn, giữ lựa chọn, thời điểm nộp và căn cứ chấm lịch sử. Nếu không còn căn cứ hợp lệ khác, bỏ câu khỏi tổng điểm hiện hành và giải thích lý do. Chặn phần có lỗi toán đã biết. Câu chỉ thiếu căn cứ vẫn có thể dùng để luyện tập.
+- Tham chiếu Ảnh trích nguồn giữ căn cước tài liệu gốc, vị trí slide hoặc trang, và vùng cắt nếu xác định được. Với DOCX, số trang thuộc bản render được giữ. Khi vị trí có nhiều ứng viên, người dùng mở nguồn để chọn. Điều kiện ngoài crop phải được đối chiếu và liên kết với Cảnh trước khi dùng phần phụ thuộc. Phần độc lập vẫn học được.
+
+- Các phần đầu vào còn khớp được áp dụng riêng. Kết quả lệch giữ ở trạng thái Cần xem lại để người học đối chiếu, bỏ, hoặc yêu cầu tạo lại với đầu vào mới. Retry tiếp tục đầu vào đã ghi.
+- Chủ dự án cấu hình khóa công khai của giáo viên được phép ký. Phiên Learn chỉ kiểm chữ ký theo danh sách khóa hiện hành và đọc bản ghi thu hồi. Bản sao lưu giữ bằng chứng đi cùng Bài học; khi nhập lại, kiểm hiệu lực bằng cấu hình và bản ghi thu hồi ở nơi nhập.
+
+## Lưu trữ và phục hồi
+
+SQLite cục bộ lưu tác vụ, bước, kết quả từng bước, lượt gọi và liên kết chủ sở hữu. IndexedDB lưu Bài học, Khóa học và lịch sử Learn. Trình duyệt kiểm dấu vân tay đầu vào, ghi kết quả vào IndexedDB rồi mới xác nhận với server. Khi ghi lỗi hoặc mất kết nối, lấy lại kết quả chưa được xác nhận mà không cần gọi AI. Sau xác nhận, có thể dọn nội dung kết quả và giữ trạng thái tác vụ cùng bộ đếm. Người dùng khôi phục Bài học và lịch sử đã mất từ bản sao lưu đã xuất trước đó.
+
+[Probe SQLite](../../reports/t01-t02-probe-2026-12-03/followup-e7a8905/FINDINGS.md) đã kiểm transaction giữ lượt đồng thời và Retry qua tiến trình mới. Kiểm phục hồi trên SQLite quanh lúc giữ lượt, gửi và lưu kết quả thuộc phạm vi triển khai T05.
+
+Hồ sơ trình duyệt nhận cookie phục hồi riêng, hiệu lực 180 ngày kể từ lần sử dụng thành công gần nhất. Server lưu hash và dùng bằng chứng từ cookie để liên kết phiên owner 24 giờ mới với chủ sở hữu bền. Hai tab cùng hồ sơ thấy cùng tác vụ. Mất cookie, đổi hồ sơ, hết hạn hoặc thu hồi làm mất quyền truy cập tác vụ cũ. ID tác vụ chỉ dùng để tra cứu trong phạm vi đã xác thực. MVP không có chuyển quyền giữa hồ sơ. Worker giữ lease riêng và có thể tiếp tục khi phiên trình duyệt hết hạn.
+
+## Điều khiển tác vụ
+
+| Hành động | Kết quả |
+| --- | --- |
+| Tạm dừng | Chặn giữ chỗ và bắt đầu lượt gọi mới. Bước đang gọi có thể ghi kết quả nếu lease còn hiệu lực. |
+| Hủy | Kết thúc tác vụ và thu hồi quyền ghi của bước đang chạy. Giữ phần đã lưu và lượt đã tính. Loại kết quả về sau mốc hủy. |
+| Retry | Tiếp tục bước chưa có kết quả của tác vụ còn phục hồi được. Đối chiếu checkpoint trước và giữ nguyên số lượt đã dùng. |
+| Kết nối lại | Đọc trạng thái và kết quả đã lưu của cùng tác vụ. |
+
+## Hợp đồng triển khai
+
+Hợp đồng dữ liệu và API dưới đây được chủ dự án duyệt ở Q19–Q21. Mỗi lát triển khai cập nhật fixture OpenAPI cho các route thực sự đưa vào sản phẩm.
+
+### Dữ liệu và phiên bản
+
+Gói sao lưu JSON mang `format: "lessonai-self-study"` và `schema_version: 1`. Gói chứa `courses`, `lessons`, `lesson_versions`, `progress`, `attempts`, `sources` và `assets: { asset_id, media_type, sha256, data_base64 }[]`. Sao lưu dùng cùng tham chiếu học liệu, giữ bản nguồn và snapshot đã được trích dẫn. ID do ứng dụng cấp theo UUID và giữ ổn định khi đổi thứ tự. Các mốc thời gian dùng UTC ISO 8601. Trường trong bảng là bắt buộc trừ trường có `?`. ID tham chiếu phải tồn tại khi nhập; báo lỗi khi trùng ID, liên kết hỏng, hash học liệu lệch hoặc chu trình tiên quyết. Từ chối định dạng/phiên bản chưa hỗ trợ trước khi ghi.
+
+| Kiểu | Trường và quan hệ |
+| --- | --- |
+| `Course` | `course_id`, `revision`, `title`, `goals: string[]`, `lesson_ids: UUID[]` theo thứ tự, `prerequisites: { lesson_id, requires_lesson_id }[]`. Hai đầu của cạnh thuộc cùng Khóa học. |
+| `Lesson` | `lesson_id`, `revision`, `title`, `goals: string[]`, `prerequisite_notes: string[]`, `duration_minutes?: positive int`, `active_version_id`, `legacy_origin?: { project_id, schema_version }`. ID có cả trước khi gửi tác vụ đầu tiên. |
+| `LessonVersion` | `version_id`, `lesson_id`, `created_at`, `outline_status: draft \| confirmed`, `items: OutlineItem[]`, `scenes: Scene[]`. Phiên bản Learn đã tham chiếu được giữ khi lưu phiên bản kế tiếp. |
+| `OutlineItem` | `item_id`, `title`, `points: string[]`, `source_refs: SourceRef[]`, `input_fingerprint`. Trật tự nằm ở mảng của phiên bản. |
+| `Scene` | `scene_id`, `item_id`, `title`, `blocks: SceneBlock[]`, `source_refs: SourceRef[]`, `input_fingerprint`, `status: ready \| needs_review \| blocked`, `origin: ai \| manual \| legacy`. `SceneBlock` là union theo `kind` gồm chữ, công thức kèm điều kiện, bảng, ví dụ từng bước, trực quan hiện có, ảnh nguồn và câu hỏi. Dùng schema hình và Cổng toán hiện hành ở các block trực quan. |
+| `Question` | `question_id`, `kind: single_choice \| self_check`, `prompt`, `conditions: string[]`, `hints: string[]`, `solution_steps: string[]`, `options?: { option_id, text }[4]`, `answer_option_id?: UUID`, `question_fingerprint`, `evidence: AssessmentEvidence[]`. Hai trường phương án/đáp án bắt buộc cho `single_choice`; tự luận chỉ tự đối chiếu. |
+| `LearningProgress` | `lesson_id`, `version_id`, `scene_id`, `step_index: nonnegative int`, `revision`, `events: LearningEvent[]`. Mỗi sự kiện có `event_id`, `question_id`, `question_fingerprint`, `kind: hint_opened \| solution_opened`, `occurred_at` và `hint_index?`. |
+| `AnswerAttempt` | `attempt_id`, `lesson_id`, `version_id`, `scene_id`, `question_id`, `question_fingerprint`, `submitted_at`, `response: { option_id } \| { text }`, `assessment_at_submission: correct \| incorrect \| practice_only`, `evidence_ids: UUID[]`. Điểm hiện hành tính lại từ căn cứ còn hiệu lực, lịch sử giữ thời điểm nộp. |
+| `Source` | `source_id`, `content_sha256`, `format: docx \| pptx \| pdf_text`, `display_name`, `original_asset_id`, `render_snapshot?: { asset_id, sha256, renderer, renderer_version }`. |
+| `SourceRef` | `source_id`, `original_sha256`, `locator?: { kind: slide \| page, index: positive int, snapshot_sha256? }`, `crop?: { asset_id, x, y, width, height }`, `condition_locators: Locator[]`, `status: resolved \| needs_location_review \| needs_condition_review \| blocked`. `Locator` dùng cùng cấu trúc vị trí, slide/trang đánh số từ 1; tọa độ crop chuẩn hóa theo bản hiển thị, gốc trên trái; DOCX cần `snapshot_sha256` khi có trang. |
+| `AssessmentEvidence` | `evidence_id`, `question_id`, `question_fingerprint`, `issued_at`, `kind: machine_proof \| teacher_confirmation`. Bằng chứng máy gắn phép kiểm, Phạm vi công bố và kết quả. Bản ghi giáo viên có `signer_key_id` và `signature` cho nội dung xác nhận đúng câu. Nơi xác minh lấy khóa từ cấu hình do chủ dự án quản lý và bản ghi thu hồi từ quy trình duyệt. Bản ghi thu hồi tham chiếu `evidence_id`. |
+
+`revision` là số nguyên tăng để chặn ghi đè, độc lập với dấu vân tay. Dấu vân tay dùng SHA-256 trên JSON chuẩn hóa do hệ thống tạo, có phiên bản quy tắc; giữ thứ tự mảng có ý nghĩa. Dấu vân tay đầu vào bao phủ nội dung Mục, phiên bản nguồn và các dữ kiện phụ thuộc. Dấu vân tay câu hỏi bao phủ đề, điều kiện, phương án theo thứ tự, đáp án và lời giải; thứ tự Cảnh trong bài và thứ tự Bài học trong Khóa học không tham gia. Bản sửa Cảnh luôn giữ phần người dùng đã chỉnh cho đến khi họ chọn thay.
+
+Mở và xuất Bài giảng v2/v3 bằng đường tương thích. Chuyển sang tự học tạo bản sao có ID mới, thêm `legacy_origin`, bảo toàn phần sửa tay và báo Cần xem lại cho phần chưa chuyển được. Kiểm tra gói nhập trước khi ghi transaction; nếu xung đột giữa cùng ID và nội dung khác, giữ bản hiện tại cho đến khi người dùng chọn nhập bản sao. Bản sao chuyển đổi cần bằng chứng xác nhận mới.
+
+### Tác vụ, bước và lượt gọi
+
+| Kiểu | Trường bắt buộc trừ trường có `?` |
+| --- | --- |
+| `TaskInput` | `targets: TaskTarget[]`, `initial_cap: positive int`, `request_id: UUID` dùng chống gửi trùng. `TaskTarget` là union theo `kind` gồm `outline` với `lesson_id`, mục tiêu và bối cảnh người học, hoặc `scenes` với `lesson_id`, phiên bản Dàn ý đã xác nhận, Mục đã chọn và dữ kiện nguồn được tham chiếu. |
+| `Task` | `task_id`, `revision`, `state`, `pause_reason?`, `targets`, `created_at`, `updated_at`, `budget: { estimated, cap, used, max_cap }`, `steps: Step[]`. Server kiểm lại dự kiến và cap. Trường liên kết chủ sở hữu là nội bộ. |
+| `Step` | `step_id`, `lesson_id`, `item_id?`, `kind: outline \| scenes`, `depends_on_step_ids: UUID[]`, `input_fingerprint`, `state`, `result_id?`, `error_code?`. Một bước ghi một đầu ra có thể áp dụng độc lập và kiểm chứng từ đầu vào đã lưu. |
+| `StepResult` | `result_id`, `step_id`, `input_fingerprint`, `created_at`, `payload: OutlineItem[] \| Scene[]` theo `kind` của bước. Sau khi xác nhận, trạng thái nhận kết quả là `applied` hoặc `discarded`; tác vụ giữ metadata và có thể dọn payload. |
+| `Attempt` nội bộ | `attempt_id`, `step_id`, `provider`, `model`, `kind: initial \| retry \| fallback \| recovery`, `state: reserved \| dispatched \| succeeded \| failed \| unknown`, `reserved_at`, `dispatched_at?`, `finished_at?`, `input_tokens?`, `output_tokens?`, `cost?`. Thiếu dữ liệu giá thì UI ghi chi phí chưa xác định. |
+
+| Trạng thái tác vụ | Điều kiện và chuyển tiếp |
+| --- | --- |
+| `queued` | Tạo thành công hoặc Retry hợp lệ. Bước đủ điều kiện được claim thì sang `running`. Có thể tạm dừng hoặc hủy. |
+| `running` | Có bước đang chạy hoặc còn bước đủ điều kiện. Xong toàn bộ thì `completed`. Lỗi cần người dùng, hết ngân sách hoặc yêu cầu tạm dừng đưa về `paused`. Restart với lease cần đối chiếu đưa về `reconciling`. |
+| `reconciling` | Đọc checkpoint và thu hồi lease chết hoặc quá hạn. Giữ bước đã hoàn tất; bước chưa lưu tiếp quản nếu chính sách cho phép, các trường hợp còn lại tạm dừng. Tác vụ đã tạm dừng vẫn giữ yêu cầu dừng qua restart. |
+| `paused` | Lý do `user`, `cap_reached`, `provider_error`, `invalid_output`, `recovery_exhausted` hoặc `configuration_error`. Bước đang chạy khi yêu cầu dừng vẫn có thể lưu. Nếu bước cuối lưu thành công, tác vụ hoàn tất. Cấp thêm lượt chỉ đổi ngân sách. Retry hợp lệ đưa về `queued` sau khi giải quyết lý do dừng. |
+| `completed`, `cancelled` | Trạng thái cuối. Tác vụ đã hủy vẫn cho truy xuất phần đã lưu trước mốc hủy. |
+
+Bước bắt đầu `pending`, khi claim thì `in_flight`, khi giao dịch checkpoint thành công thì `completed`. Lỗi có kết quả rõ đưa bước về `failed`. Lease mất khi có lượt chưa khép sổ đưa bước về `unknown` và đánh dấu lượt tương ứng `unknown`. Mất lease trước mọi lượt đã giữ chỗ đưa bước về `pending`. Giai đoạn tiếp quản đưa bước chưa hoàn tất về `pending` nếu còn điều kiện. Hủy đánh dấu các bước chưa hoàn tất là `cancelled`; kết quả và lượt của bước đã xong giữ nguyên.
+
+Một transaction kiểm tác vụ, bước, quyền lease, thứ tự thử và cap rồi giữ chỗ trước khi gửi. Ngay trước khi giao cho adapter, server giành quyền gửi bằng chuyển `reserved → dispatched` có điều kiện. Chuyển trạng thái tạm dừng/hủy chặn quyền gửi mới sau điểm này; lượt đã được giao cho adapter có thể đã đi tới nhà cung cấp. Không giữ transaction trong lúc gọi mạng. Ghi kết quả và chốt lần gọi trong cùng giao dịch còn đúng lease token. PID chết hoặc hết lease cho phép đối chiếu; worker cũ hết quyền ghi kể cả khi còn sống. Kết quả bước là đầu vào cho bước phụ thuộc; chỉ dọn payload đã xác nhận sau khi các bước phụ thuộc đã có đầu vào checkpoint đủ để phục hồi.
+
+T05 dùng SQLite local, có transaction ngắn, migration có phiên bản và bản sao SQLite nhất quán trước nâng cấp. Nếu migration lỗi, không mở tác vụ trên schema dở dang. `SQLITE_BUSY` được thử lại có giới hạn trước khi trả lỗi bận. Chưa có transaction giữ lượt hợp lệ thì không gọi adapter. Lỗi ghi checkpoint giữ tình trạng chưa rõ để đối chiếu. Kiểm PID chết, lease hết hạn, gửi muộn, hai worker tranh bước và crash tại ba mốc trước giữ chỗ, sau giữ chỗ và trước/sau commit kết quả.
+
+Hạn mức đề xuất là `min(2 × estimated, 100)`; người dùng xác nhận trước tạo và cấp thêm bằng hành động riêng. Nếu riêng kế hoạch lượt đầu đã vượt trần, yêu cầu giảm phạm vi trước khi tạo. Giữ lượt không rõ kết quả. Một bước tối đa một lần tự retry, một fallback đã cấu hình và một lần tự tiếp quản do mất lease cho mỗi lần chạy; các bộ đếm lưu qua restart. Retry do người dùng bắt đầu lần chạy mới cho bước chưa xong và giữ nguyên sổ lượt của tác vụ. Lỗi cấu hình/đầu ra sai tạm dừng. Bước hoàn tất giữ nguyên khi Retry.
+
+### API
+
+Tất cả đường dẫn bên dưới có prefix `/api/v1/self-study`. Chủ sở hữu bền được suy ra trên server từ phiên 24 giờ đã liên kết bằng cookie phục hồi; cookie host-only, `HttpOnly`, `SameSite=Strict`, `Path=/api/v1/self-study`, `Secure` khi dùng HTTPS. Phiên cũ vẫn lấy qua `POST /api/v1/session`. Khởi tạo/thu hồi phục hồi là thao tác POST rõ ràng; phiên còn liên kết mất quyền khi thông tin xác thực hết hạn hoặc bị thu hồi. Hai tab gọi đăng ký trên cùng phiên phải nhận cùng kết quả liên kết. Resource bên ngoài phạm vi owner trả 404.
+
+| Method và path | Request | Response thành công |
+| --- | --- | --- |
+| `POST /recovery` | `action: enroll \| bind \| revoke`. `enroll` tạo chủ mới với hành động rõ ràng; `bind` dùng cookie có sẵn, refresh 180 ngày khi thành công; `revoke` thu hồi liên kết hiện tại. | `200 { recovery_status }`. Cookie hết hạn hoặc mất trả lỗi khi bind; UI có thể đề nghị bắt đầu mới, không tự gán tác vụ cũ. |
+| `POST /tasks/estimate` | `{ targets: TaskTarget[] }` | `200 { estimated, suggested_cap, max_cap }`. Ước lượng theo kế hoạch bước, không tiêu lượt. |
+| `POST /tasks` | `TaskInput` | `202 Task`. Cùng owner và `request_id`, cùng nội dung trả về cùng tác vụ. Cùng khóa, nội dung khác trả 409. |
+| `GET /tasks` | `cursor?`, `limit?` | `200 { items: Task[], next_cursor? }`. |
+| `GET /tasks/{task_id}` | Không có body. | `200 Task`. |
+| `POST /tasks/{task_id}/actions` | `{ request_id, expected_revision, action: pause \| retry \| cancel \| grant_calls, additional_calls? }`. Số lượt tăng bắt buộc và dương khi `grant_calls`. | `200 Task`. Khớp khóa gửi trùng trước khi kiểm revision. Revision lệch, chuyển trạng thái sai hoặc vượt cap trả 409. |
+| `GET /tasks/{task_id}/results/{result_id}` | Không có body. | `200 StepResult`. Sau khi dọn payload chỉ metadata còn trên tác vụ, route trả 410 kèm mã riêng. |
+| `POST /tasks/{task_id}/results/{result_id}/receipt` | `{ disposition: applied \| discarded, input_fingerprint }`. `applied` chỉ gửi sau khi IndexedDB ghi nội dung và dấu nhận cùng transaction. | `200 { disposition }`. Gửi trùng cùng disposition trả cùng kết quả; khác trả 409. |
+| `POST /sources` | Multipart `file`, nhận DOCX/PPTX/PDF có lớp chữ trong giới hạn upload hiện hành. | `201 { source: Source, references: SourceRef[] }`. Không dùng OCR. |
+| `GET /sources/{source_id}/assets/{asset_id}` | Không có body. | `200` với byte học liệu của đúng nguồn và loại nội dung tương ứng. |
+| `POST /sources/{source_id}/resolve` | `{ request_id, original_sha256, reference: SourceRef }` | `200 SourceRef` sau khi server đối chiếu căn cước nguồn và tính hợp lệ của vị trí được chọn. |
+| `POST /assessment/verify` | `{ evidence: AssessmentEvidence[], question_fingerprint }`, gồm phần bằng chứng được máy tạo hoặc chữ ký giáo viên để xác minh. | `200 { evidence: { evidence_id, status: valid \| revoked \| unknown }[] }`. Chỉ trả `valid` sau kiểm chữ ký hoặc kiểm lại bằng Cổng toán. UI thiếu bằng chứng còn hiệu lực thì đưa về Luyện tập. |
+
+Các lỗi giữ `detail.code`, `detail.message`, `detail.request_id` và `X-Request-ID`. Mã mới dự kiến gồm `recovery_required`, `recovery_unavailable`, `task_conflict`, `cap_reached`, `result_payload_removed`, `source_position_unresolved` và `source_renderer_unavailable`. Không đưa UUID chủ sở hữu, token hay đường dẫn tệp máy vào phản hồi. Các thao tác có thể lặp do mạng ưu tiên đáp ứng theo khóa idempotency lưu bền. Khóa lưu theo owner và đích thao tác, cùng khóa với payload khác trả 409.
+
+### 5512, chất lượng và các lát triển khai
+
+- Luồng tự học lấy Dàn ý đã xác nhận để dựng Cảnh. Duyệt nguồn và kiểm Toán theo [ADR zero-fallback](../adr/0001-zero-fallback-khi-ai-that-bai.md), [Phạm vi công bố](../adr/0008-verified-chi-do-may-chung-minh.md) và [luật tầng](../adr/0011-luat-tang-do-may-cuong-che.md). Thu hồi duyệt gỡ căn cứ hiện hành; nếu xác định đề hoặc đáp án sai, chặn phần sai dù có xác nhận cũ. Phần thiếu căn cứ vẫn luyện được với nhãn phù hợp và không vào mẫu số. LLM không được cấp bằng chứng, và adapter tự học chặn năng lực sinh ảnh.
+- Hai endpoint ứng viên nghỉ đường sinh mới khi có quyết định riêng sau nghiệm thu tương thích là `POST /api/v1/lesson-plan/generate` và `POST /api/v1/workbench/lesson-plan`. Giữ các endpoint mở, kiểm và xuất cũ trong giai đoạn chuyển đổi, gồm `/api/v1/lesson-plan/export-docx`, `/api/v1/workbench/export-pptx`, `/api/v1/lesson-plan/export-slide` và `/api/v1/lesson-plan/export-dual-package`.
+- Giữ trạng thái 410 đã có cho `/api/v1/rag/preview`, `/api/presentation/outline`, `/api/v1/presentation/outline`, `/api/v1/slide/generate`, `/api/v1/validation/audit-deck`, và các route geometry `apex-coordinates`, `edge-topology`, `unfolded-net`, `vertex-labels`, `raycast-occlusion`, `parametric-coordinates`. Handbook cũng cấm khôi phục `/api/v1/test-cases`; route này không có trong fixture hiện tại.
+- T10.1 dùng parser DOCX/PPTX hiện có, LibreOffice chạy cục bộ với hồ sơ render riêng, và pypdfium2 để đọc chữ/render PDF. Ghi phiên bản renderer và hash snapshot. Thiếu công cụ trả lỗi có cấu trúc ở phần phụ thuộc. [LibreOffice](https://help.libreoffice.org/latest/en-GB/text/shared/guide/start_parameters.html) · [pypdfium2](https://pypdfium2-team.github.io/pypdfium2/python_api.html) · [Probe T01/T02](../../reports/t01-t02-probe-2026-12-03/followup-e7a8905/FINDINGS.md)
+- Điểm vào ở Bàn làm việc hiện tại. Giữ `App.jsx` làm nơi phối hợp state dùng chung, dùng state cục bộ cho màn hình theo dõi và không tách kho state ở T03/T05. SQLite dùng thư viện chuẩn Python; phê duyệt dependency đọc/render đã chốt cho T10.1. T03 chỉ thay tài liệu.
+
+| Lát | Phạm vi và bằng chứng khi triển khai |
+| --- | --- |
+| T05.1 · Nền server | Kho SQLite, migration/backup, bind owner, tác vụ/bước, lease, retry/budget, API nền. Provider giả kiểm số biên nhận và phục hồi quanh crash. Ước lượng probe 8–10 tệp; kê danh sách trước sửa, tối đa 15. |
+| T05.2 · Dàn ý và giao diện | Nối Dàn ý qua nền server, xác nhận phạm vi/cap, theo dõi, điều khiển, lưu và xác nhận kết quả, khóa sinh ảnh, E2E một bài. Ước lượng probe 7–9 tệp; tối đa 15. T06/T12 dùng cùng nền. |
+| T10.1 · Nhập và truy nguồn [#77](https://github.com/nguyennhan18/lesson-plan-generator/issues/77) | Adapter và hợp đồng nguồn, bằng chứng DOCX Toán thật với vị trí khó, PPTX lồng nhóm, PDF có lớp chữ. Ước lượng probe 8–10 tệp; tối đa 15. |
+| T10.2 · Dùng nguồn trong Cảnh [#72](https://github.com/nguyennhan18/lesson-plan-generator/issues/72) | Từ nhập tới Cảnh, mở đúng nguồn, đối chiếu vị trí/điều kiện, giữ phần độc lập và nghiệm thu hình trong luồng Learn. Ước lượng probe 7–9 tệp; tối đa 15. |
+| T12 · Nhiều Bài học | Tái dùng checkpoint, lease và một cap tổng. Kiểm một bước hoàn tất được giữ khi chuyển bài hoặc Retry và toàn chuỗi không vượt cap. |
+
+Bằng chứng crash trên SQLite, TTL/revoke trên phiên thật, dữ liệu v2/v3 thật, đối chiếu nguồn trên mẫu Toán thật và ký duyệt giáo viên vẫn là đầu ra của các lát tương ứng. Probe hiện có chỉ là bằng chứng chọn thiết kế.
+
+## Đối chiếu điều kiện T03
+
+| Điều kiện | Thiết kế hoặc bằng chứng |
+| --- | --- |
+| AC01 | Trạng thái tác vụ, bước và lượt gọi; các mốc gửi/lưu, tạm dừng/Retry/hủy và kết quả chưa rõ. |
+| AC02 | Bảng dữ liệu, schema version, quy tắc ID/dấu vân tay, di trú, API và danh mục đường 5512. Q19/Q20 duyệt hợp đồng và sao lưu kèm nguồn. |
+| AC03 | Lease, quyền phục hồi, transaction SQLite, cap, lỗi cạnh tranh, giữ kết quả và phiên bản đầu vào. |
+| AC04 | Căn cứ Đánh giá/Luyện tập, phạm vi bằng chứng, thu hồi và dữ liệu lịch sử. |
+| AC05 | [ADR 0016](../adr/0016-bai-hoc-tu-hoc-va-tac-vu-phuc-hoi.md), phạm vi [ADR 0002](../adr/0002-dan-y-la-nguon-chung.md) và [Glossary](../../GLOSSARY.md). |
+| AC06 | Q13–Q18 duyệt dependency, owner, App state, chia lát và định dạng mới. Q19–Q21 duyệt hợp đồng và cơ chế tin cậy khóa giáo viên. |

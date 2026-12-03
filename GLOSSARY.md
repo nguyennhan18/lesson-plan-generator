@@ -150,3 +150,37 @@ _Avoid_: worksheet, phiếu bài tập
 **Nguồn đã duyệt**:
 Đơn vị nội dung SGK mà một người duyệt thật đã chấp thuận; chỉ nguồn này mới được đưa vào ngữ cảnh cho AI.
 _Avoid_: corpus, dữ liệu RAG
+
+## Tự học
+
+**Bài học**:
+Đơn vị nội dung tự học có mục tiêu và kiến thức đầu vào. Mỗi Bài học có định danh riêng và có thể học độc lập hoặc trong một **Khóa học**.
+_Avoid_: tiết dạy, Bài giảng 5512
+
+**Khóa học**:
+Tập hợp có thứ tự các **Bài học** phục vụ một mục tiêu học tập chung và mô tả quan hệ tiên quyết giữa các bài.
+_Avoid_: Bộ slide, thư mục học liệu
+
+**Dàn ý tự học**:
+Danh sách có thứ tự các **Mục dàn ý tự học** của một **Bài học**, được duyệt trước khi dựng **Cảnh**.
+_Avoid_: tiến trình bốn Hoạt động
+
+**Mục dàn ý tự học**:
+Một ý trọn vẹn trong **Dàn ý tự học**, có thể được triển khai thành nhiều **Cảnh**.
+_Avoid_: Hoạt động 5512, Slide
+
+**Cảnh**:
+Một đơn vị nội dung mà người học xem hoặc tương tác trong **Bài học**, chẳng hạn phần giải thích, ví dụ có hướng dẫn hoặc câu hỏi luyện tập.
+_Avoid_: Slide (khi nói về nội dung tự học)
+
+**Tác vụ tạo bài**:
+Công việc tạo nội dung cho một phạm vi đã chọn, có thể gồm một hoặc nhiều **Bài học**. Các phần đã hoàn tất được giữ lại khi tiếp tục công việc.
+_Avoid_: lượt gọi AI, lượt học
+
+**Lượt trả lời**:
+Một lần người học nộp câu trả lời cho đúng phiên bản nội dung của một câu hỏi trong **Bài học**.
+_Avoid_: lượt mở câu hỏi, phiếu bình chọn của lớp
+
+**Ảnh trích nguồn**:
+Ảnh nhúng hoặc vùng cắt lấy từ một tài liệu nguồn, kèm tham chiếu để người học đối chiếu với tài liệu gốc.
+_Avoid_: ảnh đã kiểm chứng, ảnh minh họa AI
