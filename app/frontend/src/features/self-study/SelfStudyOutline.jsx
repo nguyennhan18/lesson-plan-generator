@@ -102,7 +102,7 @@ function Editor({ initial, onBack }) {
 
   // An applied AI result is stored in this browser first, with its "applied" mark in the same write (#78);
   // the server hears about it only after that succeeds. build(payload, record) returns the next record.
-  const deliver = useCallback((task, step, build) => deliverStep(task, step, recordRef.current, build, async next => {
+  const deliver = useCallback((task, step, build) => deliverStep(task, step, () => recordRef.current, build, async next => {
     if (!(await save(next))) throw new Error('Chưa lưu được vào trình duyệt nên chưa áp dụng. Kết quả AI vẫn còn trên máy chủ.');
   }), [save]);
 

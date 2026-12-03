@@ -243,7 +243,9 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
   const replacing = replaceId ? version.scenes.find(scene => scene.scene_id === replaceId) : null;
   const needsConfirm = Boolean(replacing && replacing.origin === 'manual');
 
-  const deliverOne = (step, replace) => onDeliver(task, step, (scenes, current) => applyGeneratedScenes(current, step.item_id, scenes, replace ? { replaceSceneId: replaceId, force: confirmManual } : {}));
+  // replace: the normal path; copy: a held regenerated scene the person chose to keep beside the current one (#78)
+  const deliverOne = (step, mode) => onDeliver(task, step, (scenes, current) => applyGeneratedScenes(current, step.item_id, scenes,
+    mode === 'replace' ? { replaceSceneId: replaceId, force: confirmManual } : { asCopy: mode === 'copy' }));
 
   // Steps whose Mục changed since the request are held as "Cần xem lại"; the others apply (#78).
   const applyAll = () => guard(async () => {
@@ -258,7 +260,7 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
       }
       const reasons = appliedResult(recordRef.current, step.result_id) ? [] : scenesStepDrift(recordRef.current, target, step);
       if (reasons.length) { stale.push({ step_id: step.step_id, reasons }); continue; }
-      await deliverOne(step, true);
+      await deliverOne(step, 'replace');
       count += 1;
       setApplied(previous => [...previous, step.step_id]);
     }
@@ -271,7 +273,7 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
   // A held result: the person decides. "Vẫn áp dụng" adds the scenes next to the edited Mục and never replaces a scene edited by hand.
   const settleHeld = (entry, disposition) => guard(async () => {
     const step = mySteps.find(candidate => candidate.step_id === entry.step_id);
-    if (disposition === 'applied') await deliverOne(step, false);
+    if (disposition === 'applied') await deliverOne(step, 'copy');
     else await sendReceipt(task.task_id, step.result_id, 'discarded', step.input_fingerprint);
     setHeld(previous => previous.filter(other => other.step_id !== entry.step_id));
     setApplied(previous => [...previous, step.step_id]);

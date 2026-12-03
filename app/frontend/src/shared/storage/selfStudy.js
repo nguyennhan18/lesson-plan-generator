@@ -338,6 +338,19 @@ export function setOutlineItems(record, items) {
   });
 }
 
+/** Adds AI Mục after the ones in the draft, leaving every existing Mục exactly as it is (even one without a title yet). */
+export function appendOutlineItems(record, items) {
+  return withDraft(record, version => {
+    items.forEach((item, index) => {
+      if (!isFilled(item?.title)) throw new SelfStudyDataError(`Mục ${index + 1} của kết quả AI chưa có tiêu đề.`);
+    });
+    version.items = [...version.items, ...items.map(item => ({
+      item_id: newId(), title: String(item.title).trim(), points: cleanList(item.points),
+      source_refs: Array.isArray(item.source_refs) ? clone(item.source_refs) : [], input_fingerprint: '',
+    }))];
+  });
+}
+
 // ---- scenes (T06 #68) ----
 
 export const SCENE_STAGES = ['visual', 'definition', 'example', 'practice', 'application', 'advanced'];
@@ -361,7 +374,7 @@ export function findScene(version, sceneId) {
  * are never touched. With `replaceSceneId` the one scene is replaced in place; a scene the teacher edited
  * (origin "manual") is kept unless `force` says the teacher chose to replace it.
  */
-export function applyGeneratedScenes(record, itemId, scenes, { replaceSceneId = null, force = false } = {}) {
+export function applyGeneratedScenes(record, itemId, scenes, { replaceSceneId = null, force = false, asCopy = false } = {}) {
   const next = clone(record);
   const version = sceneVersion(next);
   if (!version.items.some(item => item.item_id === itemId)) throw new SelfStudyDataError('Mục của kết quả không còn trong Dàn ý nên chưa áp dụng.');
@@ -377,7 +390,10 @@ export function applyGeneratedScenes(record, itemId, scenes, { replaceSceneId = 
     return next;
   }
   const known = new Set(version.scenes.map(scene => scene.scene_id));
-  const fresh = scenes.filter(scene => !known.has(scene.scene_id)).sort((a, b) => stageRank(a.stage) - stageRank(b.stage));
+  // asCopy: a regenerated scene kept beside the one it was meant to replace gets its own id instead of being dropped
+  const fresh = (asCopy ? scenes.map(scene => (known.has(scene.scene_id) ? { ...scene, scene_id: newId() } : scene)) : scenes.filter(scene => !known.has(scene.scene_id)))
+    .sort((a, b) => stageRank(a.stage) - stageRank(b.stage));
+  if (!fresh.length) throw new SelfStudyDataError('Kết quả không có Cảnh mới để thêm nên chưa áp dụng.');
   const last = version.scenes.reduce((index, scene, at) => (scene.item_id === itemId ? at : index), -1);
   version.scenes.splice(last < 0 ? version.scenes.length : last + 1, 0, ...fresh);
   return next;

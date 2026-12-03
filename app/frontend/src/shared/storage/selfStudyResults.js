@@ -9,7 +9,7 @@
  * the same IndexedDB transaction. If the receipt never reached the server, reopening finds the mark and sends
  * only the receipt: no second insert, no second provider call.
  */
-import { SelfStudyDataError, activeVersion, setOutlineItems } from './selfStudy.js';
+import { SelfStudyDataError, activeVersion, appendOutlineItems } from './selfStudy.js';
 import { applyCompletedStep, sendReceipt } from '../api/selfStudyApi.js';
 
 const APPLIED_KEEP = 500;
@@ -65,21 +65,26 @@ export function mergeOutlineItems(record, items) {
   const current = activeVersion(record).items;
   const known = new Set(current.map(item => titleKey(item.title)));
   const fresh = items.filter(item => !known.has(titleKey(item.title)));
-  return setOutlineItems(record, [...current, ...fresh.map(item => ({ ...item, item_id: undefined }))]);
+  return appendOutlineItems(record, fresh);
 }
 
 /**
  * Delivers one finished step into a record: 'receipt_only' when the record already carries its mark,
  * else build(payload, record) -> next record (throw to refuse), saved together with the mark, then the receipt.
+ * `record` may be a function returning the latest record: the result is fetched first, and edits made meanwhile
+ * must not be overwritten by an older copy.
  */
 export async function deliverStep(task, step, record, build, save) {
-  if (appliedResult(record, step.result_id)) {
+  const latest = typeof record === 'function' ? record : () => record;
+  if (appliedResult(latest(), step.result_id)) {
     await sendReceipt(task.task_id, step.result_id, 'applied', step.input_fingerprint);
     return 'receipt_only';
   }
   await applyCompletedStep(task, step, async payload => {
     const meta = { task_id: task.task_id, step_id: step.step_id, result_id: step.result_id, input_fingerprint: step.input_fingerprint };
-    await save(markApplied(build(payload, record), meta));
+    const current = latest();
+    if (appliedResult(current, step.result_id)) return; // another path wrote it while the result was in flight
+    await save(markApplied(build(payload, current), meta));
   });
   return 'applied';
 }

@@ -5,12 +5,12 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { installFakeIndexedDB } from './helpers/fakeIndexedDB.js';
 import {
-  activeVersion, addOutlineItem, confirmOutline, newSelfStudyLesson, reopenOutline, updateOutlineItem,
+  activeVersion, addOutlineItem, applyGeneratedScenes, confirmOutline, newSelfStudyLesson, reopenOutline, updateOutlineItem, updateScene,
 } from '../src/shared/storage/selfStudy.js';
 import { loadSelfStudyLesson, saveSelfStudyLesson } from '../src/shared/storage/selfStudyStore.js';
 import { applyCourseStep, applyStepToRecord, courseTargets } from '../src/shared/storage/selfStudyCourse.js';
 import {
-  appliedResult, mergeOutlineItems, outlineDrift, resendReceipts, scenesStepDrift, StaleResultError,
+  appliedResult, deliverStep, mergeOutlineItems, outlineDrift, resendReceipts, scenesStepDrift, StaleResultError,
 } from '../src/shared/storage/selfStudyResults.js';
 
 const fakeDb = installFakeIndexedDB();
@@ -151,3 +151,36 @@ test('nhiều bài: bài đã sửa Mục thành Cần xem lại, bài còn kh�
   assert.ok(!net.log.some(entry => entry.startsWith('POST receipt') && entry.endsWith(task.steps[0].result_id)), 'kết quả lệch giữ trên máy chủ');
   assert.equal(activeVersion(await loadSelfStudyLesson(a.lesson.lesson_id)).scenes.length, 0);
 });
+
+// Review sau #78
+test('gộp Dàn ý: Mục sửa tay chưa có tiêu đề vẫn giữ nguyên, không làm hỏng việc gộp và không mất dấu vân tay', () => {
+  let draft = addOutlineItem(newSelfStudyLesson(), { title: 'Mục có sẵn', points: ['ý'] });
+  activeVersion(draft).items[0].input_fingerprint = 'fp-cu';
+  draft = addOutlineItem(draft, { title: '', points: [] });
+  const merged = mergeOutlineItems(draft, [{ title: 'Mục AI mới', points: ['p'] }]);
+  assert.deepEqual(activeVersion(merged).items.map(item => [item.title, item.input_fingerprint]), [['Mục có sẵn', 'fp-cu'], ['', ''], ['Mục AI mới', '']]);
+});
+
+test('"Vẫn thêm" kết quả Tạo lại: Cảnh AI được thêm thành bản mới cạnh Cảnh cũ, không bị lọc mất', () => {
+  const step = stepOf(courseTargets([a])[0], 0);
+  const old = sceneFor(step.item_id);
+  const record = applyGeneratedScenes(a, step.item_id, [old]);
+  const again = applyGeneratedScenes(record, step.item_id, [{ ...sceneFor(step.item_id), scene_id: old.scene_id, title: 'Cảnh tạo lại' }], { asCopy: true });
+  const scenes = activeVersion(again).scenes;
+  assert.deepEqual(scenes.map(scene => scene.title), ['Cảnh AI', 'Cảnh tạo lại']);
+  assert.notEqual(scenes[1].scene_id, old.scene_id);
+  assert.throws(() => applyGeneratedScenes(record, step.item_id, [old]), /không có Cảnh mới/, 'không thêm được gì thì không coi là đã áp dụng');
+});
+
+test('áp dụng dựng từ bản ghi mới nhất: phần sửa lúc đang tải kết quả không bị ghi đè', async () => {
+  const step = task.steps[0];
+  server({ [step.result_id]: [sceneFor(step.item_id)] });
+  let current = applyGeneratedScenes(a, step.item_id, [{ ...sceneFor(step.item_id), title: 'Cảnh có sẵn' }]);
+  const existing = activeVersion(current).scenes[0].scene_id;
+  const realFetchNow = globalThis.fetch;
+  globalThis.fetch = async (...args) => { current = updateScene(current, existing, { title: 'Sửa lúc đang tải' }); return realFetchNow(...args); };
+  let saved = null;
+  await deliverStep(task, step, () => current, (scenes, latest) => applyGeneratedScenes(latest, step.item_id, scenes), async next => { saved = next; });
+  assert.deepEqual(activeVersion(saved).scenes.map(scene => scene.title), ['Sửa lúc đang tải', 'Cảnh AI']);
+});
+
