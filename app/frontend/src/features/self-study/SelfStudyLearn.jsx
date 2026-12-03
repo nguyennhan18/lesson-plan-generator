@@ -40,7 +40,9 @@ function Question({ scene, question, history, verified, proof, verifying, onChan
   const state = questionHistory(history, question);
   const run = operation => { try { setProblem(''); onChange(operation); } catch (error) { setProblem(messageOf(error)); } };
   const submit = () => run(current => {
-    const next = submitAttempt(current, scene.scene_id, question, question.kind === 'single_choice' ? { option_id: choice } : { text }, { verified });
+    // the attempt keeps the basis it was graded on (#70/#71): if that approval or proof stops counting later, the score
+    // shown now is recomputed while this record still says what it was graded against
+    const next = submitAttempt(current, scene.scene_id, question, question.kind === 'single_choice' ? { option_id: choice } : { text }, { verified, evidenceIds: proof ? [proof.evidence_id] : undefined });
     setChoice('');
     setText('');
     return next;
@@ -50,13 +52,19 @@ function Question({ scene, question, history, verified, proof, verifying, onChan
     <section className="ss-form" aria-label={question.equivalent_of ? 'Câu kiểm tra lại' : 'Câu hỏi'}>
       <h3>{question.equivalent_of ? 'Câu kiểm tra lại (tương đương)' : 'Câu hỏi'}</h3>
       <p><MathText text={question.prompt} /></p>
-      <p className="ss-note">{question.kind !== 'single_choice' ? 'Luyện tập: tự đối chiếu với lời giải.' : verified ? 'Đánh giá: đáp án đã được Cổng toán kiểm chứng.' : 'Luyện tập · Đáp án chưa xác minh'}</p>
-      {verified && proof && <p className="ss-note">{`Máy chỉ chứng minh mệnh đề này: ${proof.statement.kind} của f(${proof.statement.function.variable}) = ${proof.statement.function.expression} là ${proof.statement.expression}. Phạm vi: ${proof.scope}`}</p>}
+      <p className="ss-note" aria-label="Căn cứ đáp án">{question.kind !== 'single_choice' ? 'Luyện tập: tự đối chiếu với lời giải.'
+        : !verified ? 'Luyện tập · Đáp án chưa xác minh'
+          : proof?.kind === 'teacher_confirmation' ? 'Đánh giá: đáp án do giáo viên duyệt (chữ ký khớp danh sách khóa giáo viên), không phải Cổng toán kiểm chứng.'
+            : 'Đánh giá: đáp án đã được Cổng toán kiểm chứng.'}</p>
+      {/* the proven statement names the answer, so it appears only after a first try or the opened solution (#70) */}
+      {verified && proof?.statement && (state.attempts.length > 0 || state.solutionOpened
+        ? <p className="ss-note">{`Máy chỉ chứng minh mệnh đề này: ${proof.statement.kind} của f(${proof.statement.function.variable}) = ${proof.statement.function.expression} là ${proof.statement.expression}. Phạm vi: ${proof.scope}`}</p>
+        : <p className="ss-note">Mệnh đề máy đã chứng minh sẽ hiện sau khi bạn nộp lượt trả lời hoặc mở lời giải.</p>)}
       {question.conditions.length > 0 && <p className="ss-note">Điều kiện: {question.conditions.join('; ')}</p>}
       {question.kind === 'single_choice'
         ? <fieldset className="ss-field"><legend>Chọn một phương án</legend>
             {question.options.map(option => (
-              <label key={option.option_id}><input type="radio" name={question.question_id} checked={choice === option.option_id} onChange={() => setChoice(option.option_id)} /> {option.text}</label>
+              <label key={option.option_id}><input type="radio" name={question.question_id} checked={choice === option.option_id} onChange={() => setChoice(option.option_id)} /> <MathText text={option.text} /></label>
             ))}
           </fieldset>
         : <label className="ss-field">Câu trả lời của bạn<textarea rows={3} value={text} onChange={event => setText(event.target.value)} /></label>}
@@ -194,7 +202,10 @@ export default function SelfStudyLearn({ record, onClose }) {
           // the stored fingerprint must still describe the text on screen; an altered record is never verified
           if (await questionFingerprint(question) !== question.question_fingerprint) { setVerifyNote('Một câu có nội dung không khớp dấu vân tay đã lưu; câu đó tính là luyện tập.'); continue; }
           const { evidence } = await verifyAssessment(question);
-          const valid = evidence.find(entry => entry.status === 'valid');
+          // a machine proof and a teacher approval are both counted, and labelled apart; the machine's wins the label when both hold
+          const kindOf = entry => question.evidence.find(stored => stored.evidence_id === entry.evidence_id)?.kind;
+          const valid = evidence.filter(entry => entry.status === 'valid').map(entry => ({ ...entry, kind: kindOf(entry) }))
+            .sort((a, b) => (a.kind === 'machine_proof' ? -1 : 0) - (b.kind === 'machine_proof' ? -1 : 0))[0];
           if (valid) { keys.add(`${question.question_id}:${question.question_fingerprint}`); shown[question.question_id] = valid; }
         } catch { if (alive) setVerifyNote('Chưa kiểm tra lại được bằng chứng đáp án với máy chủ; các câu đó tạm tính là luyện tập.'); }
       }

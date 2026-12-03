@@ -58,7 +58,7 @@ export const solutionSeen = (history, question) => history.events.some(event => 
  * the solution, so "tự giải" and "trả lời sau khi xem lời giải" stay distinguishable. Marking correct or
  * incorrect only when the caller says the answer is `verified` (the server re-proved it); otherwise it stays practice_only.
  */
-export function submitAttempt(history, sceneId, question, response, { verified = false } = {}) {
+export function submitAttempt(history, sceneId, question, response, { verified = false, evidenceIds } = {}) {
   if (question.blocked) throw new Error('Câu này bị chặn vì lỗi Toán đã phát hiện nên không nộp được.'); // #68: no answer, no score, whatever approval it once had
   const choice = question.kind === 'single_choice';
   if (choice && !question.options.some(option => option.option_id === response?.option_id)) throw new Error('Hãy chọn một phương án.');
@@ -69,7 +69,7 @@ export function submitAttempt(history, sceneId, question, response, { verified =
     question_id: question.question_id, question_fingerprint: question.question_fingerprint, submitted_at: now(),
     response: choice ? { option_id: response.option_id } : { text: String(response.text).trim() },
     assessment_at_submission: verified ? (response.option_id === question.answer_option_id ? 'correct' : 'incorrect') : 'practice_only',
-    solution_seen: solutionSeen(history, question), evidence_ids: verified ? question.evidence.map(entry => entry.evidence_id) : [],
+    solution_seen: solutionSeen(history, question), evidence_ids: verified ? (evidenceIds ?? question.evidence.map(entry => entry.evidence_id)) : [],
     ...(question.equivalent_of ? { recheck_of: question.equivalent_of } : {}),
   });
   return next;

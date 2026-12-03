@@ -162,7 +162,7 @@ export async function sealFingerprints(record) {
 /** What a teacher confirmation covers: the scene's title, stage and blocks (questions with their hints), not the evidence or the order. */
 export const sceneFingerprint = scene => sha256Hex(canonical({
   rules: FINGERPRINT_RULES_VERSION, title: scene.title, stage: scene.stage,
-  blocks: scene.blocks.map(block => (block.kind === 'question' ? { ...block, question: { ...block.question, evidence: undefined } } : block)),
+  blocks: scene.blocks.map(block => (block.kind === 'question' ? { ...block, question: { ...block.question, evidence: undefined, approval_history: undefined } } : block)),
 }));
 
 /** Moves the current confirmation into the scene's history with the moment it stopped counting (the server's, for a revocation). */
@@ -441,6 +441,7 @@ export function updateQuestion(record, sceneId, questionId, { prompt, answer_opt
     if (question.kind !== 'single_choice' || !question.options.some(option => option.option_id === answer_option_id)) throw new SelfStudyDataError('Đáp án phải là một trong bốn phương án.');
     question.answer_option_id = answer_option_id;
   }
+  withdrawQuestionApproval(question, 'content_edited');
   question.evidence = [];
   scene.origin = 'manual';
   withdrawConfirmation(scene, 'content_edited');
@@ -450,6 +451,48 @@ export function updateQuestion(record, sceneId, questionId, { prompt, answer_opt
 }
 
 const MANUAL_NOTE = 'Đã sửa tay, chưa kiểm lại.';
+
+const findQuestion = (scene, questionId) => {
+  const block = scene.blocks.find(entry => entry.kind === 'question' && entry.question.question_id === questionId);
+  if (!block) throw new SelfStudyDataError('Không tìm thấy câu hỏi.');
+  return block.question;
+};
+
+/** Moves a teacher approval of the answer out of the evidence into the question's own history (#70/#71). */
+function withdrawQuestionApproval(question, reason, at = now()) {
+  const approvals = (question.evidence ?? []).filter(entry => entry.kind === 'teacher_confirmation');
+  if (!approvals.length) return;
+  question.approval_history = [...(question.approval_history ?? []),
+    ...approvals.map(entry => ({ evidence_id: entry.evidence_id, signer_key_id: entry.signer_key_id, confirmed_at: entry.issued_at, revoked_at: at, reason }))];
+  question.evidence = question.evidence.filter(entry => entry.kind !== 'teacher_confirmation');
+}
+
+/**
+ * Stores a teacher approval of one question version (the server signed scope "question" for its fingerprint) as
+ * evidence; Learn counts it only after the server re-checks the signature. Machine evidence is kept beside it.
+ */
+export function approveQuestion(record, sceneId, questionId, signed) {
+  const next = clone(record);
+  const question = findQuestion(findScene(sceneVersion(next), sceneId), questionId);
+  if (question.blocked) throw new SelfStudyDataError('Câu bị chặn vì lỗi Toán đã phát hiện nên không duyệt được.');
+  if (question.kind !== 'single_choice') throw new SelfStudyDataError('Chỉ duyệt đáp án của câu trắc nghiệm.');
+  if (!isFilled(question.question_fingerprint) || signed.content_fingerprint !== question.question_fingerprint) throw new SelfStudyDataError('Câu hỏi đã đổi sau khi gửi duyệt; hãy lưu rồi duyệt lại.');
+  withdrawQuestionApproval(question, 'superseded');
+  question.evidence = [...(question.evidence ?? []), {
+    evidence_id: signed.evidence_id, question_id: questionId, question_fingerprint: question.question_fingerprint,
+    issued_at: new Date(signed.confirmed_at * 1000).toISOString(), kind: 'teacher_confirmation', signer_key_id: signed.signer_key_id, signature: signed.token,
+  }];
+  return next;
+}
+
+/** Records in the lesson a revocation of the answer approval that the server already wrote. */
+export function revokeQuestionApproval(record, sceneId, questionId, revoked) {
+  const next = clone(record);
+  const question = findQuestion(findScene(sceneVersion(next), sceneId), questionId);
+  if (!(question.evidence ?? []).some(entry => entry.evidence_id === revoked.evidence_id)) throw new SelfStudyDataError('Duyệt đã thu hồi không còn là duyệt hiện tại của câu.');
+  withdrawQuestionApproval(question, 'revoked_by_teacher', revoked.revoked_at);
+  return next;
+}
 
 /**
  * Stores a teacher confirmation the server signed for this scene's saved content. Refuses a blocked scene and any

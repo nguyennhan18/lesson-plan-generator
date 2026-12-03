@@ -6,6 +6,7 @@ re-runs the check each time it is asked (`verify_evidence`), so an edited questi
 does not stay valid.
 """
 import json
+import re
 import uuid
 from datetime import datetime, timezone
 
@@ -42,17 +43,72 @@ def known_error(outcome):
     return None
 
 
+# What the prompt must say for a claim of this kind to be the question's own claim (#70); a kind not listed never binds.
+KIND_WORDS = {
+    "derivative": ("đạo hàm",), "real_roots": ("nghiệm",), "stationary_points": ("điểm dừng",),
+    "derivative_sign": ("xét dấu", "dấu của đạo hàm", "đồng biến", "nghịch biến"), "extrema": ("cực trị", "cực đại", "cực tiểu"),
+    "exclusions": ("tập xác định", "không xác định"), "asymptotes": ("tiệm cận",),
+}
+
+
+def _math(text):
+    """One way of writing a formula: LaTeX braces become parentheses (grouping kept), spaces and the multiplication sign
+    before a letter or bracket go, and parentheses around a single token go. Anything else stays as written."""
+    text = re.sub(r"\\(cdot|times)", "*", str(text)).replace("\\left", "").replace("\\right", "")
+    text = re.sub(r"\s+", "", text.replace("{", "(").replace("}", ")"))
+    text = re.sub(r"(?<=[0-9A-Za-z)])\*(?=[A-Za-z(])", "", text)
+    while True:
+        simpler = re.sub(r"\(([A-Za-z0-9.]+)\)", r"\1", text)
+        if simpler == text:
+            return text
+        text = simpler
+
+
+def _formulas(text):
+    """The $...$ parts of a text, or the whole text when it has none."""
+    parts = re.findall(r"\$([^$]+)\$", str(text))
+    return [_math(part) for part in (parts or [text])]
+
+
+def binding_problem(question, claim):
+    """Why a claim the gate may prove is still not proof of THIS question's answer (#70), or None.
+
+    Conservative on purpose: anything the server cannot match exactly leaves the question unverified (practice), never
+    blocked and never scored. The gate proves claims over all real values, so a question with its own domain or conditions
+    is outside what the proof covers."""
+    if question.get("conditions"):
+        return "Câu có miền hoặc điều kiện riêng; Cổng toán chỉ chứng minh trên toàn tập số thực."
+    function, prompt = claim["function"], str(question.get("prompt", ""))
+    written, variable = function["expression"], function.get("variable", "x")
+    forms = {_math(form) for form in (written, f"f({variable})={written}", f"y={written}")}
+    if not forms & {_math(part) for part in re.findall(r"\$([^$]+)\$", prompt)}:
+        return "Đề không ghi đúng hàm số của mệnh đề máy kiểm."
+    if not any(word in prompt.lower() for word in KIND_WORDS.get(claim["kind"], ())):
+        return "Đề không hỏi đúng loại mệnh đề máy kiểm."
+    answer = next((option for option in question.get("options") or [] if option.get("option_id") == question.get("answer_option_id")), None)
+    if answer is None or _formulas(answer.get("text", "")) != [_math(claim["expression"])]:
+        return "Phương án đúng không hiển thị đúng biểu thức máy đã kiểm."
+    for option in question.get("options") or []:
+        other = option.get("claim")
+        if other and (other["function"] != function or other["kind"] != claim["kind"]):
+            return "Các phương án không cùng hỏi về một hàm và một loại mệnh đề."
+    return None
+
+
 def assess_question(question):
     """(problem, proof) for a drafted single-choice question.
 
     The answer option's claim: a known error (proven false, outside the published scope, unreadable) blocks the
     question, proven true gives machine proof, a gate that did not run leaves it unverified. A question with no
-    claim at all is only short of evidence: practice, never blocked. A distractor the gate proves false is the
+    claim at all, or a true claim that is not this question's own (another function, kind, domain or shown option:
+    `binding_problem`), is only short of evidence: practice, never blocked. A distractor the gate proves false is the
     intended case and changes nothing; one it proves TRUE means the question has two right answers and is blocked.
     """
     if question.get("question_kind") != "single_choice":
         return None, None
     answer, proof = question.get("answer_option_id"), None
+    key = next((option.get("claim") for option in question.get("options") or [] if option.get("option_id") == answer), None)
+    same_subject = lambda claim: key is None or (claim["function"] == key["function"] and claim["kind"] == key["kind"])
     for option in question.get("options") or []:
         claim = option.get("claim")
         if not claim:
@@ -62,10 +118,10 @@ def assess_question(question):
             problem = known_error(outcome)
             if problem:
                 return f"Đáp án: {problem}", None
-            if outcome["status"] == "verified":
+            if outcome["status"] == "verified" and binding_problem(question, claim) is None:
                 proof = {"check": {"function": claim["function"], "kind": claim["kind"], "expression": claim["expression"]},
                          "claim_hash": outcome["claim_hash"], "statement": outcome["record"]["statement"], "scope": outcome["record"]["scope"]}
-        elif outcome["status"] == "verified":
+        elif outcome["status"] == "verified" and same_subject(claim):  # true about another function is not a second answer
             return "Một phương án nhiễu cũng được Cổng toán chứng minh đúng: câu có nhiều hơn một đáp án đúng.", None
     return None, proof
 

@@ -266,6 +266,9 @@ def test_shared_fixture_blocks_exactly_the_wrong_parts():
     blocked = [b["question"] for b in mixed["blocks"] if b["kind"] == "question" and b["question"].get("blocked")]
     assert all(q["problems"] and q["evidence"] == [] for q in blocked), "a blocked question carries its reason and never evidence"
     assert any("Câu có đáp án sai" in problem for problem in mixed["problems"])
+    # #70: a claim the gate proves true counts only when it is the question's own claim, so these are practice, not scored
+    mismatched = {b["question"]["prompt"]: question_state(b["question"]) for b in scenes[4]["blocks"] if b["kind"] == "question"}
+    assert mismatched == fixture["expected"]["mismatched"]
 
 
 def test_a_claim_outside_the_published_scope_is_a_known_error_and_blocks():

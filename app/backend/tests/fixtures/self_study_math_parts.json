@@ -1,5 +1,5 @@
 {
- "_doc": "Ca dùng chung #68/#70: nháp Cảnh do AI trả cho một Mục và kết quả cổng mong đợi theo từng phần. Backend dựng Cảnh từ `drafts`; `built` là ảnh chụp đã chuẩn hóa ID để test Learn ở frontend dùng lại. Tạo lại `built`: chạy build_scenes trên `drafts`, chuẩn hóa UUID thành id-N, issued_at thành <time>, bỏ question_fingerprint (frontend tự tính lại).",
+ "_doc": "Ca dùng chung #68/#70: nháp Cảnh do AI trả cho một Mục và kết quả cổng mong đợi theo từng phần. Backend dựng Cảnh từ `drafts`; `built` là ảnh chụp đã chuẩn hóa ID để test Learn ở frontend dùng lại. Tạo lại `built`: chạy build_scenes trên `drafts`, chuẩn hóa UUID thành id-N, issued_at thành <time>, bỏ question_fingerprint (frontend tự tính lại). `mismatched`: mệnh đề đúng nhưng không khớp đề, loại câu hỏi, miền/điều kiện hoặc phương án vào Luyện tập (#70).",
  "drafts": [
   {
    "title": "Độc lập đúng",
@@ -81,7 +81,7 @@
      "kind": "question",
      "question": {
       "question_kind": "single_choice",
-      "prompt": "Câu kiểm chứng được",
+      "prompt": "Câu kiểm chứng được: đạo hàm của $x^2$ là",
       "conditions": [],
       "hints": [
        "Nhớ quy tắc lũy thừa"
@@ -92,7 +92,7 @@
       "options": [
        {
         "option_id": "a",
-        "text": "Phương án a",
+        "text": "Phương án a: $3*x$",
         "claim": {
          "function": {
           "variable": "x",
@@ -105,7 +105,7 @@
        },
        {
         "option_id": "b",
-        "text": "Phương án b",
+        "text": "Phương án b: $2*x$",
         "claim": {
          "function": {
           "variable": "x",
@@ -118,7 +118,7 @@
        },
        {
         "option_id": "c",
-        "text": "Phương án c",
+        "text": "Phương án c: $x$",
         "claim": {
          "function": {
           "variable": "x",
@@ -284,6 +284,273 @@
      }
     }
    ]
+  },
+  {
+   "title": "Mệnh đề đúng nhưng lệch đề",
+   "stage": "practice",
+   "blocks": [
+    {
+     "kind": "text",
+     "text": "Các câu dưới có mệnh đề máy chứng minh đúng nhưng không chứng minh đáp án của đề."
+    },
+    {
+     "kind": "question",
+     "question": {
+      "question_kind": "single_choice",
+      "prompt": "Lệch hàm: đạo hàm của $x^3$ là",
+      "conditions": [],
+      "hints": [
+       "Nhớ quy tắc lũy thừa"
+      ],
+      "solution_steps": [
+       "$(x^n)'=nx^{n-1}$"
+      ],
+      "options": [
+       {
+        "option_id": "a",
+        "text": "Phương án a: $3*x$",
+        "claim": {
+         "function": {
+          "variable": "x",
+          "parameters": [],
+          "expression": "x^2"
+         },
+         "kind": "derivative",
+         "expression": "3*x"
+        }
+       },
+       {
+        "option_id": "b",
+        "text": "Phương án b: $2*x$",
+        "claim": {
+         "function": {
+          "variable": "x",
+          "parameters": [],
+          "expression": "x^2"
+         },
+         "kind": "derivative",
+         "expression": "2*x"
+        }
+       },
+       {
+        "option_id": "c",
+        "text": "Phương án c: $x$"
+       },
+       {
+        "option_id": "d",
+        "text": "Phương án d: $x^2$"
+       }
+      ],
+      "answer_option_id": "b"
+     }
+    },
+    {
+     "kind": "question",
+     "question": {
+      "question_kind": "single_choice",
+      "prompt": "Lệch loại câu hỏi: nguyên hàm của $x^2$ là",
+      "conditions": [],
+      "hints": [
+       "Nhớ quy tắc lũy thừa"
+      ],
+      "solution_steps": [
+       "$(x^n)'=nx^{n-1}$"
+      ],
+      "options": [
+       {
+        "option_id": "a",
+        "text": "Phương án a: $3*x$",
+        "claim": {
+         "function": {
+          "variable": "x",
+          "parameters": [],
+          "expression": "x^2"
+         },
+         "kind": "derivative",
+         "expression": "3*x"
+        }
+       },
+       {
+        "option_id": "b",
+        "text": "Phương án b: $2*x$",
+        "claim": {
+         "function": {
+          "variable": "x",
+          "parameters": [],
+          "expression": "x^2"
+         },
+         "kind": "derivative",
+         "expression": "2*x"
+        }
+       },
+       {
+        "option_id": "c",
+        "text": "Phương án c: $x$"
+       },
+       {
+        "option_id": "d",
+        "text": "Phương án d: $x^2$"
+       }
+      ],
+      "answer_option_id": "b"
+     }
+    },
+    {
+     "kind": "question",
+     "question": {
+      "question_kind": "single_choice",
+      "prompt": "Lệch miền: đạo hàm của $x^2$ trên đoạn đã cho là",
+      "conditions": [
+       "$x \\in [0;2]$"
+      ],
+      "hints": [
+       "Nhớ quy tắc lũy thừa"
+      ],
+      "solution_steps": [
+       "$(x^n)'=nx^{n-1}$"
+      ],
+      "options": [
+       {
+        "option_id": "a",
+        "text": "Phương án a: $3*x$",
+        "claim": {
+         "function": {
+          "variable": "x",
+          "parameters": [],
+          "expression": "x^2"
+         },
+         "kind": "derivative",
+         "expression": "3*x"
+        }
+       },
+       {
+        "option_id": "b",
+        "text": "Phương án b: $2*x$",
+        "claim": {
+         "function": {
+          "variable": "x",
+          "parameters": [],
+          "expression": "x^2"
+         },
+         "kind": "derivative",
+         "expression": "2*x"
+        }
+       },
+       {
+        "option_id": "c",
+        "text": "Phương án c: $x$"
+       },
+       {
+        "option_id": "d",
+        "text": "Phương án d: $x^2$"
+       }
+      ],
+      "answer_option_id": "b"
+     }
+    },
+    {
+     "kind": "question",
+     "question": {
+      "question_kind": "single_choice",
+      "prompt": "Lệch phương án: đạo hàm của $x^2$ là",
+      "conditions": [],
+      "hints": [
+       "Nhớ quy tắc lũy thừa"
+      ],
+      "solution_steps": [
+       "$(x^n)'=nx^{n-1}$"
+      ],
+      "options": [
+       {
+        "option_id": "a",
+        "text": "Phương án a: $3*x$",
+        "claim": {
+         "function": {
+          "variable": "x",
+          "parameters": [],
+          "expression": "x^2"
+         },
+         "kind": "derivative",
+         "expression": "3*x"
+        }
+       },
+       {
+        "option_id": "b",
+        "text": "Phương án b: $2*x+1$",
+        "claim": {
+         "function": {
+          "variable": "x",
+          "parameters": [],
+          "expression": "x^2"
+         },
+         "kind": "derivative",
+         "expression": "2*x"
+        }
+       },
+       {
+        "option_id": "c",
+        "text": "Phương án c: $x$"
+       },
+       {
+        "option_id": "d",
+        "text": "Phương án d: $x^2$"
+       }
+      ],
+      "answer_option_id": "b"
+     }
+    },
+    {
+     "kind": "question",
+     "question": {
+      "question_kind": "single_choice",
+      "prompt": "Phương án nhiễu về hàm khác: đạo hàm của $x^2$ là",
+      "conditions": [],
+      "hints": [
+       "Nhớ quy tắc lũy thừa"
+      ],
+      "solution_steps": [
+       "$(x^n)'=nx^{n-1}$"
+      ],
+      "options": [
+       {
+        "option_id": "a",
+        "text": "Phương án a: $3*x$",
+        "claim": {
+         "function": {
+          "variable": "x",
+          "parameters": [],
+          "expression": "x^3"
+         },
+         "kind": "derivative",
+         "expression": "3*x^2"
+        }
+       },
+       {
+        "option_id": "b",
+        "text": "Phương án b: $2*x$",
+        "claim": {
+         "function": {
+          "variable": "x",
+          "parameters": [],
+          "expression": "x^2"
+         },
+         "kind": "derivative",
+         "expression": "2*x"
+        }
+       },
+       {
+        "option_id": "c",
+        "text": "Phương án c: $x$"
+       },
+       {
+        "option_id": "d",
+        "text": "Phương án d: $x^2$"
+       }
+      ],
+      "answer_option_id": "b"
+     }
+    }
+   ]
   }
  ],
  "expected": {
@@ -291,14 +558,22 @@
    "ready",
    "blocked",
    "blocked",
-   "needs_review"
+   "needs_review",
+   "ready"
   ],
   "questions": {
-   "Câu kiểm chứng được": "verified",
+   "Câu kiểm chứng được: đạo hàm của $x^2$ là": "verified",
    "Câu có đáp án sai": "blocked",
    "Câu chỉ thiếu căn cứ": "practice",
    "Câu có đáp án ngoài phạm vi": "blocked",
    "Câu thiếu phương án": "blocked"
+  },
+  "mismatched": {
+   "Lệch hàm: đạo hàm của $x^3$ là": "practice",
+   "Lệch loại câu hỏi: nguyên hàm của $x^2$ là": "practice",
+   "Lệch miền: đạo hàm của $x^2$ trên đoạn đã cho là": "practice",
+   "Lệch phương án: đạo hàm của $x^2$ là": "practice",
+   "Phương án nhiễu về hàm khác: đạo hàm của $x^2$ là": "practice"
   }
  },
  "built": [
@@ -410,7 +685,7 @@
      "question": {
       "question_id": "id-5",
       "kind": "single_choice",
-      "prompt": "Câu kiểm chứng được",
+      "prompt": "Câu kiểm chứng được: đạo hàm của $x^2$ là",
       "conditions": [],
       "hints": [
        "Nhớ quy tắc lũy thừa"
@@ -449,15 +724,15 @@
       "options": [
        {
         "option_id": "id-7",
-        "text": "Phương án a"
+        "text": "Phương án a: $3*x$"
        },
        {
         "option_id": "id-8",
-        "text": "Phương án b"
+        "text": "Phương án b: $2*x$"
        },
        {
         "option_id": "id-9",
-        "text": "Phương án c"
+        "text": "Phương án c: $x$"
        },
        {
         "option_id": "id-10",
@@ -625,6 +900,200 @@
     "Câu hỏi «Câu có đáp án ngoài phạm vi» bị chặn: Đáp án: Mệnh đề ngoài Phạm vi công bố của Cổng toán: Chưa có phép kiểm cho loại mệnh đề này; cần giáo viên duyệt",
     "Câu hỏi «Câu thiếu phương án» bị chặn: Câu trắc nghiệm cần đúng 4 phương án khác nhau."
    ]
+  },
+  {
+   "scene_id": "id-30",
+   "item_id": "i1",
+   "title": "Mệnh đề đúng nhưng lệch đề",
+   "stage": "practice",
+   "blocks": [
+    {
+     "kind": "text",
+     "text": "Các câu dưới có mệnh đề máy chứng minh đúng nhưng không chứng minh đáp án của đề."
+    },
+    {
+     "kind": "question",
+     "question": {
+      "question_id": "id-31",
+      "kind": "single_choice",
+      "prompt": "Lệch hàm: đạo hàm của $x^3$ là",
+      "conditions": [],
+      "hints": [
+       "Nhớ quy tắc lũy thừa"
+      ],
+      "solution_steps": [
+       "$(x^n)'=nx^{n-1}$"
+      ],
+      "evidence": [],
+      "options": [
+       {
+        "option_id": "id-32",
+        "text": "Phương án a: $3*x$"
+       },
+       {
+        "option_id": "id-33",
+        "text": "Phương án b: $2*x$"
+       },
+       {
+        "option_id": "id-34",
+        "text": "Phương án c: $x$"
+       },
+       {
+        "option_id": "id-35",
+        "text": "Phương án d: $x^2$"
+       }
+      ],
+      "answer_option_id": "id-33"
+     }
+    },
+    {
+     "kind": "question",
+     "question": {
+      "question_id": "id-36",
+      "kind": "single_choice",
+      "prompt": "Lệch loại câu hỏi: nguyên hàm của $x^2$ là",
+      "conditions": [],
+      "hints": [
+       "Nhớ quy tắc lũy thừa"
+      ],
+      "solution_steps": [
+       "$(x^n)'=nx^{n-1}$"
+      ],
+      "evidence": [],
+      "options": [
+       {
+        "option_id": "id-37",
+        "text": "Phương án a: $3*x$"
+       },
+       {
+        "option_id": "id-38",
+        "text": "Phương án b: $2*x$"
+       },
+       {
+        "option_id": "id-39",
+        "text": "Phương án c: $x$"
+       },
+       {
+        "option_id": "id-40",
+        "text": "Phương án d: $x^2$"
+       }
+      ],
+      "answer_option_id": "id-38"
+     }
+    },
+    {
+     "kind": "question",
+     "question": {
+      "question_id": "id-41",
+      "kind": "single_choice",
+      "prompt": "Lệch miền: đạo hàm của $x^2$ trên đoạn đã cho là",
+      "conditions": [
+       "$x \\in [0;2]$"
+      ],
+      "hints": [
+       "Nhớ quy tắc lũy thừa"
+      ],
+      "solution_steps": [
+       "$(x^n)'=nx^{n-1}$"
+      ],
+      "evidence": [],
+      "options": [
+       {
+        "option_id": "id-42",
+        "text": "Phương án a: $3*x$"
+       },
+       {
+        "option_id": "id-43",
+        "text": "Phương án b: $2*x$"
+       },
+       {
+        "option_id": "id-44",
+        "text": "Phương án c: $x$"
+       },
+       {
+        "option_id": "id-45",
+        "text": "Phương án d: $x^2$"
+       }
+      ],
+      "answer_option_id": "id-43"
+     }
+    },
+    {
+     "kind": "question",
+     "question": {
+      "question_id": "id-46",
+      "kind": "single_choice",
+      "prompt": "Lệch phương án: đạo hàm của $x^2$ là",
+      "conditions": [],
+      "hints": [
+       "Nhớ quy tắc lũy thừa"
+      ],
+      "solution_steps": [
+       "$(x^n)'=nx^{n-1}$"
+      ],
+      "evidence": [],
+      "options": [
+       {
+        "option_id": "id-47",
+        "text": "Phương án a: $3*x$"
+       },
+       {
+        "option_id": "id-48",
+        "text": "Phương án b: $2*x+1$"
+       },
+       {
+        "option_id": "id-49",
+        "text": "Phương án c: $x$"
+       },
+       {
+        "option_id": "id-50",
+        "text": "Phương án d: $x^2$"
+       }
+      ],
+      "answer_option_id": "id-48"
+     }
+    },
+    {
+     "kind": "question",
+     "question": {
+      "question_id": "id-51",
+      "kind": "single_choice",
+      "prompt": "Phương án nhiễu về hàm khác: đạo hàm của $x^2$ là",
+      "conditions": [],
+      "hints": [
+       "Nhớ quy tắc lũy thừa"
+      ],
+      "solution_steps": [
+       "$(x^n)'=nx^{n-1}$"
+      ],
+      "evidence": [],
+      "options": [
+       {
+        "option_id": "id-52",
+        "text": "Phương án a: $3*x$"
+       },
+       {
+        "option_id": "id-53",
+        "text": "Phương án b: $2*x$"
+       },
+       {
+        "option_id": "id-54",
+        "text": "Phương án c: $x$"
+       },
+       {
+        "option_id": "id-55",
+        "text": "Phương án d: $x^2$"
+       }
+      ],
+      "answer_option_id": "id-53"
+     }
+    }
+   ],
+   "source_refs": [],
+   "input_fingerprint": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "status": "ready",
+   "origin": "ai",
+   "problems": []
   }
  ]
 }

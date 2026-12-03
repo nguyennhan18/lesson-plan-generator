@@ -64,7 +64,8 @@ class FakeSceneExecutor(Executor):
             time.sleep(self.delay)
         item = step["input"].get("item") or {"title": "Mục"}
         title = item["title"]
-        options = [{"option_id": c, "text": f"Phương án {c.upper()}"} for c in "abcd"]
+        # each option shows its expression, and the prompt names the function and the kind of question (#70 binding)
+        options = [{"option_id": c, "text": f"Phương án {c.upper()}: ${shown}$"} for c, shown in zip("abcd", ("3x", "2x", "x", "x^2+1"))]
         proven = [{**o, "claim": {"function": {"variable": "x", "parameters": [], "expression": "x^2"}, "kind": "derivative",
                                    "expression": "2*x" if o["option_id"] == "b" else "3*x"}} if o["option_id"] in ("a", "b") else o for o in options]
 
@@ -75,7 +76,7 @@ class FakeSceneExecutor(Executor):
         draft = {"title": f"Cảnh: {title}", "stage": "definition", "blocks": [
             {"kind": "text", "text": "; ".join(item.get("points", [])) or title},
             *([{"kind": "visual", "visual": {"kind": "graph", "data": {"expression": "x^2", "domain": ""}}}] if "đồ thị" in title.lower() else []),
-            quiz(f"Câu hỏi về {title}", proven), quiz(f"Câu tương đương về {title}", options, equivalent_of_index=2 if "đồ thị" in title.lower() else 1),  # first: machine-proved, twin: unverified
+            quiz(f"Câu hỏi về {title}: đạo hàm của $x^2$ là", proven), quiz(f"Câu tương đương về {title}: đạo hàm của $x^2$ bằng", options, equivalent_of_index=2 if "đồ thị" in title.lower() else 1),  # first: machine-proved, twin: unverified
             # "lỗi toán" in the Mục title adds a question whose key the gate proves wrong (#68: only that question is blocked)
             *([quiz(f"Câu có đáp án sai về {title}", [{**o, "claim": proven[0]["claim"]} if o["option_id"] == "b" else o for o in options])] if "lỗi toán" in title.lower() else [])]}
         return StepOutput(payload=build_scenes(step, [draft], step["input"].get("scene_id")))

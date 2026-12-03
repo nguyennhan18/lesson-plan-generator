@@ -23,6 +23,8 @@ def quiz(answer_claim=None, distractor_claims=None, answer="b"):
             option["claim"] = answer_claim
         elif option["option_id"] in distractor_claims:
             option["claim"] = distractor_claims[option["option_id"]]
+        if "claim" in option:  # the option shows the expression its claim is about
+            option["text"] = f"Đáp án {option['option_id']}: ${option['claim']['expression']}$"
     return {"kind": "question", "question": {"question_kind": "single_choice", "prompt": "Đạo hàm của $x^2$?", "conditions": [], "hints": [],
                                              "solution_steps": ["Áp dụng quy tắc lũy thừa"], "options": options, "answer_option_id": answer}}
 
@@ -43,6 +45,45 @@ def test_an_answer_proven_by_the_gate_carries_machine_proof_bound_to_the_fingerp
     proof = question["evidence"][0]
     assert proof["kind"] == "machine_proof" and proof["question_id"] == question["question_id"]
     assert proof["question_fingerprint"] == question["question_fingerprint"] and proof["scope"] and proof["statement"]
+
+
+def proof_for(**changes):
+    """Evidence for a question whose answer claim (derivative of x^2 is 2x) the gate proves true, after `changes`."""
+    block = quiz(claim("2*x"))
+    question = block["question"]
+    for key, value in changes.items():
+        if key == "answer_text":
+            next(o for o in question["options"] if o["option_id"] == "b")["text"] = value
+        else:
+            question[key] = value
+    scene = built(block)
+    assert scene["status"] == "ready" and not scene["blocks"][0]["question"].get("blocked"), "a mismatch is short of evidence, not a math error"
+    return evidence_of(scene)
+
+
+@pytest.mark.parametrize("prompt", ["Đạo hàm của $x^2$ là", "Cho hàm số $f(x)=x^2$. Đạo hàm $f'(x)$ bằng", "Cho $y = x^{2}$, tính đạo hàm."])
+def test_proof_needs_the_prompt_to_name_the_claims_function_and_kind(prompt):
+    assert len(proof_for(prompt=prompt)) == 1
+
+
+@pytest.mark.parametrize("changes", [
+    {"prompt": "Đạo hàm của $x^3$ là"},                      # another function: true claim, other question
+    {"prompt": "Đạo hàm của $x^2+1$ là"},                    # the claim's function only appears inside the prompt's
+    {"prompt": "Nguyên hàm của $x^2$ là"},                   # another kind of question
+    {"prompt": "Đạo hàm của hàm số đã cho là"},               # nothing machine-readable to bind to
+    {"conditions": ["$x \\in [0;2]$"]},                      # a domain or condition the gate (all of R) does not cover
+    {"answer_text": "Đáp án b: $2x+1$"},                      # the option shows another expression than the proven one
+    {"answer_text": "Đáp án b: $x^{2+1}$"},                   # grouping is kept: x^(2+1) is not x^2+1
+    {"answer_text": "Đáp án b"},                              # the option shows no expression at all
+], ids=["ham-khac", "ham-long-trong-de", "loai-khac", "khong-ghi-ham", "dieu-kien-mien", "phuong-an-khac", "nhom-mu", "phuong-an-trong"])
+def test_a_true_claim_that_is_not_the_questions_own_claim_gives_no_proof(changes):
+    assert proof_for(**changes) == []
+
+
+def test_distractors_must_be_about_the_same_function_and_kind():
+    other = {"function": {"variable": "x", "parameters": [], "expression": "x^3"}, "kind": "derivative", "expression": "3*x"}
+    assert evidence_of(built(quiz(claim("2*x"), {"a": other}))) == []
+    assert len(evidence_of(built(quiz(claim("2*x"), {"a": claim("3*x")})))) == 1
 
 
 def test_schema_valid_answer_key_alone_is_never_verified():

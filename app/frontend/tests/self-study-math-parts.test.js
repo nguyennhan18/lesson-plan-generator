@@ -21,18 +21,19 @@ async function version() {
   return { version_id: 'v1', items: [{ item_id: 'i1', title: 'Mục' }], scenes };
 }
 const questionsOf = scene => scene.blocks.filter(block => block.kind === 'question').map(block => block.question);
+const PROVEN = 'Câu kiểm chứng được: đạo hàm của $x^2$ là';
 const byPrompt = (scene, prompt) => questionsOf(scene).find(question => question.prompt === prompt);
 
 test('Cảnh có lỗi Toán đã biết hoặc mệnh đề ngoài phạm vi bị loại khỏi Learn; Cảnh độc lập vẫn học được', async () => {
   const scenes = learnScenes(await version());
-  assert.deepEqual(scenes.map(scene => scene.title), ['Độc lập đúng', 'Câu hỏi trộn']);
+  assert.deepEqual(scenes.map(scene => scene.title), ['Độc lập đúng', 'Câu hỏi trộn', 'Mệnh đề đúng nhưng lệch đề']);
 });
 
 test('trong Cảnh trộn: chặn đúng câu lỗi, giữ phần độc lập và câu chỉ thiếu căn cứ để luyện tập', async () => {
   const mixed = learnScenes(await version())[1];
   const shown = visibleBlocks(mixed, emptyHistory('L', 'v1'));
   assert.deepEqual(shown.map(block => (block.kind === 'question' ? `question:${block.question.prompt}` : block.kind === 'blocked_question' ? `blocked:${block.prompt}` : block.kind)), [
-    'text', 'question:Câu kiểm chứng được', 'blocked:Câu có đáp án sai', 'question:Câu chỉ thiếu căn cứ',
+    'text', `question:${PROVEN}`, 'blocked:Câu có đáp án sai', 'question:Câu chỉ thiếu căn cứ',
     'blocked:Câu có đáp án ngoài phạm vi', 'blocked:Câu thiếu phương án',
   ]);
   for (const block of shown.filter(entry => entry.kind === 'blocked_question')) {
@@ -44,7 +45,7 @@ test('câu bị chặn không nộp được và không vào Đánh giá, kể c
   const mixed = learnScenes(await version())[1];
   const wrong = byPrompt(mixed, 'Câu có đáp án sai');
   assert.throws(() => submitAttempt(emptyHistory('L', 'v1'), mixed.scene_id, wrong, { option_id: wrong.options[0].option_id }, { verified: true }), /bị chặn/);
-  const proven = byPrompt(mixed, 'Câu kiểm chứng được');
+  const proven = byPrompt(mixed, PROVEN);
   const practice = byPrompt(mixed, 'Câu chỉ thiếu căn cứ');
   const keys = new Set([proven, wrong].map(question => `${question.question_id}:${question.question_fingerprint}`)); // `wrong` as if an old approval still listed it
   let history = submitAttempt(emptyHistory('L', 'v1'), mixed.scene_id, proven, { option_id: proven.answer_option_id }, { verified: true });
@@ -56,4 +57,28 @@ test('fixture: trạng thái từng câu khớp kỳ vọng chung với backend'
   const mixed = (await version()).scenes[3];
   const states = Object.fromEntries(questionsOf(mixed).map(question => [question.prompt, question.blocked ? 'blocked' : question.evidence.length ? 'verified' : 'practice']));
   assert.deepEqual(states, fixture.expected.questions);
+});
+
+test('#70: mệnh đề đúng nhưng lệch hàm, loại câu, miền hay phương án thì vào Luyện tập, không vào mẫu số và không có 0% giả', async () => {
+  const off = learnScenes(await version())[2];
+  const questions = questionsOf(off);
+  assert.deepEqual(Object.fromEntries(questions.map(question => [question.prompt, question.evidence.length ? 'verified' : 'practice'])), fixture.expected.mismatched);
+  let history = emptyHistory('L', 'v1');
+  for (const question of questions) history = submitAttempt(history, off.scene_id, question, { option_id: question.answer_option_id }); // learnt, never scored
+  assert.deepEqual(history.attempts.map(entry => entry.assessment_at_submission), questions.map(() => 'practice_only'));
+  assert.deepEqual(assessmentSummary(history, [off], new Set()), { verified: 0, answered: 0, correct: 0, practiceAttempts: questions.length });
+});
+
+test('#70/#71: lượt chấm theo duyệt của giáo viên giữ căn cứ cũ khi duyệt bị thu hồi; điểm hiện hành tính lại, câu về Luyện tập', async () => {
+  const mixed = learnScenes(await version())[1];
+  const practice = byPrompt(mixed, 'Câu chỉ thiếu căn cứ');
+  const approved = { ...practice, evidence: [{ evidence_id: 'gv-1', kind: 'teacher_confirmation' }] };
+  const key = new Set([`${approved.question_id}:${approved.question_fingerprint}`]);
+  let history = submitAttempt(emptyHistory('L', 'v1'), mixed.scene_id, approved, { option_id: approved.answer_option_id }, { verified: true, evidenceIds: ['gv-1'] });
+  const scenes = [{ ...mixed, blocks: mixed.blocks.map(block => (block.kind === 'question' && block.question.question_id === approved.question_id ? { ...block, question: approved } : block)) }];
+  assert.deepEqual(assessmentSummary(history, scenes, new Set([...key, `${byPrompt(mixed, PROVEN).question_id}:${byPrompt(mixed, PROVEN).question_fingerprint}`])).answered, 1);
+  // the server now answers "revoked": the key is gone, the question is practice again and leaves the denominator
+  const after = assessmentSummary(history, scenes, new Set());
+  assert.deepEqual(after, { verified: 0, answered: 0, correct: 0, practiceAttempts: 1 });
+  assert.deepEqual([history.attempts[0].assessment_at_submission, history.attempts[0].evidence_ids], ['correct', ['gv-1']], 'lịch sử giữ căn cứ chấm lúc nộp');
 });

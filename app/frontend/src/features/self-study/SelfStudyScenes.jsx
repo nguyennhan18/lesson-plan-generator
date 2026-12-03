@@ -4,7 +4,7 @@ import {
   taskAction, verifyConfirmations,
 } from '../../shared/api/selfStudyApi.js';
 import {
-  activeVersion, applyGeneratedScenes, moveScene, removeScene, revokeSceneConfirmation, reviewState, updateQuestion, updateScene, WITHDRAWAL_TEXT,
+  activeVersion, applyGeneratedScenes, approveQuestion, revokeQuestionApproval, moveScene, removeScene, revokeSceneConfirmation, reviewState, updateQuestion, updateScene, WITHDRAWAL_TEXT,
 } from '../../shared/storage/selfStudy.js';
 import { appliedResult, resendReceipts, scenesStepDrift } from '../../shared/storage/selfStudyResults.js';
 import { SourceFigure } from './SelfStudySources.jsx';
@@ -66,7 +66,24 @@ function ReviewLine({ scene, line }) {
   );
 }
 
-function SceneCard({ scene, check, index, count, disabled, canConfirm, onConfirm, onRevoke, onEdit, onEditQuestion, onFlag, onMove, onRemove, onRegenerate }) {
+/** Who vouches for the answer key, kept apart: the math gate's proof or a teacher's signed approval (#70). */
+function AnswerBasis({ question, canConfirm, onApprove, onRevoke }) {
+  if (question.blocked || question.kind !== 'single_choice') return null;
+  const machine = (question.evidence ?? []).some(entry => entry.kind === 'machine_proof');
+  const teacher = (question.evidence ?? []).find(entry => entry.kind === 'teacher_confirmation');
+  const last = (question.approval_history ?? []).at(-1);
+  return (
+    <div className="ss-note" aria-label="Căn cứ đáp án">
+      <p>{`Căn cứ đáp án: ${machine ? 'Cổng toán kiểm chứng' : 'chưa có phép kiểm máy'} · ${teacher ? `giáo viên duyệt lúc ${at(teacher.issued_at)} (Learn kiểm lại chữ ký)` : 'chưa có giáo viên duyệt'}`}</p>
+      {!teacher && last && <p>{`Duyệt đáp án lúc ${at(last.confirmed_at)} đã thu hồi lúc ${at(last.revoked_at)} vì ${WITHDRAWAL_TEXT[last.reason] ?? 'nội dung đã đổi'}.`}</p>}
+      {teacher
+        ? <button type="button" className="wb-btn wb-btn--quiet" disabled={!canConfirm} aria-label={`Thu hồi duyệt đáp án: ${question.prompt}`} onClick={() => onRevoke(teacher)}>Thu hồi duyệt đáp án</button>
+        : <button type="button" className="wb-btn" disabled={!canConfirm} title={canConfirm ? undefined : 'Lưu Bài học trước khi duyệt'} aria-label={`Giáo viên duyệt đáp án: ${question.prompt}`} onClick={onApprove}>Giáo viên duyệt đáp án</button>}
+    </div>
+  );
+}
+
+function SceneCard({ scene, check, index, count, disabled, canConfirm, onConfirm, onRevoke, onApproveQuestion, onRevokeQuestion, onEdit, onEditQuestion, onFlag, onMove, onRemove, onRegenerate }) {
   const line = reviewLine(scene, check);
   const texts = scene.blocks.filter(block => block.kind === 'text').map(block => block.text);
   return (
@@ -99,7 +116,8 @@ function SceneCard({ scene, check, index, count, disabled, canConfirm, onConfirm
       ))}
       {scene.blocks.map((block, at) => (block.kind === 'question'
         ? (
-          <fieldset className="ss-field" key={at}><legend>{block.question.blocked ? `Câu bị chặn vì lỗi Toán, không dùng trong Learn: ${(block.question.problems ?? []).join(' ')}` : block.question.kind === 'single_choice' ? (block.question.evidence?.length ? 'Câu trắc nghiệm · đã kiểm bằng máy' : 'Câu trắc nghiệm · đáp án chưa xác minh') : 'Câu tự luận'}</legend>
+          <fieldset className="ss-field" key={at}><legend>{block.question.blocked ? `Câu bị chặn vì lỗi Toán, không dùng trong Learn: ${(block.question.problems ?? []).join(' ')}` : block.question.kind === 'single_choice' ? (block.question.evidence?.some(entry => entry.kind === 'machine_proof') ? 'Câu trắc nghiệm · đã kiểm bằng máy' : block.question.evidence?.length ? 'Câu trắc nghiệm · giáo viên đã duyệt đáp án' : 'Câu trắc nghiệm · đáp án chưa xác minh') : 'Câu tự luận'}</legend>
+            <AnswerBasis question={block.question} canConfirm={canConfirm} onApprove={() => onApproveQuestion(block.question)} onRevoke={approval => onRevokeQuestion(block.question, approval)} />
             <label className="ss-field">Đề câu hỏi
               <textarea rows={2} value={block.question.prompt} onChange={event => onEditQuestion(block.question.question_id, { prompt: event.target.value })} />
             </label>
@@ -279,6 +297,18 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
     setMessage('Đã thu hồi xác nhận trên máy chủ. Bấm "Lưu" để ghi thời điểm thu hồi vào lịch sử duyệt của Bài học.');
   });
 
+  // Answer approval by a teacher key the owner listed (#70/#71); stored on the question, "Lưu" writes it.
+  const approveAnswer = (scene, question) => guard(async () => {
+    const signed = await createConfirmation({ scope: 'question', lessonId, versionId: version.version_id, subjectId: question.question_id, contentFingerprint: question.question_fingerprint });
+    onEdit(current => approveQuestion(current, scene.scene_id, question.question_id, { ...signed, content_fingerprint: question.question_fingerprint }));
+    setMessage('Giáo viên đã duyệt đáp án. Bấm "Lưu" để ghi vào Bài học.');
+  });
+  const revokeAnswer = (scene, question, approval) => guard(async () => {
+    const revoked = await revokeConfirmation({ evidence_id: approval.evidence_id, token: approval.signature }, 'Giáo viên thu hồi duyệt đáp án trong trình soạn.');
+    onEdit(current => revokeQuestionApproval(current, scene.scene_id, question.question_id, revoked));
+    setMessage('Đã thu hồi duyệt đáp án trên máy chủ. Bấm "Lưu" để ghi vào Bài học.');
+  });
+
   const confirm = scene => guard(async () => {
     const signed = await createConfirmation({ scope: 'scene', lessonId, versionId: version.version_id, subjectId: scene.scene_id, contentFingerprint: scene.content_fingerprint });
     if (!(await onConfirmScene(scene.scene_id, { ...signed, content_fingerprint: scene.content_fingerprint }))) throw new Error('Chưa lưu được xác nhận vào trình duyệt.');
@@ -370,6 +400,7 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
                   {scenes.map((scene, index) => (
                     <SceneCard key={scene.scene_id} scene={scene} check={checkOf(scene)} index={index} count={scenes.length} disabled={busy || Boolean(task && ACTIVE.includes(task.state))} canConfirm={saved && session === 'ready' && !busy}
                       onConfirm={() => confirm(scene)} onRevoke={() => revoke(scene)}
+                      onApproveQuestion={question => approveAnswer(scene, question)} onRevokeQuestion={(question, approval) => revokeAnswer(scene, question, approval)}
                       onEdit={changes => onEdit(current => updateScene(current, scene.scene_id, changes))}
                       onEditQuestion={(questionId, changes) => onEdit(current => updateQuestion(current, scene.scene_id, questionId, changes))}
                       onFlag={blockId => onEdit(current => flagFigureForReview(current, scene.scene_id, blockId))}
