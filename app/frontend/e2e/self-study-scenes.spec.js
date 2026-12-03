@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { allowRecovery } from './recovery.js';
 
 // T06 #68: scenes of a confirmed Dàn ý as a recoverable task, real browser + real backend, test provider.
 async function confirmedLesson(page, title, items) {
@@ -23,6 +24,7 @@ test('tạo Cảnh cho từng Mục, sửa tay rồi tạo lại: bản sửa ta
   await confirmedLesson(page, 'Cực trị hàm số', ['Điểm cực trị', 'Điều kiện đủ']);
   const panel = page.getByRole('region', { name: 'Cảnh học' });
 
+  await allowRecovery(page);
   await panel.getByRole('button', { name: 'Xem số lượt dự kiến cho Cảnh' }).click();
   await expect(panel.getByText('Dự kiến 2 lượt gọi AI. Hạn mức đề xuất: 4 lượt')).toBeVisible();
   await panel.getByRole('button', { name: 'Xác nhận và tạo Cảnh' }).click();
@@ -59,6 +61,7 @@ test('tạo Cảnh cho từng Mục, sửa tay rồi tạo lại: bản sửa ta
 test('đóng trang và mở lại: Cảnh đã lưu còn nguyên, tác vụ cũ không đòi áp dụng lại', async ({ page }) => {
   await confirmedLesson(page, 'Tích phân', ['Nguyên hàm']);
   const panel = page.getByRole('region', { name: 'Cảnh học' });
+  await allowRecovery(page);
   await panel.getByRole('button', { name: 'Xem số lượt dự kiến cho Cảnh' }).click();
   await panel.getByRole('button', { name: 'Xác nhận và tạo Cảnh' }).click();
   await panel.getByRole('button', { name: 'Áp dụng Cảnh AI' }).click({ timeout: 15000 });
@@ -84,6 +87,7 @@ test('mất biên nhận sau khi đã ghi (#78): mở lại chỉ gửi lại bi
     if (drop) { drop = false; return route.abort('connectionreset'); } // the write committed, the receipt never arrives
     return route.continue();
   });
+  await allowRecovery(page);
   await panel.getByRole('button', { name: 'Xem số lượt dự kiến cho Cảnh' }).click();
   await panel.getByRole('button', { name: 'Xác nhận và tạo Cảnh' }).click();
   await panel.getByRole('button', { name: 'Áp dụng Cảnh AI' }).click({ timeout: 15000 });
@@ -107,6 +111,7 @@ test('mất biên nhận sau khi đã ghi (#78): mở lại chỉ gửi lại bi
 test('Mục sửa (giữ ID) rồi xác nhận lại trước khi áp dụng (#78): kết quả cũ thành Cần xem lại, Mục còn khớp vẫn áp dụng', async ({ page }) => {
   await confirmedLesson(page, 'Kết quả cũ', ['Mục sẽ sửa', 'Mục giữ nguyên']);
   const panel = page.getByRole('region', { name: 'Cảnh học' });
+  await allowRecovery(page);
   await panel.getByRole('button', { name: 'Xem số lượt dự kiến cho Cảnh' }).click();
   await panel.getByRole('button', { name: 'Xác nhận và tạo Cảnh' }).click();
   await expect(panel.getByRole('button', { name: 'Áp dụng Cảnh AI' })).toBeVisible({ timeout: 15000 });
@@ -130,6 +135,7 @@ test('Mục sửa (giữ ID) rồi xác nhận lại trước khi áp dụng (#7
 test('hai tab thật cùng áp dụng một kết quả (#87): cùng ghi một lúc: đúng một bản Cảnh được chèn, tab thua bị từ chối và không chèn lần hai', async ({ page, context }) => {
   await confirmedLesson(page, 'Hai tab', ['Mục duy nhất']);
   const first = page.getByRole('region', { name: 'Cảnh học' });
+  await allowRecovery(page);
   await first.getByRole('button', { name: 'Xem số lượt dự kiến cho Cảnh' }).click();
   await first.getByRole('button', { name: 'Xác nhận và tạo Cảnh' }).click();
   await expect(first.getByRole('button', { name: 'Áp dụng Cảnh AI' })).toBeVisible({ timeout: 15000 }); // finished on the server
@@ -194,6 +200,7 @@ test('hai tab thật cùng áp dụng một kết quả (#87): cùng ghi một l
 test('hai tab thật (#87): biên nhận của tab đầu chưa tới, tab thứ hai mở lại thì chỉ gửi biên nhận, không chèn Cảnh lần hai', async ({ page, context }) => {
   await confirmedLesson(page, 'Biên nhận hai tab', ['Mục duy nhất']);
   const first = page.getByRole('region', { name: 'Cảnh học' });
+  await allowRecovery(page);
   await first.getByRole('button', { name: 'Xem số lượt dự kiến cho Cảnh' }).click();
   await first.getByRole('button', { name: 'Xác nhận và tạo Cảnh' }).click();
   await expect(first.getByRole('button', { name: 'Áp dụng Cảnh AI' })).toBeVisible({ timeout: 15000 });

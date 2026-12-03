@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { allowRecovery } from './recovery.js';
 import { createPrivateKey, createPublicKey, generateKeyPairSync } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,6 +32,7 @@ async function lessonWithScenes(page) {
   await page.getByRole('button', { name: 'Xác nhận Dàn ý' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
   const panel = page.getByRole('region', { name: 'Cảnh học' });
+  await allowRecovery(page);
   await panel.getByRole('button', { name: 'Xem số lượt dự kiến cho Cảnh' }).click();
   await panel.getByRole('button', { name: 'Xác nhận và tạo Cảnh' }).click();
   await panel.getByRole('button', { name: 'Áp dụng Cảnh AI' }).click({ timeout: 15000 });
@@ -230,6 +232,7 @@ test('đồ thị trong Learn: xác nhận đề bài trước, máy chỉ kiể
   await page.getByRole('button', { name: 'Xác nhận Dàn ý' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
   const panel = page.getByRole('region', { name: 'Cảnh học' });
+  await allowRecovery(page);
   await panel.getByRole('button', { name: 'Xem số lượt dự kiến cho Cảnh' }).click();
   await panel.getByRole('button', { name: 'Xác nhận và tạo Cảnh' }).click();
   await panel.getByRole('button', { name: 'Áp dụng Cảnh AI' }).click({ timeout: 15000 });
@@ -292,6 +295,7 @@ test('lỗi Toán đã biết (#68): chỉ câu sai bị chặn trong Learn, ph�
   await page.getByRole('button', { name: 'Xác nhận Dàn ý' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
   const panel = page.getByRole('region', { name: 'Cảnh học' });
+  await allowRecovery(page);
   await panel.getByRole('button', { name: 'Xem số lượt dự kiến cho Cảnh' }).click();
   await panel.getByRole('button', { name: 'Xác nhận và tạo Cảnh' }).click();
   await panel.getByRole('button', { name: 'Áp dụng Cảnh AI' }).click({ timeout: 15000 });

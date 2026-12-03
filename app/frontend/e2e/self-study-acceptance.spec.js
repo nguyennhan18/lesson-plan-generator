@@ -3,6 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, expect } from '@playwright/test';
+import { allowRecovery } from './recovery.js';
 import { pptxWithChart, pptxWithVectorGroup } from './sourceFiles.js';
 
 // T14 #76: the three required scenarios of the spec's Testing Decisions, observable behaviour only, real backend + browser.
@@ -22,6 +23,7 @@ async function newLesson(page, title, items) {
 }
 async function buildScenes(page) {
   const panel = page.getByRole('region', { name: 'Cảnh học' });
+  await allowRecovery(page);
   await panel.getByRole('button', { name: 'Xem số lượt dự kiến cho Cảnh' }).click();
   await panel.getByRole('button', { name: 'Xác nhận và tạo Cảnh' }).click();
   await panel.getByRole('button', { name: 'Áp dụng Cảnh AI' }).click({ timeout: 30000 });
@@ -153,6 +155,7 @@ test('Kịch bản 3 — Gián đoạn: backend bị kill giữa lúc đang tạ
     await page.getByRole('button', { name: 'Xác nhận Dàn ý' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
     const panel = page.getByRole('region', { name: 'Cảnh học' });
+    await allowRecovery(page);
     await panel.getByRole('button', { name: 'Xem số lượt dự kiến cho Cảnh' }).click();
     await panel.getByRole('button', { name: 'Xác nhận và tạo Cảnh' }).click();
     await expect(panel.getByText('Mục A: Xong')).toBeVisible({ timeout: 30000 });

@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  connectOnce, createTask, estimate, getResult, listTasks, getTask, taskAction,
+  createTask, estimate, getResult, listTasks, refreshTask, taskAction,
 } from '../../shared/api/selfStudyApi.js';
 import { applyCourseStep, courseCandidates, courseProgress, courseTargets } from '../../shared/storage/selfStudyCourse.js';
 import { activeVersion } from '../../shared/storage/selfStudy.js';
 import { appliedResult, resendReceipts, StaleResultError } from '../../shared/storage/selfStudyResults.js';
+import { OwnerSessionNotice, useOwnerSession } from './OwnerSession.jsx';
 import { ACTIVE, PAUSE_TEXT, POLL_MS, STATE_TEXT, messageOf } from './SelfStudyTasks.jsx';
 
 /** One generation run over several Bài học: one task, one shared cap, finished lessons applied one by one into their own records. */
@@ -12,7 +13,6 @@ export default function SelfStudyCourse({ records, onApplied }) {
   const candidates = courseCandidates(records);
   const ready = candidates.filter(entry => entry.ready);
   const [chosen, setChosen] = useState([]);
-  const [session, setSession] = useState('starting');
   const [task, setTask] = useState(null);
   const [request, setRequest] = useState(null);
   const [grant, setGrant] = useState('5');
@@ -20,6 +20,7 @@ export default function SelfStudyCourse({ records, onApplied }) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const { session, connect } = useOwnerSession(setError);
 
   const titles = Object.fromEntries(candidates.map(entry => [entry.lessonId, {
     title: entry.title, items: Object.fromEntries(activeVersion(entry.record).items.map(item => [item.item_id, item.title || 'Mục'])),
@@ -47,14 +48,18 @@ export default function SelfStudyCourse({ records, onApplied }) {
   useEffect(() => {
     let alive = true;
     (async () => {
-      try { await connectOnce(); if (!alive) return; setSession('ready'); await findTask(); } catch (failure) {
-        if (alive) { setSession('error'); setError(messageOf(failure)); }
-      }
+      if (!(await connect()) || !alive) return;
+      try { await findTask(); } catch (failure) { if (alive) setError(messageOf(failure)); }
     })();
     return () => { alive = false; };
-  }, [findTask]);
+  }, [connect, findTask]);
 
-  const refresh = useCallback(async id => { try { setTask(await getTask(id)); } catch (failure) { if (failure.code !== 'network_error') setError(messageOf(failure)); } }, []);
+  const refresh = useCallback(async id => {
+    try {
+      const next = await refreshTask(id, () => connect());
+      if (next.task) setTask(next.task);
+    } catch (failure) { setError(messageOf(failure)); }
+  }, [connect]);
   useEffect(() => {
     if (!task || !ACTIVE.includes(task.state)) return undefined;
     const timer = setInterval(() => refresh(task.task_id), POLL_MS);
@@ -115,8 +120,8 @@ export default function SelfStudyCourse({ records, onApplied }) {
     <section className="ss-form ss-ai" aria-label="Tạo Cảnh nhiều Bài học">
       <h2>Tạo Cảnh nhiều Bài học</h2>
       <p className="ss-note">Chọn một bài, một nhóm bài hoặc tất cả. Cả lượt dùng chung một hạn mức lượt gọi AI và một điểm lưu; Bài học chưa xác nhận Dàn ý không có trong danh sách.</p>
-      {session === 'starting' && <p className="ss-note">Đang kết nối…</p>}
-      {error && <div className="ss-error" role="alert"><p>{error}</p></div>}
+      <OwnerSessionNotice session={session} error={error} connect={connect} />
+      {session === 'ready' && error && <div className="ss-error" role="alert"><p>{error}</p></div>}
       {message && <p className="ss-note" role="status">{message}</p>}
       {session === 'ready' && !request && (
         <div className="ss-form">

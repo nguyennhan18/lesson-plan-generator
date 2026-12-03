@@ -1,4 +1,7 @@
-/** Client of /api/v1/self-study (T05.2 #67). Errors keep the server envelope {code, message, request_id}. */
+/** Client of /api/v1/self-study (T05.2 #67). Errors keep the server envelope {code, message, request_id}.
+ * JSON POSTs go through the shared postJson (#79); reads use fetch (postJson is POST-only). */
+import { postJson } from './client.js';
+
 const BASE = '/api/v1/self-study';
 
 export class SelfStudyApiError extends Error {
@@ -14,7 +17,7 @@ export class SelfStudyApiError extends Error {
 async function call(method, url, body) {
   let response;
   try {
-    response = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
+    response = method === 'POST' ? await postJson(url, body) : await fetch(url, { method });
   } catch {
     throw new SelfStudyApiError(0, 'network_error', 'Mất kết nối tới máy chủ. Tác vụ đang chạy trên máy chủ không bị dừng.');
   }
@@ -27,9 +30,11 @@ async function call(method, url, body) {
 }
 
 /**
- * The 24 h owner session, then the durable recovery link. A browser that never had one is enrolled;
- * one whose credential is gone or expired is NOT silently re-enrolled (old tasks stay unreachable):
- * the caller must ask the person and pass { startNew: true }.
+ * The 24 h owner session, then the durable recovery link (#79, ADR 0016).
+ * - A browser that holds a valid recovery credential is bound to its old owner: 'bound'.
+ * - One that holds none gets 'enroll_required' and NOTHING is created: enrolling a new owner is a separate, explicit
+ *   action (`startNew: true`) the person confirms. Old tasks are never handed to a new owner.
+ * - A credential that is expired or revoked throws recovery_unavailable; it is not replaced silently either.
  */
 export async function startSession({ startNew = false } = {}) {
   await call('POST', '/api/v1/session');
@@ -37,8 +42,8 @@ export async function startSession({ startNew = false } = {}) {
   try {
     return (await call('POST', `${BASE}/recovery`, { action: 'bind' })).recovery_status;
   } catch (error) {
-    if (error.code !== 'recovery_required') throw error;
-    return (await call('POST', `${BASE}/recovery`, { action: 'enroll' })).recovery_status;
+    if (error.code === 'recovery_required') return 'enroll_required';
+    throw error;
   }
 }
 
@@ -116,6 +121,21 @@ export const estimate = targets => call('POST', `${BASE}/tasks/estimate`, { targ
 export const createTask = input => call('POST', `${BASE}/tasks`, input);
 export const listTasks = (limit = 10) => call('GET', `${BASE}/tasks?limit=${limit}`);
 export const getTask = taskId => call('GET', `${BASE}/tasks/${taskId}`);
+
+/**
+ * One polling read shared by every panel (#79). Expired 24 h session: `reconnect()` binds the old owner and the SAME task
+ * is read again (never a new create); without a way back it returns {task: null} and the panel shows why. Lost network
+ * keeps what is on screen; any other error is for the caller.
+ */
+export async function refreshTask(taskId, reconnect) {
+  try {
+    return { task: await getTask(taskId), offline: false };
+  } catch (failure) {
+    if (failure.code === 'network_error') return { task: null, offline: true };
+    if (failure.code === 'session_expired') return (await reconnect()) ? { task: await getTask(taskId), offline: false } : { task: null, offline: false };
+    throw failure;
+  }
+}
 export const taskAction = (taskId, body) => call('POST', `${BASE}/tasks/${taskId}/actions`, body);
 export const getResult = (taskId, resultId) => call('GET', `${BASE}/tasks/${taskId}/results/${resultId}`);
 export const sendReceipt = (taskId, resultId, disposition, inputFingerprint) =>

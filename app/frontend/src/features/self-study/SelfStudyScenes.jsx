@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  connectOnce, createConfirmation, createTask, estimate, getResult, getTask, listTasks, revokeConfirmation, scenesTarget, sendReceipt,
+  createConfirmation, createTask, estimate, getResult, listTasks, refreshTask, revokeConfirmation, scenesTarget, sendReceipt,
   taskAction, verifyConfirmations,
 } from '../../shared/api/selfStudyApi.js';
 import {
@@ -9,6 +9,7 @@ import {
 import { appliedResult, resendReceipts, scenesStepDrift } from '../../shared/storage/selfStudyResults.js';
 import { SourceFigure } from './SelfStudySources.jsx';
 import { flagFigureForReview } from '../../shared/storage/sourceFigures.js';
+import { OwnerSessionNotice, useOwnerSession } from './OwnerSession.jsx';
 import { ACTIVE, PAUSE_TEXT, POLL_MS, STATE_TEXT, STEP_TEXT, messageOf } from './SelfStudyTasks.jsx';
 
 const STAGE_TEXT = { visual: 'Trực quan', definition: 'Định nghĩa / công thức', example: 'Ví dụ có hướng dẫn', practice: 'Luyện cơ bản', application: 'Vận dụng', advanced: 'Nâng cao (tùy chọn)' };
@@ -140,7 +141,6 @@ function SceneCard({ scene, check, index, count, disabled, canConfirm, onConfirm
 export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onConfirmScene }) {
   const version = activeVersion(record);
   const lessonId = record.lesson.lesson_id;
-  const [session, setSession] = useState('starting');
   const [task, setTask] = useState(null);
   const [selected, setSelected] = useState(null); // null: all Mục
   const [request, setRequest] = useState(null); // { target, plan, cap } before the task exists
@@ -160,13 +160,7 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
   const chosen = version.items.filter(item => selected === null || selected.includes(item.item_id));
   const targetFor = (items, sceneId) => scenesTarget({ lessonId, outlineVersionId: version.version_id, items, sceneId });
 
-  const connect = useCallback(async options => {
-    try { await connectOnce(options); setSession('ready'); setError(''); return true; } catch (failure) {
-      setSession(failure.code === 'recovery_unavailable' ? 'lost' : 'error');
-      setError(messageOf(failure));
-      return false;
-    }
-  }, []);
+  const { session, connect } = useOwnerSession(setError);
 
   const findTask = useCallback(async () => {
     const { items } = await listTasks(10);
@@ -198,10 +192,12 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
   }, [connect, findTask]);
 
   const refresh = useCallback(async id => {
-    try { setTask(await getTask(id)); setOffline(false); } catch (failure) {
-      if (failure.code === 'network_error') setOffline(true);
-      else if (failure.code === 'session_expired') await connect();
-      else setError(messageOf(failure));
+    try {
+      const next = await refreshTask(id, () => connect());
+      if (next.task) setTask(next.task);
+      setOffline(next.offline);
+    } catch (failure) {
+      setError(messageOf(failure));
     }
   }, [connect]);
 
@@ -324,9 +320,7 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
       <h2>Cảnh học</h2>
       {version.outline_status !== 'confirmed' ? <p className="ss-note">Xác nhận Dàn ý trước khi dựng Cảnh học.</p> : (
         <>
-          {session === 'starting' && <p className="ss-note">Đang kết nối…</p>}
-          {session === 'lost' && <div className="ss-error" role="alert"><p>{error}</p><button type="button" className="wb-btn" onClick={() => connect({ startNew: true })}>Bắt đầu mới</button></div>}
-          {session === 'error' && <div className="ss-error" role="alert"><p>{error}</p><button type="button" className="wb-btn" onClick={() => connect()}>Thử lại</button></div>}
+          <OwnerSessionNotice session={session} error={error} connect={connect} />
           {session === 'ready' && error && <div className="ss-error" role="alert"><p>{error}</p></div>}
           {message && <p className="ss-note" role="status">{message}</p>}
 

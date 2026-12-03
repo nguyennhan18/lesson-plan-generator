@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { allowRecovery } from './recovery.js';
 
 // T12 #74: one run over several Bài học shares one cap and checkpoint; real browser, real backend, test provider.
 async function confirmedLesson(page, title, items) {
@@ -22,7 +23,9 @@ test('nhiều Bài học dùng chung hạn mức: chạm trần thì dừng và 
   await page.getByRole('button', { name: 'Soạn Dàn ý tự học' }).click();
   const course = page.getByRole('region', { name: 'Tạo Cảnh nhiều Bài học' });
   await expect(course).toBeVisible();
+  await allowRecovery(page);
   await course.getByRole('button', { name: 'Chọn tất cả' }).click();
+  await allowRecovery(page);
   await course.getByRole('button', { name: /^Xem số lượt dự kiến/ }).click();
   await expect(course.getByText(/Dự kiến 3 lượt gọi AI cho 2 Bài học/)).toBeVisible();
   await course.getByLabel('Hạn mức lượt gọi cả lượt').fill('2');

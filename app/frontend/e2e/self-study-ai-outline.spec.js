@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { allowRecovery } from './recovery.js';
 
 // T05.2 #67: AI outline as a recoverable task, real browser + real backend, test provider (no model call).
 async function openScreen(page) {
@@ -20,9 +21,11 @@ test('tạo Dàn ý bằng tác vụ: đóng trang giữa chừng, mở lại th
   await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
 
   const panel = page.getByRole('region', { name: 'Tạo Dàn ý bằng AI' });
+  await allowRecovery(page);
   await expect(panel.getByText('Bạn chưa nhập kiến thức đầu vào')).toBeVisible();
   await panel.getByLabel('Giả định về người học (sửa được trước khi gửi)').fill('Kiến thức đầu vào: đã biết đạo hàm cơ bản');
   await panel.getByLabel('Thêm Mục kiểm tra nền tảng ngắn').check();
+  await allowRecovery(page);
   await panel.getByRole('button', { name: 'Xem số lượt dự kiến' }).click();
   await expect(panel.getByText('Dự kiến 1 lượt gọi AI. Hạn mức đề xuất: 2 lượt')).toBeVisible();
   await panel.getByRole('button', { name: 'Xác nhận và tạo Dàn ý' }).click();
@@ -64,6 +67,7 @@ test('hai trình duyệt khác nhau không thấy tác vụ của nhau', async (
     await page.getByLabel('Tên Bài học').fill('Bài riêng');
     await page.getByRole('button', { name: 'Lưu', exact: true }).click();
     const panel = page.getByRole('region', { name: 'Tạo Dàn ý bằng AI' });
+    await allowRecovery(page);
     await panel.getByRole('button', { name: 'Xem số lượt dự kiến' }).click();
     await panel.getByRole('button', { name: 'Xác nhận và tạo Dàn ý' }).click();
     await expect(panel.getByLabel('Tác vụ tạo Dàn ý')).toBeVisible();

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { connectOnce, importSource, resolveSource, sourceAssetUrl } from '../../shared/api/selfStudyApi.js';
+import { importSource, resolveSource, sourceAssetUrl } from '../../shared/api/selfStudyApi.js';
+import { OwnerSessionNotice, useOwnerSession } from './OwnerSession.jsx';
 import { activeVersion } from '../../shared/storage/selfStudy.js';
 import { addSourceText, attachSourceFigure, figureProblem, unitProblem } from '../../shared/storage/sourceFigures.js';
 
@@ -142,6 +143,7 @@ export default function SelfStudySources({ record, onEdit }) {
   const [imported, setImported] = useState(null); // { source, references, units, warnings }
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const { session, connect } = useOwnerSession(setError);
   const scenes = version.scenes;
 
   const run = async work => {
@@ -149,7 +151,7 @@ export default function SelfStudySources({ record, onEdit }) {
     try { await work(); } catch (failure) { setError(messageOf(failure)); } finally { setBusy(false); }
   };
   const choose = file => file && run(async () => {
-    await connectOnce();
+    if (!(await connect())) return; // no recovery right yet: the notice below asks first; the person picks the file again
     setImported(await importSource(file));
   });
   const edit = change => { try { onEdit(change); setError(''); } catch (failure) { setError(messageOf(failure)); } };
@@ -161,7 +163,7 @@ export default function SelfStudySources({ record, onEdit }) {
       <label className="ss-field">Chọn tệp nguồn
         <input type="file" accept=".docx,.pptx,.pdf" disabled={busy} onChange={event => { choose(event.target.files?.[0]); event.target.value = ''; }} />
       </label>
-      {error && <div className="ss-error" role="alert"><p>{error}</p></div>}
+      {session !== 'starting' && session !== 'ready' ? <OwnerSessionNotice session={session} error={error} connect={connect} /> : error && <div className="ss-error" role="alert"><p>{error}</p></div>}
       {imported && (
         <div aria-label={`Nguồn ${imported.source.display_name}`}>
           <h3>{imported.source.display_name}</h3>

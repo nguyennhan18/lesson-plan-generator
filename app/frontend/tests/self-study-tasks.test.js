@@ -4,7 +4,7 @@ import {
   activeVersion, addOutlineItem, confirmOutline, newSelfStudyLesson, setOutlineItems, updateLessonInfo,
 } from '../src/shared/storage/selfStudy.js';
 import {
-  applyCompletedStep, fingerprintOf, outlineTarget, SelfStudyApiError, startSession,
+  applyCompletedStep, connectOnce, createTask, fingerprintOf, outlineTarget, refreshTask, SelfStudyApiError, startSession,
 } from '../src/shared/api/selfStudyApi.js';
 
 const realFetch = globalThis.fetch;
@@ -40,13 +40,76 @@ test('mục tiêu Dàn ý gom mục tiêu, bối cảnh người học và đề
     { kind: 'outline', lesson_id: lesson.lesson_id, goals: ['A', 'B'], learner_context: 'Lớp 12', foundation_check: false });
 });
 
-test('phiên: nối phiên 24 giờ rồi khôi phục; lần đầu chưa có quyền thì đăng ký mới', async () => {
+test('phiên (#79): đã có quyền khôi phục thì nối lại chủ cũ bằng bind, không enroll', async () => {
   const calls = fakeServer({
     'POST /api/v1/session': () => ({}),
-    'POST /api/v1/self-study/recovery': body => (body.action === 'bind' ? error(401, 'recovery_required')() : { body: { recovery_status: 'enrolled' } }),
+    'POST /api/v1/self-study/recovery': body => ({ body: { recovery_status: body.action === 'bind' ? 'bound' : 'enrolled' } }),
   });
-  assert.equal(await startSession(), 'enrolled');
-  assert.deepEqual(calls, ['POST /api/v1/session', 'POST /api/v1/self-study/recovery', 'POST /api/v1/self-study/recovery']);
+  assert.equal(await startSession(), 'bound');
+  assert.deepEqual(calls, ['POST /api/v1/session', 'POST /api/v1/self-study/recovery']);
+});
+
+test('phiên (#79): chưa có quyền khôi phục thì KHÔNG tự đăng ký; chỉ đăng ký sau thao tác xác nhận rõ (startNew)', async () => {
+  const actions = [];
+  fakeServer({
+    'POST /api/v1/session': () => ({}),
+    'POST /api/v1/self-study/recovery': body => { actions.push(body.action); return body.action === 'bind' ? error(401, 'recovery_required')() : { body: { recovery_status: 'enrolled' } }; },
+  });
+  assert.equal(await startSession(), 'enroll_required');
+  assert.deepEqual(actions, ['bind'], 'mở panel không tạo chủ mới');
+  assert.equal(await startSession({ startNew: true }), 'enrolled');
+  assert.deepEqual(actions, ['bind', 'enroll']);
+});
+
+test('phiên (#79): hai panel/tab cùng nối một lúc chỉ gọi một lần, kể cả khi chưa có quyền', async () => {
+  const calls = fakeServer({
+    'POST /api/v1/session': () => ({}),
+    'POST /api/v1/self-study/recovery': error(401, 'recovery_required'),
+  });
+  const [a, b] = await Promise.all([connectOnce(), connectOnce()]);
+  assert.deepEqual([a, b], ['enroll_required', 'enroll_required']);
+  assert.equal(calls.length, 2);
+});
+
+test('theo dõi (#79): hết phiên 24 giờ khi đang theo dõi thì nối lại bằng bind và đọc lại đúng tác vụ, không tạo tác vụ mới', async () => {
+  let reads = 0;
+  const calls = fakeServer({
+    'GET /api/v1/self-study/tasks/t1': () => (++reads === 1 ? error(401, 'session_expired')() : { body: { task_id: 't1', state: 'running' } }),
+    'POST /api/v1/session': () => ({}),
+    'POST /api/v1/self-study/recovery': body => ({ body: { recovery_status: body.action === 'bind' ? 'bound' : 'enrolled' } }),
+  });
+  const reconnected = [];
+  const result = await refreshTask('t1', async () => { reconnected.push(await connectOnce() === 'bound'); return reconnected.at(-1); });
+  assert.deepEqual(result, { task: { task_id: 't1', state: 'running' }, offline: false });
+  assert.deepEqual(reconnected, [true]);
+  assert.ok(!calls.some(call => call === 'POST /api/v1/self-study/tasks'), 'không gửi yêu cầu tạo trùng');
+});
+
+test('theo dõi (#79): hết phiên mà không còn quyền khôi phục thì không đăng ký chủ mới và không đọc lại', async () => {
+  const calls = fakeServer({
+    'GET /api/v1/self-study/tasks/t1': error(401, 'session_expired'),
+    'POST /api/v1/session': () => ({}),
+    'POST /api/v1/self-study/recovery': error(401, 'recovery_unavailable'),
+  });
+  const result = await refreshTask('t1', async () => { try { await connectOnce(); return true; } catch { return false; } });
+  assert.deepEqual(result, { task: null, offline: false });
+  assert.equal(calls.filter(call => call.includes('recovery')).length, 1);
+  assert.equal(calls.filter(call => call === 'GET /api/v1/self-study/tasks/t1').length, 1);
+});
+
+test('theo dõi (#79): mất mạng giữ tác vụ đang xem và báo offline; lỗi khác được ném lại', async () => {
+  globalThis.fetch = async () => { throw new TypeError('network'); };
+  assert.deepEqual(await refreshTask('t1', async () => true), { task: null, offline: true });
+  fakeServer({ 'GET /api/v1/self-study/tasks/t1': error(500, 'internal') });
+  await assert.rejects(refreshTask('t1', async () => true), e => e.code === 'internal');
+});
+
+test('JSON POST đi qua client chung postJson: giữ Content-Type và mã lỗi của hợp đồng lỗi', async () => {
+  let seen;
+  globalThis.fetch = async (url, init) => { seen = { url, init }; return new Response(JSON.stringify({ detail: { code: 'task_conflict', message: 'm', request_id: 'r' } }), { status: 409 }); };
+  await assert.rejects(createTask({ targets: [], initial_cap: 1, request_id: 'x' }), e => e instanceof SelfStudyApiError && e.code === 'task_conflict' && e.status === 409 && e.requestId === 'r');
+  assert.equal(seen.init.method, 'POST');
+  assert.equal(seen.init.headers['Content-Type'], 'application/json');
 });
 
 test('phiên: quyền khôi phục đã mất báo recovery_unavailable, không tự đăng ký mới và gán lại tác vụ cũ', async () => {

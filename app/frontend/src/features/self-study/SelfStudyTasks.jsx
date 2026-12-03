@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  createTask, estimate, listTasks, getResult, getTask, outlineTarget, sendReceipt, connectOnce, taskAction,
+  createTask, estimate, listTasks, getResult, outlineTarget, refreshTask, sendReceipt, taskAction,
 } from '../../shared/api/selfStudyApi.js';
+import { OwnerSessionNotice, useOwnerSession } from './OwnerSession.jsx';
 import { setOutlineItems } from '../../shared/storage/selfStudy.js';
 import { appliedResult, mergeOutlineItems, outlineDrift, resendReceipts } from '../../shared/storage/selfStudyResults.js';
 
@@ -30,7 +31,6 @@ export function assumptionLines(lesson) {
 
 export default function SelfStudyTasks({ record, locked, onDeliver }) {
   const lessonId = record.lesson.lesson_id;
-  const [session, setSession] = useState('starting'); // starting | ready | lost | error
   const [task, setTask] = useState(null);
   const [offline, setOffline] = useState(false);
   const [error, setError] = useState('');
@@ -52,18 +52,7 @@ export default function SelfStudyTasks({ record, locked, onDeliver }) {
     lessonId, goals: goals.split('\n').map(line => line.trim()).filter(Boolean), learnerContext: assumptions, foundationCheck: foundation,
   });
 
-  const connect = useCallback(async options => {
-    try {
-      await connectOnce(options);
-      setSession('ready');
-      setError('');
-      return true;
-    } catch (failure) {
-      setSession(failure.code === 'recovery_unavailable' ? 'lost' : 'error');
-      setError(messageOf(failure));
-      return false;
-    }
-  }, []);
+  const { session, connect } = useOwnerSession(setError);
 
   // Find this lesson's newest task instead of creating another one (a closed tab never stopped it).
   const findTask = useCallback(async () => {
@@ -91,12 +80,11 @@ export default function SelfStudyTasks({ record, locked, onDeliver }) {
 
   const refresh = useCallback(async id => {
     try {
-      setTask(await getTask(id));
-      setOffline(false);
+      const next = await refreshTask(id, () => connect());
+      if (next.task) setTask(next.task);
+      setOffline(next.offline);
     } catch (failure) {
-      if (failure.code === 'network_error') setOffline(true);
-      else if (failure.code === 'session_expired') await connect();
-      else setError(messageOf(failure));
+      setError(messageOf(failure));
     }
   }, [connect]);
 
@@ -155,14 +143,7 @@ export default function SelfStudyTasks({ record, locked, onDeliver }) {
   return (
     <section className="ss-form ss-ai" aria-label="Tạo Dàn ý bằng AI">
       <h2>Tạo Dàn ý bằng AI</h2>
-      {session === 'starting' && <p className="ss-note">Đang kết nối…</p>}
-      {session === 'lost' && (
-        <div className="ss-error" role="alert">
-          <p>{error} Bắt đầu mới sẽ tạo quyền khôi phục mới cho trình duyệt này; các tác vụ cũ sẽ không mở lại được.</p>
-          <button type="button" className="wb-btn" onClick={() => connect({ startNew: true })}>Bắt đầu mới</button>
-        </div>
-      )}
-      {session === 'error' && <div className="ss-error" role="alert"><p>{error}</p><button type="button" className="wb-btn" onClick={() => connect()}>Thử lại</button></div>}
+      <OwnerSessionNotice session={session} error={error} connect={connect} />
       {session === 'ready' && error && <div className="ss-error" role="alert"><p>{error}</p></div>}
       {message && <p className="ss-note" role="status">{message}</p>}
       {locked && <p className="ss-note">Dàn ý đã xác nhận. Bấm "Sửa tiếp" để tạo bản nháp trước khi nhờ AI.</p>}
