@@ -57,16 +57,17 @@ def _visual_problem(visual):
     return None
 
 
-def _question_problem(question):
+def _question_verdict(question):
+    """(problem, proof) for one drafted question."""
     if question.get("question_kind") == "self_check":
-        return None
+        return None, None
     options = question.get("options") or []
     ids = [option.get("option_id") for option in options]
     if len(options) != 4 or len(set(ids)) != 4:
-        return "Câu trắc nghiệm cần đúng 4 phương án khác nhau."
+        return "Câu trắc nghiệm cần đúng 4 phương án khác nhau.", None
     if question.get("answer_option_id") not in ids:
-        return "Đáp án không nằm trong các phương án."
-    return assess_question(question)[0]
+        return "Đáp án không nằm trong các phương án.", None
+    return assess_question(question)
 
 
 def _equivalent_problem(blocks, at):
@@ -80,22 +81,24 @@ def _equivalent_problem(blocks, at):
     return None
 
 
-def question_problems(scene):
-    """{block index: reason} for each question with a detected error; only that question is blocked."""
-    problems = {}
+def judge_questions(scene):
+    """{block index: (problem, proof)}, each question judged by the gate ONCE. The gate is not deterministic (busy now,
+    an answer later), so the scene status, the blocked flag and the evidence must all come from this one verdict."""
+    verdicts = {}
     for at, block in enumerate(scene["blocks"]):
         if block.get("kind") == "question":
-            problem = _question_problem(block["question"]) or _equivalent_problem(scene["blocks"], at)
-            if problem:
-                problems[at] = problem
-    return problems
+            problem, proof = _question_verdict(block["question"])
+            problem = problem or _equivalent_problem(scene["blocks"], at)
+            verdicts[at] = (problem, None if problem else proof)
+    return verdicts
 
 
-def gate_scene(scene):
+def gate_scene(scene, verdicts=None):
     """(status, problems): blocked on a detected scene-level error, needs_review when a claim could not be checked
-    or a question of the scene is blocked on its own."""
+    or a question of the scene is blocked on its own (only that question is blocked)."""
     blocked, review = [], []
-    per_question = question_problems(scene)
+    verdicts = judge_questions(scene) if verdicts is None else verdicts
+    per_question = {at: problem for at, (problem, _) in verdicts.items() if problem}
     for at, block in enumerate(scene["blocks"]):
         kind = block.get("kind")
         if kind == "formula":
@@ -125,13 +128,13 @@ def gate_scene(scene):
     return ("needs_review", review) if review else ("ready", [])
 
 
-def _finish_question(block, base_ids, problem=None):
+def _finish_question(block, base_ids, problem=None, proof=None):
     """Question contract: UUID ids, a fingerprint over prompt, conditions, ordered options, answer and solution.
     A question with a detected error keeps its text for the author but is marked blocked and never gets evidence."""
     draft = block["question"]
     options = draft.get("options")
     mapping = {option["option_id"]: str(uuid.uuid4()) for option in options or []}
-    proof = None if problem else assess_question(draft)[1]
+    proof = None if problem else proof
     question = {
         "question_id": str(uuid.uuid4()), "kind": draft["question_kind"], "prompt": draft["prompt"], "conditions": draft["conditions"],
         "hints": draft["hints"], "solution_steps": draft["solution_steps"], "evidence": [],
@@ -156,13 +159,14 @@ def build_scenes(step, drafts, scene_id=None):
     """Drafts (model dumps) -> Scene records with their own gate result. Bad scenes stay, marked blocked."""
     scenes = []
     for draft in drafts:
-        status, problems = gate_scene(draft)
-        per_question = question_problems(draft)
+        verdicts = judge_questions(draft)
+        status, problems = gate_scene(draft, verdicts)
         blocks, base_ids = [], {}
         for at, block in enumerate(draft["blocks"]):
             if block["kind"] == "question" and status != "blocked":
-                block = _finish_question(block, base_ids, per_question.get(at))
-                base_ids[at] = block["question"]["question_id"]
+                block = _finish_question(block, base_ids, *verdicts[at])
+                if not block["question"].get("blocked"):  # a twin of a blocked question stands alone: its base never opens a solution
+                    base_ids[at] = block["question"]["question_id"]
             blocks.append(block)
         scenes.append({
             "scene_id": scene_id or str(uuid.uuid4()), "item_id": step["item_id"], "title": draft["title"], "stage": draft["stage"],

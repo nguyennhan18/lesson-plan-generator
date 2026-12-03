@@ -323,3 +323,58 @@ def test_the_built_snapshot_the_frontend_learns_from_is_what_the_gate_produces()
                 for evidence in block["question"]["evidence"]:
                     evidence.pop("question_fingerprint")
     assert fresh == snapshot
+
+
+# ---- review sau đợt P1 (#68) ----
+
+def test_a_worker_failure_is_not_reported_as_an_invalid_formula(monkeypatch):
+    from lessonai.services.jobs import JobError
+    import lessonai.services.math.math_spec as math_spec
+
+    class Broken:
+        def run(self, *args, **kwargs):
+            raise JobError("job_failed", "MemoryError")
+
+    monkeypatch.setattr(math_spec, "get_runner", lambda: Broken())
+    formula = {"kind": "formula", "latex": "(x^2)'=2x", "conditions": [], "claim": {
+        "function": {"variable": "x", "parameters": [], "expression": "x^2"}, "kind": "derivative", "expression": "2*x"}}
+    status, problems = gate_scene({"blocks": [formula]})
+    assert status == "needs_review" and "không hợp lệ" not in problems[0]
+
+
+def test_each_question_is_judged_once_so_the_scene_and_the_question_agree(monkeypatch):
+    """The gate is not deterministic (busy now, an answer later): one verdict per question, used everywhere."""
+    import lessonai.services.self_study.assessment as assessment
+    calls = []
+
+    def flaky(function, kind, expression):
+        calls.append(expression)
+        if len(calls) == 1:
+            return {"status": "unverified", "reason": "bận", "cause": "gate_unavailable", "claim_hash": "h", "record": None}
+        return {"status": "failed", "reason": "sai", "claim_hash": "h", "record": None}
+
+    monkeypatch.setattr(assessment, "check_claim", flaky)
+    draft = {"title": "Cảnh", "stage": "practice", "blocks": [{"kind": "question", "question": {
+        "question_kind": "single_choice", "prompt": "Đạo hàm của $x^2$ là", "conditions": [], "hints": [], "solution_steps": ["s"],
+        "options": [{"option_id": "a", "text": "$x$"}, {"option_id": "b", "text": "$3x$", "claim": {
+            "function": {"variable": "x", "parameters": [], "expression": "x^2"}, "kind": "derivative", "expression": "3*x"}},
+            {"option_id": "c", "text": "$1$"}, {"option_id": "d", "text": "$2$"}], "answer_option_id": "b"}}]}
+    scene = build_scenes({"item_id": "i1", "input_fingerprint": "f" * 64}, [draft])[0]
+    blocked = bool(scene["blocks"][0]["question"].get("blocked"))
+    listed = any("bị chặn" in problem for problem in scene["problems"])
+    assert len(calls) == 1 and blocked == listed
+
+
+def test_a_twin_of_a_blocked_question_stands_alone_instead_of_waiting_for_a_solution_that_never_shows():
+    wrong = {"function": {"variable": "x", "parameters": [], "expression": "x^2"}, "kind": "derivative", "expression": "3*x"}
+    def quiz(prompt, claim=None, twin_of=None):
+        options = [{"option_id": c, "text": f"${c}$"} for c in "abcd"]
+        if claim:
+            options[1]["claim"] = claim
+        question = {"question_kind": "single_choice", "prompt": prompt, "conditions": [], "hints": [], "solution_steps": ["s"], "options": options, "answer_option_id": "b"}
+        return {"kind": "question", "question": {**question, **({"equivalent_of_index": twin_of} if twin_of is not None else {})}}
+    draft = {"title": "Cảnh", "stage": "practice", "blocks": [{"kind": "text", "text": "t"}, quiz("Câu gốc sai", wrong), quiz("Câu tương đương", twin_of=1)]}
+    scene = build_scenes({"item_id": "i1", "input_fingerprint": "f" * 64}, [draft])[0]
+    base, twin = scene["blocks"][1]["question"], scene["blocks"][2]["question"]
+    assert base.get("blocked") and not twin.get("blocked") and "equivalent_of" not in twin
+

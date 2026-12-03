@@ -93,7 +93,8 @@ export function visibleBlocks(scene, history) {
   const figures = new Map(scene.blocks.filter(block => block.kind === 'source_figure').map(block => [block.block_id, block]));
   return scene.blocks.filter(block => {
     const base = block.kind === 'question' ? bases.get(block.question.equivalent_of) : null;
-    return !block.question?.equivalent_of || (base && solutionSeen(history, base));
+    // a twin of a blocked question (older records still link it) shows at once: its base never opens a solution
+    return !block.question?.equivalent_of || (base && (base.blocked || solutionSeen(history, base)));
   }).map(block => {
     // a part that depends on a source figure waits until that figure is confirmed; the independent parts stay usable
     const figure = block.depends_on_figure ? figures.get(block.depends_on_figure) : null;

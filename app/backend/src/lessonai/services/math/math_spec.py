@@ -59,8 +59,8 @@ def statement(function, claim):
 
 # Why a claim stayed unverified, for callers inside the backend (the API response model does not carry it):
 # "no_check" and "out_of_scope" put the claim outside the Phạm vi công bố, "invalid_input" means the gate could not
-# read it, "gate_unavailable" means the gate did not run (busy, timed out, crashed) and says nothing about the claim.
-GATE_UNAVAILABLE = ("job_busy", "job_timeout", "job_crashed", "job_unavailable")
+# read it (the expression parser's own `expression_*` codes), "gate_unavailable" means the gate did not run (busy, timed
+# out, crashed, failed inside the worker) and says nothing about the claim.
 
 
 def verify_claim(function, claim):
@@ -75,7 +75,9 @@ def verify_claim(function, claim):
             "function": function.expression, "label": claim.expression,
             "variable": function.variable, "parameters": function.parameters})
     except ValueError as error:  # JobError and parser errors
-        cause = "gate_unavailable" if getattr(error, "code", None) in GATE_UNAVAILABLE else "invalid_input"
+        # only the expression parser's own codes say the claim is unreadable; any other failure (a worker that ran out of
+        # memory, an internal error, an unknown code) is the gate not running, which says nothing about the claim
+        cause = "invalid_input" if str(getattr(error, "code", "")).startswith("expression_") else "gate_unavailable"
         return {**result, "status": "unverified", "reason": str(error), "cause": cause}
     result.update(status=outcome["status"], reason=outcome["reason"])
     if outcome["status"] == "unverified":

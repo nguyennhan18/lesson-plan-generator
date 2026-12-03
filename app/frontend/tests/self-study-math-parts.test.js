@@ -4,11 +4,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { questionFingerprint } from '../src/shared/storage/selfStudy.js';
+import { activeVersion, questionFingerprint, updateQuestion } from '../src/shared/storage/selfStudy.js';
 import { assessmentSummary, emptyHistory, learnScenes, submitAttempt, visibleBlocks } from '../src/shared/storage/selfStudyHistory.js';
 
 const fixture = JSON.parse(readFileSync(new URL('../../backend/tests/fixtures/self_study_math_parts.json', import.meta.url), 'utf8'));
 
+const version_ = () => version();
 async function version() {
   const scenes = structuredClone(fixture.built);
   for (const scene of scenes) {
@@ -82,3 +83,25 @@ test('#70/#71: lượt chấm theo duyệt của giáo viên giữ căn cứ cũ
   assert.deepEqual(after, { verified: 0, answered: 0, correct: 0, practiceAttempts: 1 });
   assert.deepEqual([history.attempts[0].assessment_at_submission, history.attempts[0].evidence_ids], ['correct', ['gv-1']], 'lịch sử giữ căn cứ chấm lúc nộp');
 });
+
+test('review #68: sửa đáp án của câu bị chặn thì câu hết bị chặn, thành chưa xác minh (luyện tập) và lý do chặn cũ được gỡ', async () => {
+  const version = await version_();
+  const mixed = version.scenes[3];
+  const wrong = byPrompt(mixed, 'Câu có đáp án sai');
+  const record = { lesson: { lesson_id: 'L', active_version_id: 'v1' }, versions: [{ ...version, outline_status: 'confirmed' }] };
+  const fixed = updateQuestion(record, mixed.scene_id, wrong.question_id, { answer_option_id: wrong.options[0].option_id });
+  const scene = activeVersion(fixed).scenes[3];
+  const question = byPrompt(scene, 'Câu có đáp án sai');
+  assert.deepEqual([question.blocked ?? false, question.problems ?? [], question.evidence], [false, [], []]);
+  assert.ok(!scene.problems.some(text => text.includes('«Câu có đáp án sai»')), 'lý do chặn của câu đã sửa không còn');
+  assert.equal(scene.status, 'needs_review');
+});
+
+test('review #68: câu tương đương của một câu bị chặn vẫn hiện (dữ liệu cũ còn liên kết), không chờ lời giải không bao giờ mở được', async () => {
+  const mixed = learnScenes(await version())[1];
+  const wrong = byPrompt(mixed, 'Câu có đáp án sai');
+  const twin = { ...byPrompt(mixed, 'Câu chỉ thiếu căn cứ'), question_id: 'twin', equivalent_of: wrong.question_id };
+  const scene = { ...mixed, blocks: [...mixed.blocks, { kind: 'question', question: twin }] };
+  assert.ok(visibleBlocks(scene, emptyHistory('L', 'v1')).some(block => block.kind === 'question' && block.question.question_id === 'twin'));
+});
+

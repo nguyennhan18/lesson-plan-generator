@@ -449,6 +449,7 @@ export function updateQuestion(record, sceneId, questionId, { prompt, answer_opt
   const block = scene.blocks.find(entry => entry.kind === 'question' && entry.question.question_id === questionId);
   if (!block) throw new SelfStudyDataError('Không tìm thấy câu hỏi.');
   const question = block.question;
+  const blockedAs = question.blocked ? `«${String(question.prompt).slice(0, 80)}» bị chặn` : null;
   if (prompt !== undefined) {
     if (!isFilled(prompt)) throw new SelfStudyDataError('Đề câu hỏi không được để trống.');
     question.prompt = String(prompt);
@@ -459,6 +460,10 @@ export function updateQuestion(record, sceneId, questionId, { prompt, answer_opt
   }
   withdrawQuestionApproval(question, 'content_edited');
   question.evidence = [];
+  // a hand fix of a blocked question makes it an unchecked draft again (practice), never a verified one
+  delete question.blocked;
+  delete question.problems;
+  if (blockedAs) scene.problems = (scene.problems ?? []).filter(text => !text.includes(blockedAs));
   scene.origin = 'manual';
   withdrawConfirmation(scene, 'content_edited');
   if (scene.status !== 'blocked') scene.status = 'needs_review';
