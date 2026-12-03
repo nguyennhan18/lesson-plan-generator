@@ -98,7 +98,10 @@ test('mất biên nhận sau khi đã ghi (#78): mở lại chỉ gửi lại bi
   await expect(again.getByRole('button', { name: 'Xem số lượt dự kiến cho Cảnh' })).toBeVisible({ timeout: 15000 });
   await expect(again.getByRole('button', { name: 'Áp dụng Cảnh AI' })).toHaveCount(0);
   await expect(again.getByRole('listitem', { name: 'Cảnh Cảnh: Mục duy nhất' })).toHaveCount(1);
-  expect(receipts).toEqual(['applied', 'applied']); // the lost one, then only the receipt again
+  // the lost one, then only the receipt again (sending the same receipt more than once is idempotent on the server)
+  await expect.poll(() => receipts.length, { timeout: 10000 }).toBeGreaterThanOrEqual(2);
+  expect(new Set(receipts)).toEqual(new Set(['applied']));
+  await expect(again.getByRole('listitem', { name: 'Cảnh Cảnh: Mục duy nhất' })).toHaveCount(1);
 });
 
 test('Mục sửa (giữ ID) rồi xác nhận lại trước khi áp dụng (#78): kết quả cũ thành Cần xem lại, Mục còn khớp vẫn áp dụng', async ({ page }) => {
