@@ -50,3 +50,17 @@ def test_a_scene_with_an_empty_figure_is_kept_blocked_and_the_rest_stay_learnabl
     blocked = [s for s in scenes if s["status"] == "blocked"]
     assert len(blocked) == 1 and any("hình không hợp lệ" in p for p in blocked[0]["problems"])
     assert all(s["status"] != "blocked" for s in scenes if s is not blocked[0])
+
+
+@pytest.mark.parametrize("case", [c for c in RESPONSES if c["expect"] == "valid_draft_v2"], ids=ids)
+def test_prompt_v2_answers_get_figures_through_and_claims_judged_per_question(case):
+    """Real answers to prompt v2: figures now pass the gate; a question whose claim the gate proves false is blocked alone,
+    one whose claim is about another function than the prompt names is only practice, the bound ones earn machine proof."""
+    draft = ScenesDraft.model_validate_json(cleaned(case))
+    step = {"step_id": "s", "item_id": "i", "input_fingerprint": "f"}
+    scenes = build_scenes(step, [scene.model_dump() for scene in draft.scenes])
+    assert all(s["status"] != "blocked" for s in scenes)
+    questions = [b["question"] for s in scenes for b in s["blocks"] if b["kind"] == "question" and b["question"]["kind"] == "single_choice"]
+    got = {"proved": sum(bool(q["evidence"]) for q in questions), "blocked": sum(bool(q.get("blocked")) for q in questions),
+           "practice": sum(not q["evidence"] and not q.get("blocked") for q in questions)}
+    assert got == case["expect_questions"]
