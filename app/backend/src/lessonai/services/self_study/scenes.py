@@ -23,7 +23,7 @@ SYSTEM_PROMPT = (
     "Bạn dựng các Cảnh học cho MỘT Mục của bài học tự học Toán lớp 12. Trả về JSON {\"scenes\": [...]}; mỗi cảnh có title, stage "
     f"({', '.join(STAGES)}) và blocks. Thứ tự học mặc định: trực quan, định nghĩa/công thức, ví dụ có hướng dẫn, luyện cơ bản, vận dụng, nâng cao (tùy chọn). "
     "Loại block: text, formula (latex, conditions, claim tùy chọn để máy kiểm), worked_example, table, visual (chỉ graph, bbt, oxyz, solid; solid chỉ cube, "
-    "square_pyramid_regular, square_pyramid_at_a), question (single_choice có đúng 4 phương án và một đáp án, hoặc self_check). "
+    "square_pyramid_regular, square_pyramid_at_a), question (single_choice có đúng 4 phương án và một đáp án, hoặc self_check; có thể kèm hints từng mức và solution_steps; câu kiểm tra lại tương đương đặt sau câu gốc cùng cảnh và ghi equivalent_of_index là chỉ số block của câu gốc). "
     "Chỉ dùng chữ, LaTeX và các block trên. Không đề xuất ảnh, hình do AI tạo hay công cụ. Không khẳng định nguồn hay kết quả đã được kiểm chứng."
 )
 VISUAL_KINDS = ("graph", "bbt", "oxyz", "solid")
@@ -65,10 +65,21 @@ def _question_problem(question):
     return None
 
 
+def _equivalent_problem(blocks, at):
+    """An equivalent question re-tests ONE earlier base question of the same scene (never itself, never another twin)."""
+    index = blocks[at]["question"].get("equivalent_of_index")
+    if index is None:
+        return None
+    base = blocks[index] if 0 <= index < at else None
+    if not base or base["kind"] != "question" or base["question"].get("equivalent_of_index") is not None:
+        return "Câu tương đương phải trỏ tới một câu hỏi gốc đứng trước nó trong cùng Cảnh."
+    return None
+
+
 def gate_scene(scene):
     """(status, problems): blocked on a detected error, needs_review when a claim cannot be machine-checked."""
     blocked, review = [], []
-    for block in scene["blocks"]:
+    for at, block in enumerate(scene["blocks"]):
         kind = block.get("kind")
         if kind == "formula":
             problem = _latex_problem(block["latex"])
@@ -87,7 +98,7 @@ def gate_scene(scene):
             if problem:
                 blocked.append(problem)
         elif kind == "question":
-            problem = _question_problem(block["question"])
+            problem = _question_problem(block["question"]) or _equivalent_problem(scene["blocks"], at)
             if problem:
                 blocked.append(problem)
         elif kind not in ("text", "worked_example", "table"):
@@ -97,7 +108,7 @@ def gate_scene(scene):
     return ("needs_review", review) if review else ("ready", [])
 
 
-def _finish_question(block):
+def _finish_question(block, base_ids):
     """Question contract: UUID ids, a fingerprint over prompt, conditions, ordered options, answer and solution."""
     draft = block["question"]
     options = draft.get("options")
@@ -109,6 +120,9 @@ def _finish_question(block):
     if draft["question_kind"] == "single_choice":
         question["options"] = [{"option_id": mapping[o["option_id"]], "text": o["text"]} for o in options]
         question["answer_option_id"] = mapping.get(draft.get("answer_option_id"))
+    index = draft.get("equivalent_of_index")
+    if index is not None:
+        question["equivalent_of"] = base_ids[index]
     question["question_fingerprint"] = fingerprint({k: question.get(k) for k in (
         "prompt", "conditions", "options", "answer_option_id", "solution_steps")})
     return {"kind": "question", "question": question}
@@ -119,7 +133,12 @@ def build_scenes(step, drafts, scene_id=None):
     scenes = []
     for draft in drafts:
         status, problems = gate_scene(draft)
-        blocks = [_finish_question(b) if b["kind"] == "question" and status != "blocked" else b for b in draft["blocks"]]
+        blocks, base_ids = [], {}
+        for at, block in enumerate(draft["blocks"]):
+            if block["kind"] == "question" and status != "blocked":
+                block = _finish_question(block, base_ids)
+                base_ids[at] = block["question"]["question_id"]
+            blocks.append(block)
         scenes.append({
             "scene_id": scene_id or str(uuid.uuid4()), "item_id": step["item_id"], "title": draft["title"], "stage": draft["stage"],
             "blocks": blocks, "source_refs": [], "input_fingerprint": step["input_fingerprint"],

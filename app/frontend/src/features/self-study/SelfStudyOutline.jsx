@@ -4,6 +4,7 @@ import {
   outlineProblem, removeOutlineItem, reopenOutline, setOutlineItems, updateLessonInfo, updateOutlineItem,
 } from '../../shared/storage/selfStudy.js';
 import { importSelfStudyBackup, listSelfStudyLessons, loadSelfStudyLesson, saveSelfStudyLesson } from '../../shared/storage/selfStudyStore.js';
+import SelfStudyLearn from './SelfStudyLearn.jsx';
 import SelfStudyScenes from './SelfStudyScenes.jsx';
 import SelfStudyTasks from './SelfStudyTasks.jsx';
 import '../workbench/workbench.css';
@@ -54,6 +55,7 @@ function Editor({ initial, onBack }) {
   const [record, setRecord] = useState(initial);
   const [saveState, setSaveState] = useState(initial.lesson.revision === 0 ? 'unsaved' : 'saved'); // saved | saving | unsaved
   const [error, setError] = useState('');
+  const [learning, setLearning] = useState(false);
   const recordRef = useRef(record);
   recordRef.current = record;
 
@@ -121,6 +123,8 @@ function Editor({ initial, onBack }) {
     }
   };
 
+  if (learning) return <SelfStudyLearn record={record} onClose={() => setLearning(false)} />;
+
   const statusText = saveState === 'saving' ? 'Đang lưu…' : saveState === 'saved' ? 'Đã lưu' : 'Chưa lưu';
 
   return (
@@ -131,6 +135,7 @@ function Editor({ initial, onBack }) {
         <span className={`ss-status ${saveState === 'unsaved' ? 'ss-status--bad' : ''}`} role="status">{statusText}</span>
         <span className="ss-status">{locked ? 'Dàn ý đã xác nhận' : 'Dàn ý nháp'}</span>
         <button type="button" className="wb-btn" onClick={() => download(record)}>Tải bản sao lưu</button>
+        {locked && <button type="button" className="wb-btn wb-btn--primary" disabled={saveState !== 'saved'} title={saveState === 'saved' ? undefined : 'Lưu Bài học trước khi học'} onClick={() => setLearning(true)}>Học</button>}
         <button type="button" className="wb-btn" disabled={saveState !== 'unsaved'} onClick={() => save(recordRef.current)}>Lưu</button>
         {locked
           ? <button type="button" className="wb-btn wb-btn--primary" onClick={() => apply(reopenOutline)}>Sửa tiếp</button>

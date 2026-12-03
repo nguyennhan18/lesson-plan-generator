@@ -1,0 +1,155 @@
+import React, { useEffect, useRef, useState } from 'react';
+import MathText from '../../shared/math/MathText.jsx';
+import {
+  emptyHistory, learnScenes, learnVersion, loadHistory, moveTo, openHint, openSolution, questionHistory, resolvePosition, saveHistory, submitAttempt, visibleBlocks,
+} from '../../shared/storage/selfStudyHistory.js';
+import '../workbench/workbench.css';
+import './selfStudy.css';
+
+const messageOf = error => error?.message || 'Có lỗi không xác định.';
+const STAGE_TEXT = { visual: 'Trực quan', definition: 'Định nghĩa / công thức', example: 'Ví dụ có hướng dẫn', practice: 'Luyện cơ bản', application: 'Vận dụng', advanced: 'Nâng cao (tùy chọn)' };
+
+function Block({ block }) {
+  if (block.kind === 'text') return <p><MathText text={block.text} /></p>;
+  if (block.kind === 'formula') return <div><MathText block text={block.latex} />{block.conditions?.length ? <p className="ss-note">Điều kiện: {block.conditions.join('; ')}</p> : null}</div>;
+  if (block.kind === 'worked_example') return <div><p><MathText text={block.problem} /></p><ol>{block.steps.map((text, at) => <li key={at}><MathText text={text} /></li>)}</ol></div>;
+  if (block.kind === 'table') return <table><thead><tr>{block.header.map((cell, at) => <th key={at}>{cell}</th>)}</tr></thead><tbody>{block.rows.map((row, r) => <tr key={r}>{row.map((cell, c) => <td key={c}>{cell}</td>)}</tr>)}</tbody></table>;
+  if (block.kind === 'visual') return <p className="ss-note">Hình toán ({block.visual.kind}) sẽ hiển thị ở bản kế tiếp.</p>;
+  return null;
+}
+
+function Question({ scene, question, history, onChange }) {
+  const [choice, setChoice] = useState('');
+  const [text, setText] = useState('');
+  const [problem, setProblem] = useState('');
+  const state = questionHistory(history, question);
+  const run = operation => { try { setProblem(''); onChange(operation); } catch (error) { setProblem(messageOf(error)); } };
+  const submit = () => run(current => {
+    const next = submitAttempt(current, scene.scene_id, question, question.kind === 'single_choice' ? { option_id: choice } : { text });
+    setChoice('');
+    setText('');
+    return next;
+  });
+  const optionText = id => question.options?.find(option => option.option_id === id)?.text;
+  return (
+    <section className="ss-form" aria-label={question.equivalent_of ? 'Câu kiểm tra lại' : 'Câu hỏi'}>
+      <h3>{question.equivalent_of ? 'Câu kiểm tra lại (tương đương)' : 'Câu hỏi'}</h3>
+      <p><MathText text={question.prompt} /></p>
+      {question.conditions.length > 0 && <p className="ss-note">Điều kiện: {question.conditions.join('; ')}</p>}
+      {question.kind === 'single_choice'
+        ? <fieldset className="ss-field"><legend>Chọn một phương án</legend>
+            {question.options.map(option => (
+              <label key={option.option_id}><input type="radio" name={question.question_id} checked={choice === option.option_id} onChange={() => setChoice(option.option_id)} /> {option.text}</label>
+            ))}
+          </fieldset>
+        : <label className="ss-field">Câu trả lời của bạn<textarea rows={3} value={text} onChange={event => setText(event.target.value)} /></label>}
+      <div className="ss-actions">
+        <button type="button" className="wb-btn wb-btn--primary" onClick={submit}>Nộp câu trả lời</button>
+        {state.hintsOpened < question.hints.length && <button type="button" className="wb-btn" onClick={() => run(current => openHint(current, scene.scene_id, question, state.hintsOpened))}>{`Mở gợi ý ${state.hintsOpened + 1}`}</button>}
+        {!state.solutionOpened && question.solution_steps.length > 0 && <button type="button" className="wb-btn" onClick={() => run(current => openSolution(current, scene.scene_id, question))}>Xem lời giải</button>}
+      </div>
+      {problem && <p className="ss-error" role="alert">{problem}</p>}
+      {question.hints.slice(0, state.hintsOpened).map((hint, at) => <p key={at} className="ss-note">{`Gợi ý ${at + 1}: `}<MathText text={hint} /></p>)}
+      {state.solutionOpened && <div aria-label="Lời giải"><strong>Lời giải</strong><ol>{question.solution_steps.map((step, at) => <li key={at}><MathText text={step} /></li>)}</ol></div>}
+      {state.attempts.length > 0 && (
+        <div aria-label="Lịch sử trả lời">
+          <p className="ss-note">Chưa chấm điểm ở bước này; hãy đối chiếu với lời giải.</p>
+          <ul className="ss-steps">{state.attempts.map((attempt, at) => (
+            <li key={attempt.attempt_id}>{`Lượt ${at + 1}: ${attempt.response.option_id ? optionText(attempt.response.option_id) : attempt.response.text} — ${attempt.recheck_of ? 'kiểm tra lại' : attempt.solution_seen ? 'trả lời sau khi xem lời giải' : 'tự giải, chưa xem lời giải'}`}</li>
+          ))}</ul>
+        </div>
+      )}
+      {state.earlierVersionEntries > 0 && <p className="ss-note">Có {state.earlierVersionEntries} mục lịch sử của phiên bản cũ của câu này; chúng được giữ riêng.</p>}
+    </section>
+  );
+}
+
+/** Full-screen Learn. The lesson content is a snapshot taken on open; only the history store is written. */
+export default function SelfStudyLearn({ record, onClose }) {
+  const [version] = useState(() => structuredClone(learnVersion(record)));
+  const scenes = version ? learnScenes(version) : [];
+  const lessonId = record.lesson.lesson_id;
+  const [history, setHistory] = useState(null);
+  const [pos, setPos] = useState({ sceneIndex: 0, stepIndex: 0 });
+  const [note, setNote] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const latest = useRef(null);
+  const chain = useRef(Promise.resolve());
+
+  useEffect(() => {
+    if (!version) return;
+    loadHistory(lessonId, version.version_id).then(loaded => {
+      latest.current = loaded;
+      setHistory(loaded);
+      const where = resolvePosition(scenes, loaded);
+      setPos({ sceneIndex: where.sceneIndex, stepIndex: where.stepIndex });
+      if (where.lost) setNote('Vị trí đã học trước đó không còn trong phiên bản này. Bạn bắt đầu từ đầu.');
+    }, error => { setLoadError(messageOf(error)); latest.current = emptyHistory(lessonId, version.version_id); setHistory(latest.current); });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Show the change at once, then store it; saves run one after another, and a failure never hides the learning screen.
+  const persist = next => {
+    latest.current = next;
+    setHistory(next);
+    chain.current = chain.current.then(async () => {
+      try {
+        const saved = await saveHistory(latest.current);
+        latest.current = { ...latest.current, revision: saved.revision, events: saved.events, attempts: saved.attempts };
+        setHistory(latest.current);
+        setSaveError('');
+      } catch (error) { setSaveError(messageOf(error)); }
+    });
+  };
+  const change = operation => persist(operation(latest.current));
+
+  if (!version) return <div className="wb ss"><main className="ss-main"><p className="ss-error" role="alert">Chỉ học được từ Dàn ý đã xác nhận.</p><button type="button" className="wb-btn" onClick={onClose}>Về workspace</button></main></div>;
+  if (!history) return <div className="wb ss"><main className="ss-main"><p className="ss-note" role="status">{loadError || 'Đang mở lịch sử học…'}</p></main></div>;
+
+  const scene = scenes[pos.sceneIndex];
+  const blocks = scene ? visibleBlocks(scene, history) : [];
+  const stepIndex = Math.min(pos.stepIndex, Math.max(blocks.length - 1, 0));
+  const go = (sceneIndex, step) => {
+    setPos({ sceneIndex, stepIndex: step });
+    persist(moveTo(latest.current, scenes[sceneIndex].scene_id, step));
+  };
+  const previous = () => (stepIndex > 0 ? go(pos.sceneIndex, stepIndex - 1) : pos.sceneIndex > 0 && go(pos.sceneIndex - 1, Math.max(visibleBlocks(scenes[pos.sceneIndex - 1], history).length - 1, 0)));
+  const next = () => (stepIndex < blocks.length - 1 ? go(pos.sceneIndex, stepIndex + 1) : pos.sceneIndex < scenes.length - 1 && go(pos.sceneIndex + 1, 0));
+  const block = blocks[stepIndex];
+
+  return (
+    <div className="wb ss" aria-label="Học">
+      <header className="ss-bar">
+        <button type="button" className="wb-btn" onClick={onClose}>Về workspace</button>
+        <h1>{record.lesson.title || 'Bài học tự học'}</h1>
+        {scene && <span className="ss-status">{`Phần ${pos.sceneIndex + 1}/${scenes.length}`}</span>}
+      </header>
+      <main className="ss-main">
+        {note && <p className="ss-note" role="status">{note}</p>}
+        {saveError && <div className="ss-error" role="alert"><p>{saveError}</p></div>}
+        {scenes.length === 0 && <p className="ss-note">Chưa có Cảnh nào học được. Dựng Cảnh ở workspace trước.</p>}
+        {scene && (
+          <>
+            <nav aria-label="Các phần">
+              <ol className="ss-steps">{scenes.map((entry, at) => (
+                <li key={entry.scene_id}><button type="button" className="wb-btn wb-btn--quiet" aria-current={at === pos.sceneIndex ? 'step' : undefined} onClick={() => go(at, 0)}>{entry.title}</button></li>
+              ))}</ol>
+            </nav>
+            <article aria-label={`Phần ${scene.title}`}>
+              <h2>{scene.title}</h2>
+              <p className="ss-note">{STAGE_TEXT[scene.stage] ?? ''}{scene.status === 'needs_review' ? ' · Bản nháp, chưa được kiểm hết' : ''}{scene.origin === 'ai' ? ' · Do AI tạo, chưa được giáo viên xác nhận' : ''}</p>
+              {block?.kind === 'question'
+                ? <Question key={block.question.question_id} scene={scene} question={block.question} history={history} onChange={change} />
+                : block && <Block block={block} />}
+            </article>
+            <div className="ss-actions">
+              <button type="button" className="wb-btn" disabled={pos.sceneIndex === 0 && stepIndex === 0} onClick={previous}>Trước</button>
+              <span className="ss-status">{`Bước ${stepIndex + 1}/${blocks.length}`}</span>
+              <button type="button" className="wb-btn wb-btn--primary" disabled={pos.sceneIndex === scenes.length - 1 && stepIndex >= blocks.length - 1} onClick={next}>Tiếp</button>
+            </div>
+          </>
+        )}
+      </main>
+    </div>
+  );
+}

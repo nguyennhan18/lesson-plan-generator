@@ -209,3 +209,28 @@ def test_estimate_and_create_over_the_engine_carry_the_muc_content_into_each_ste
         inputs = [row["input_json"] for row in conn.execute("SELECT input_json FROM steps ORDER BY position")]
     assert '"title":"A"' in inputs[0] and '"title":"B"' in inputs[1]
     assert len({s["input_fingerprint"] for s in task["steps"]}) == 2
+
+
+def with_equivalent(index):
+    block = question()
+    block["question"]["equivalent_of_index"] = index
+    return block
+
+
+def test_an_equivalent_question_points_at_an_earlier_question_of_the_same_scene():
+    out = SceneExecutor(Spy(scenes=[scene("practice", [question(), text(), with_equivalent(0)])])).run(step(), ROUTE)
+    blocks = out.payload[0]["blocks"]
+    base, twin = blocks[0]["question"], blocks[2]["question"]
+    assert out.payload[0]["status"] == "ready" and twin["equivalent_of"] == base["question_id"] and "equivalent_of" not in base
+    assert twin["question_fingerprint"] != base["question_fingerprint"] or twin["question_id"] != base["question_id"]
+
+
+@pytest.mark.parametrize("blocks", [
+    [with_equivalent(0)],                        # itself
+    [with_equivalent(1), question()],            # a later question
+    [text(), with_equivalent(0)],                # not a question
+    [question(), with_equivalent(5)],            # out of range
+    [question(), with_equivalent(0), with_equivalent(1)],  # a twin of a twin
+])
+def test_a_bad_equivalent_reference_blocks_that_scene(blocks):
+    assert status_of(blocks) == "blocked"

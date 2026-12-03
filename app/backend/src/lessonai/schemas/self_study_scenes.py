@@ -70,6 +70,7 @@ class QuestionDraft(Strict):
     solution_steps: list[str] = Field(default_factory=list, max_length=12)
     options: list[OptionDraft] | None = None
     answer_option_id: str | None = None
+    equivalent_of_index: int | None = Field(default=None, ge=0, le=11)  # block index of the earlier question this one re-tests
 
 
 class QuestionBlock(Strict):

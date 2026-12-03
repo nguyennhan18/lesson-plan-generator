@@ -1,0 +1,173 @@
+/**
+ * Lịch sử học của Bài học tự học (T07 #69). Own IndexedDB database, apart from the lesson content store
+ * (`lessonai-self-study`): learning never writes the lesson, and a full or conflicting history never
+ * damages the lesson. One record per (Bài học, phiên bản nội dung) so attempts of an older version are
+ * never mixed with the current one. Events and attempts are append-only and merged by id on save, so two
+ * tabs add to the log instead of one overwriting the other.
+ */
+import { activeVersion } from './selfStudy.js';
+
+const DB_NAME = 'lessonai-self-study-history';
+const STORE = 'history';
+
+export class HistorySaveError extends Error {
+  constructor(reason, message) {
+    super(message);
+    this.name = 'HistorySaveError';
+    this.reason = reason; // 'quota' | 'unavailable'
+  }
+}
+
+const newId = () => crypto.randomUUID();
+const now = () => new Date().toISOString();
+const clone = value => structuredClone(value);
+
+export const emptyHistory = (lessonId, versionId) => ({
+  key: `${lessonId}:${versionId}`, lesson_id: lessonId, version_id: versionId, revision: 0, position: null, events: [], attempts: [],
+});
+
+// ---- pure operations: each returns a new history ----
+
+export const moveTo = (history, sceneId, stepIndex) => ({ ...clone(history), position: { scene_id: sceneId, step_index: stepIndex } });
+
+const sameQuestion = (entry, question) => entry.question_id === question.question_id && entry.question_fingerprint === question.question_fingerprint;
+
+/** Hints open one level at a time, in order; opening a level that is already open records nothing new. */
+export function openHint(history, sceneId, question, hintIndex) {
+  if (!Number.isInteger(hintIndex) || hintIndex < 0 || hintIndex >= question.hints.length) throw new Error('Không có mức gợi ý này.');
+  const opened = history.events.filter(event => event.kind === 'hint_opened' && sameQuestion(event, question)).map(event => event.hint_index);
+  if (opened.includes(hintIndex)) return history;
+  if (hintIndex > 0 && !opened.includes(hintIndex - 1)) throw new Error('Hãy mở gợi ý theo từng mức, từ mức đầu.');
+  const next = clone(history);
+  next.events.push({ event_id: newId(), scene_id: sceneId, question_id: question.question_id, question_fingerprint: question.question_fingerprint, kind: 'hint_opened', hint_index: hintIndex, occurred_at: now() });
+  return next;
+}
+
+export function openSolution(history, sceneId, question) {
+  if (!question.solution_steps.length) throw new Error('Câu này chưa có lời giải.');
+  if (history.events.some(event => event.kind === 'solution_opened' && sameQuestion(event, question))) return history;
+  const next = clone(history);
+  next.events.push({ event_id: newId(), scene_id: sceneId, question_id: question.question_id, question_fingerprint: question.question_fingerprint, kind: 'solution_opened', occurred_at: now() });
+  return next;
+}
+
+export const solutionSeen = (history, question) => history.events.some(event => event.kind === 'solution_opened' && sameQuestion(event, question));
+
+/**
+ * One submitted answer. `solution_seen` fixes, at submission time, whether the learner had already opened
+ * the solution, so "tự giải" and "trả lời sau khi xem lời giải" stay distinguishable. Marking correct or
+ * incorrect is not decided here (T08): `assessment_at_submission` stays practice_only.
+ */
+export function submitAttempt(history, sceneId, question, response) {
+  const choice = question.kind === 'single_choice';
+  if (choice && !question.options.some(option => option.option_id === response?.option_id)) throw new Error('Hãy chọn một phương án.');
+  if (!choice && !String(response?.text ?? '').trim()) throw new Error('Hãy viết câu trả lời của bạn trước khi nộp.');
+  const next = clone(history);
+  next.attempts.push({
+    attempt_id: newId(), lesson_id: history.lesson_id, version_id: history.version_id, scene_id: sceneId,
+    question_id: question.question_id, question_fingerprint: question.question_fingerprint, submitted_at: now(),
+    response: choice ? { option_id: response.option_id } : { text: String(response.text).trim() },
+    assessment_at_submission: 'practice_only', solution_seen: solutionSeen(history, question), evidence_ids: [],
+    ...(question.equivalent_of ? { recheck_of: question.equivalent_of } : {}),
+  });
+  return next;
+}
+
+/** Everything the learner did on one question: this version of it, and earlier versions kept apart. */
+export function questionHistory(history, question) {
+  const mine = entry => entry.question_id === question.question_id;
+  const current = entry => entry.question_fingerprint === question.question_fingerprint;
+  return {
+    hintsOpened: history.events.filter(event => event.kind === 'hint_opened' && mine(event) && current(event)).length,
+    solutionOpened: solutionSeen(history, question),
+    attempts: history.attempts.filter(entry => mine(entry) && current(entry)),
+    earlierVersionEntries: history.events.filter(entry => mine(entry) && !current(entry)).length + history.attempts.filter(entry => mine(entry) && !current(entry)).length,
+  };
+}
+
+/** A question marked as equivalent re-tests a base question: it appears only after the base's solution was opened. */
+export function visibleBlocks(scene, history) {
+  const bases = new Map(scene.blocks.filter(block => block.kind === 'question').map(block => [block.question.question_id, block.question]));
+  return scene.blocks.filter(block => {
+    const base = block.kind === 'question' ? bases.get(block.question.equivalent_of) : null;
+    return !block.question?.equivalent_of || (base && solutionSeen(history, base));
+  });
+}
+
+/** Scenes a learner can open, in lesson order (Mục order, then the order inside the Mục). A blocked scene is left out. */
+export function learnScenes(version) {
+  const order = new Map(version.items.map((item, index) => [item.item_id, index]));
+  return version.scenes
+    .map((scene, index) => ({ scene, index }))
+    .filter(({ scene }) => scene.status !== 'blocked' && order.has(scene.item_id))
+    .sort((a, b) => order.get(a.scene.item_id) - order.get(b.scene.item_id) || a.index - b.index)
+    .map(({ scene }) => scene);
+}
+
+/** Where to reopen: the stored position when its scene still exists in this version, otherwise the start. */
+export function resolvePosition(scenes, history) {
+  const at = scenes.findIndex(scene => scene.scene_id === history.position?.scene_id);
+  return at < 0 ? { sceneIndex: 0, stepIndex: 0, lost: Boolean(history.position) } : { sceneIndex: at, stepIndex: history.position.step_index, lost: false };
+}
+
+export const learnVersion = record => { const version = activeVersion(record); return version.outline_status === 'confirmed' ? version : null; };
+
+// ---- storage ----
+
+function openDatabase() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: 'key' });
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('Không mở được kho lịch sử học.'));
+  });
+}
+
+const isQuota = error => error?.name === 'QuotaExceededError' || /quota/i.test(error?.message ?? '');
+
+export async function loadHistory(lessonId, versionId) {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readonly');
+    const request = tx.objectStore(STORE).get(`${lessonId}:${versionId}`);
+    tx.oncomplete = () => { db.close(); resolve(request.result ?? emptyHistory(lessonId, versionId)); };
+    tx.onerror = tx.onabort = () => { db.close(); reject(tx.error || new Error('Không đọc được lịch sử học.')); };
+  });
+}
+
+const mergeById = (stored, mine, idKey, timeKey) => {
+  const seen = new Map(stored.map(entry => [entry[idKey], entry]));
+  for (const entry of mine) if (!seen.has(entry[idKey])) seen.set(entry[idKey], entry);
+  return [...seen.values()].sort((a, b) => String(a[timeKey]).localeCompare(String(b[timeKey])));
+};
+
+/** Merges with what is stored in one transaction and resolves to the merged record. Never reports success unless it committed. */
+export async function saveHistory(history) {
+  let db;
+  try { db = await openDatabase(); } catch { throw new HistorySaveError('unavailable', 'Không mở được kho lưu lịch sử học của trình duyệt. Nội dung đang học vẫn còn trên màn hình.'); }
+  return new Promise((resolve, reject) => {
+    let merged;
+    let failure;
+    const tx = db.transaction(STORE, 'readwrite');
+    const store = tx.objectStore(STORE);
+    const read = store.get(history.key);
+    read.onsuccess = () => {
+      const stored = read.result;
+      merged = {
+        ...history,
+        revision: Math.max(stored?.revision ?? 0, history.revision) + 1,
+        events: mergeById(stored?.events ?? [], history.events, 'event_id', 'occurred_at'),
+        attempts: mergeById(stored?.attempts ?? [], history.attempts, 'attempt_id', 'submitted_at'),
+      };
+      try { store.put(merged); } catch (error) { failure = error; tx.abort(); }
+    };
+    tx.oncomplete = () => { db.close(); resolve(merged); };
+    tx.onabort = tx.onerror = () => {
+      db.close();
+      const cause = failure || tx.error;
+      reject(isQuota(cause)
+        ? new HistorySaveError('quota', 'Bộ nhớ trình duyệt đã đầy nên lịch sử học chưa được lưu. Bạn vẫn học tiếp được; hãy giải phóng dung lượng.')
+        : new HistorySaveError('unavailable', 'Không lưu được lịch sử học. Bạn vẫn học tiếp được trên màn hình này.'));
+    };
+  });
+}

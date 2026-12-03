@@ -58,7 +58,15 @@ class FakeSceneExecutor(Executor):
     def run(self, step, route):
         from lessonai.services.self_study.scenes import build_scenes
         item = step["input"].get("item") or {"title": "Mục"}
-        draft = {"title": f"Cảnh: {item['title']}", "stage": "definition", "blocks": [{"kind": "text", "text": "; ".join(item.get("points", [])) or item["title"]}]}
+        title = item["title"]
+        options = [{"option_id": c, "text": f"Phương án {c.upper()}"} for c in "abcd"]
+        def quiz(prompt, **extra):
+            return {"kind": "question", "question": {
+                "question_kind": "single_choice", "prompt": prompt, "conditions": [], "hints": ["Gợi ý 1: nhớ lại định nghĩa", "Gợi ý 2: áp dụng công thức"],
+                "solution_steps": ["Bước 1: xác định đại lượng", "Bước 2: thay vào công thức"], "options": options, "answer_option_id": "b", **extra}}
+        draft = {"title": f"Cảnh: {title}", "stage": "definition", "blocks": [
+            {"kind": "text", "text": "; ".join(item.get("points", [])) or title},
+            quiz(f"Câu hỏi về {title}"), quiz(f"Câu tương đương về {title}", equivalent_of_index=1)]}
         return StepOutput(payload=build_scenes(step, [draft], step["input"].get("scene_id")))
 
 
