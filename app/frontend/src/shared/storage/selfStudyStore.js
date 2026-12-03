@@ -3,12 +3,14 @@
  * (schema_version 2/3) is never opened, upgraded or written by this module.
  * A write never reports success unless the transaction committed (zero-fallback, ADR 0001).
  */
+import { normalizeCourse } from './courseModel.js';
 import {
   assertFingerprints, normalizeSelfStudyLesson, parseSelfStudyBackup, sameContent, sealFingerprints, SelfStudyDataError,
 } from './selfStudy.js';
 
 const DB_NAME = 'lessonai-self-study';
 const STORE = 'lessons';
+const COURSES = 'courses'; // added in database version 2 (#81); `lessons` is never touched by the upgrade
 
 /** reason: 'quota' | 'conflict' | 'invalid' | 'unavailable'. The caller keeps its in-memory record. */
 export class SelfStudySaveError extends Error {
@@ -21,8 +23,12 @@ export class SelfStudySaveError extends Error {
 
 function openDatabase() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
-    request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: 'lesson_id' });
+    const request = indexedDB.open(DB_NAME, 2);
+    request.onupgradeneeded = () => { // additive: an existing `lessons` store and its rows stay as they are
+      const db = request.result;
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'lesson_id' });
+      if (!db.objectStoreNames.contains(COURSES)) db.createObjectStore(COURSES, { keyPath: 'course_id' });
+    };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error || new Error('Không mở được kho lưu trữ của trình duyệt.'));
   });
@@ -83,21 +89,21 @@ export async function saveSelfStudyLesson(record) {
   });
 }
 
-async function readAll() {
+async function readAll(storeName = STORE) {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readonly');
-    const request = tx.objectStore(STORE).getAll();
+    const tx = db.transaction(storeName, 'readonly');
+    const request = tx.objectStore(storeName).getAll();
     tx.oncomplete = () => { db.close(); resolve(request.result); };
     tx.onerror = tx.onabort = () => { db.close(); reject(tx.error || new Error('Không đọc được các Bài học đã lưu.')); };
   });
 }
 
-async function readOne(lessonId) {
+async function readOne(lessonId, storeName = STORE) {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readonly');
-    const request = tx.objectStore(STORE).get(lessonId);
+    const tx = db.transaction(storeName, 'readonly');
+    const request = tx.objectStore(storeName).get(lessonId);
     tx.oncomplete = () => { db.close(); resolve(request.result); };
     tx.onerror = tx.onabort = () => { db.close(); reject(tx.error || new Error('Không đọc được Bài học đã lưu.')); };
   });
@@ -153,4 +159,69 @@ export async function importSelfStudyBackup(text) {
     tx.oncomplete = () => { db.close(); resolve(result); };
     tx.onerror = tx.onabort = () => { db.close(); reject(new SelfStudySaveError('unavailable', 'Không ghi được bản sao lưu vào trình duyệt. Chưa có Bài học nào được nhập.')); };
   });
+}
+
+
+// ---- Khóa học (#81) -----------------------------------------------------------------------------------------------
+
+/**
+ * Compare-and-write on `revision`, like a Bài học. A Course may only refer to Bài học that exist on this browser
+ * (a broken link is refused), and saving it never writes a lesson or its learning history.
+ */
+export async function saveCourse(course) {
+  let clean;
+  try { clean = normalizeCourse(course); } catch (error) {
+    if (error instanceof SelfStudyDataError) throw new SelfStudySaveError('invalid', error.message);
+    throw error;
+  }
+  let known;
+  try { known = new Set((await readAll()).map(row => row.lesson_id)); } catch {
+    throw new SelfStudySaveError('unavailable', 'Không đọc được kho Bài học của trình duyệt. Khóa học chưa được lưu.');
+  }
+  if (clean.lesson_ids.some(id => !known.has(id))) {
+    throw new SelfStudySaveError('invalid', 'Khóa học trỏ tới Bài học không có trên máy này nên chưa được lưu. Mở hoặc nhập lại Bài học đó trước.');
+  }
+  const expected = clean.revision;
+  const next = { ...clean, revision: expected + 1 };
+  let db;
+  try { db = await openDatabase(); } catch {
+    throw new SelfStudySaveError('unavailable', 'Không mở được kho lưu trữ của trình duyệt. Khóa học chưa được lưu.');
+  }
+  return new Promise((resolve, reject) => {
+    let failure;
+    const tx = db.transaction(COURSES, 'readwrite');
+    const store = tx.objectStore(COURSES);
+    const read = store.get(next.course_id);
+    read.onsuccess = () => {
+      if ((read.result?.revision ?? 0) !== expected) {
+        failure = new SelfStudySaveError('conflict', 'Khóa học đã được sửa ở tab khác. Bản của bạn chưa được lưu và vẫn còn trên màn hình.');
+        tx.abort();
+        return;
+      }
+      try { store.put(next); } catch (error) { failure = error; tx.abort(); }
+    };
+    tx.oncomplete = () => { db.close(); resolve(next); };
+    tx.onabort = tx.onerror = () => {
+      db.close();
+      const cause = failure || tx.error;
+      if (cause instanceof SelfStudySaveError) reject(cause);
+      else if (isQuota(cause)) reject(new SelfStudySaveError('quota', 'Bộ nhớ trình duyệt đã đầy nên chưa lưu được Khóa học. Bản đang mở vẫn còn trên màn hình.'));
+      else reject(new SelfStudySaveError('unavailable', 'Không lưu được Khóa học. Bản đang mở vẫn còn trên màn hình.'));
+    };
+  });
+}
+
+export async function loadCourse(courseId) {
+  const stored = await readOne(courseId, COURSES);
+  if (!stored) throw new SelfStudyDataError('Không tìm thấy Khóa học trên máy này.');
+  return normalizeCourse(stored);
+}
+
+/** Summaries; one damaged Course is listed as damaged instead of hiding the others. */
+export async function listCourses() {
+  const rows = await readAll(COURSES);
+  return rows.map(row => ({
+    course_id: row?.course_id, title: typeof row?.title === 'string' ? row.title : '', revision: Number.isInteger(row?.revision) ? row.revision : 0,
+    lessons: Array.isArray(row?.lesson_ids) ? row.lesson_ids.length : 0,
+  })).sort((a, b) => a.title.localeCompare(b.title, 'vi') || String(a.course_id).localeCompare(String(b.course_id)));
 }

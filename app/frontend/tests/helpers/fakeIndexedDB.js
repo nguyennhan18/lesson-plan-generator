@@ -3,6 +3,7 @@
 // a browser fails when storage is full. It stands in for the browser database, the system boundary.
 export function installFakeIndexedDB() {
   const databases = new Map();
+  const versions = new Map(); // database name -> version, so an older database is upgraded the way a browser does
   let commitFailure = null;
   const later = callback => setImmediate(callback);
   // Like a browser, read-write transactions on one store run one after another: a later one sees what an earlier one committed.
@@ -62,18 +63,22 @@ export function installFakeIndexedDB() {
     return tx;
   };
   globalThis.indexedDB = {
-    open(name) {
+    open(name, version = 1) {
       const opening = {};
       later(() => {
         const created = !databases.has(name);
         if (created) databases.set(name, new Map());
+        const oldVersion = versions.get(name) ?? 0;
+        const upgrade = oldVersion < version;
+        if (upgrade) versions.set(name, version);
         const stores = databases.get(name);
         opening.result = {
+          objectStoreNames: { contains: storeName => stores.has(storeName) },
           createObjectStore: (storeName, { keyPath }) => stores.set(storeName, { keyPath, rows: new Map(), active: null, queue: [] }),
           transaction: (storeName, mode = 'readonly') => transaction(stores.get(storeName), mode),
           close() {}
         };
-        if (created) opening.onupgradeneeded?.();
+        if (upgrade) opening.onupgradeneeded?.({ oldVersion });
         opening.onsuccess?.();
       });
       return opening;
