@@ -133,11 +133,25 @@ request sai cấu trúc trả 422 theo middleware; lỗi dữ liệu runtime tr�
 503 `signing_key_unavailable`. Envelope detail/code/message/request_id và
 X-Request-ID giữ nguyên. Không ghi nội dung/lịch sử, không tạo ảnh thay thế khi lỗi.
 
-Frontend #90 phải giữ thứ tự/bước, chặn phản hồi cũ theo ngữ cảnh/fingerprint,
-không mount hình trong Cảnh blocked, giữ T11 riêng và xử lý enroll_required theo #79.
-Seam frontend dùng Recorded Fixtures ưu tiên, backend/renderer/Learn thật; dữ liệu giả
-chỉ cho ca lỗi hoặc loại hình chưa có fixture. Offline không phải nghiệm thu chất lượng LLM;
-Real LLM Evaluation thuộc #76.
+Frontend (#90): `SelfStudyVisual.jsx` ghép hình vào Learn ở đúng block/bước; `GraphFigure`, `BbtFigure`,
+`SpaceFigure` của Bàn làm việc nhận thêm prop `source` (`{ key, graph(viewport), load() }`) để lấy dữ liệu từ API này thay
+cho API xác nhận hình, còn mặc định giữ nguyên. Học viên chỉ nhận hình do máy chủ vẽ: không tính biểu thức bằng JS, không sinh ảnh.
+
+- Mỗi quyền và mỗi phản hồi thuộc một ngữ cảnh `bài|phiên bản|Cảnh|block|dấu vân tay` (`sceneFingerprint` tính lại lúc dùng).
+  Ngữ cảnh đổi thì hình được dựng lại từ đầu; phản hồi sai dấu vân tay hoặc `block_index` bị loại. Cảnh `blocked` không vào Learn
+  và không gửi yêu cầu. Câu bị chặn riêng vẫn hiện là câu bị chặn.
+- Owner bền theo #79: chưa có quyền khôi phục thì hiện lời xin phép và không gửi gì; không tự enroll. `recovery_required` giữa chừng
+  hỏi lại theo đúng lối đó.
+- Lỗi dựng (mạng, 409 `visual_needs_review`, 422...) hiện thông báo của máy chủ kèm "Thử lại"; không có hình thay thế; Bản soạn, lịch sử và vị trí học giữ nguyên.
+- Dựng hình không tạo `confirmation`, không gọi `/visuals/confirm`, `/confirmations` hay `/assessment/verify`, và không đổi nhãn
+  bản nháp/chưa duyệt. Kiểm máy T11 (`MachineCheck`) vẫn riêng và nằm dưới hình.
+- Giới hạn đã biết: API chỉ nhận khung nhìn theo trục x nên kéo/zoom theo y không gửi sang máy chủ; Cảnh có hơn 12 block bị từ chối (422);
+  Cảnh chứa `user_image` (#75) hiện bị `gate_scene` coi là "loại nội dung chưa hỗ trợ" nên hình trong cùng Cảnh nhận 409. Cách xử lý
+  chờ quyết định của chủ dự án.
+
+Seam frontend dùng Recorded Fixtures ưu tiên (`self_study_real_llm_2026-12-03.json`, phản hồi `v2-1`: hai đồ thị x², x³),
+backend/renderer/Learn thật; BBT, khối đa diện, Oxyz và các ca lỗi dùng dữ liệu giả xác định vì chưa có bản ghi thật.
+Offline không phải nghiệm thu chất lượng LLM; Real LLM Evaluation thuộc #76.
 
 ### Ảnh di trú `user_image` (#75, chủ dự án duyệt 2026-12-04)
 

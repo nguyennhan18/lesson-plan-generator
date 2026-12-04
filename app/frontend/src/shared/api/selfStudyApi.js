@@ -73,6 +73,14 @@ export const scenesTarget = ({ lessonId, outlineVersionId, items, sceneId = null
   items: items.map(item => ({ item_id: item.item_id, title: item.title, points: item.points, ...(sceneId ? { scene_id: sceneId } : {}) })),
 });
 
+/**
+ * Render permission and drawing data for one visual block of a Cảnh (#89/#90). A permission only lets the server draw THIS
+ * content for the bound owner; it is never evidence of expertise or an assessment, and it creates no confirmation.
+ * The request carries a snapshot { title, stage, blocks, status } and the scene's own content fingerprint.
+ */
+export const authorizeRender = request => call('POST', `${BASE}/visuals/authorize`, request);
+export const renderVisual = request => call('POST', `${BASE}/visuals/render`, request);
+
 /** valid | revoked | unknown for each piece of evidence; only `valid` (the math gate re-proved it for THIS question version) counts. */
 export const verifyAssessment = question => call('POST', `${BASE}/assessment/verify`, { question_fingerprint: question.question_fingerprint, evidence: question.evidence });
 

@@ -51,7 +51,11 @@ export function detectClientBbtFamily(expression = '') {
 /* ============================================================================
  * 1. ĐỒ THỊ HÀM SỐ TƯƠNG TÁC (#51, #52, #56, #57)
  * ========================================================================== */
-export function GraphFigure({ lesson, slide, visual, mode }) {
+/**
+ * `source` (optional, #90): where the Learn screen gets its data instead of the workbench's confirmed-visual endpoints:
+ * `{ key, graph({xMin, xMax}), load() }`. The figure only draws what the source returns; it computes nothing itself.
+ */
+export function GraphFigure({ lesson, slide, visual, mode, source }) {
   const initialXMin = Number(visual.data?.x_min ?? -4);
   const initialXMax = Number(visual.data?.x_max ?? 4);
   const initialYMin = visual.data?.y_min != null && visual.data?.y_min !== '' ? Number(visual.data.y_min) : null;
@@ -76,11 +80,13 @@ export function GraphFigure({ lesson, slide, visual, mode }) {
   const panRef = useRef(null);
   const debounceRef = useRef(null);
   const abortRef = useRef(null);
+  const sourceRef = useRef(source);
+  sourceRef.current = source;
 
   const fetchSample = useCallback((vp, immediate = false) => {
-    if (!visual?.requirement_token || !lesson?.project_id || !slide?.item_id) return;
+    if (!source && (!visual?.requirement_token || !lesson?.project_id || !slide?.item_id)) return;
     const cacheKey = JSON.stringify({
-      token: visual.requirement_token,
+      token: source ? source.key : visual.requirement_token,
       xMin: Number(vp.xMin.toFixed(4)),
       xMax: Number(vp.xMax.toFixed(4)),
       yMin: vp.yMin != null ? Number(vp.yMin.toFixed(4)) : null,
@@ -97,21 +103,25 @@ export function GraphFigure({ lesson, slide, visual, mode }) {
       try {
         let promise = graphInflight.get(cacheKey);
         if (!promise) {
-          const payload = {
-            ...visual.data,
-            kind: 'graph',
-            project_id: lesson.project_id,
-            item_id: slide.item_id,
-            requirement_token: visual.requirement_token,
-            viewport_x_min: vp.xMin,
-            viewport_x_max: vp.xMax,
-            ...(vp.yMin != null && vp.yMax != null ? { viewport_y_min: vp.yMin, viewport_y_max: vp.yMax } : {}),
-          };
-          promise = postJson('/api/v1/visuals/graph/sample', payload).then(async res => {
-            const data = await res.json();
-            if (!res.ok) {
-              throw new Error(data.detail?.message || 'Không lấy được mẫu đồ thị.');
-            }
+          const request = source
+            ? source.graph({ xMin: vp.xMin, xMax: vp.xMax })
+            : postJson('/api/v1/visuals/graph/sample', {
+              ...visual.data,
+              kind: 'graph',
+              project_id: lesson.project_id,
+              item_id: slide.item_id,
+              requirement_token: visual.requirement_token,
+              viewport_x_min: vp.xMin,
+              viewport_x_max: vp.xMax,
+              ...(vp.yMin != null && vp.yMax != null ? { viewport_y_min: vp.yMin, viewport_y_max: vp.yMax } : {}),
+            }).then(async res => {
+              const data = await res.json();
+              if (!res.ok) {
+                throw new Error(data.detail?.message || 'Không lấy được mẫu đồ thị.');
+              }
+              return data;
+            });
+          promise = request.then(data => {
             graphCache.set(cacheKey, data);
             return data;
           }).finally(() => {
@@ -120,10 +130,11 @@ export function GraphFigure({ lesson, slide, visual, mode }) {
           graphInflight.set(cacheKey, promise);
         }
         const data = await promise;
+        if (sourceRef.current !== source) return; // an answer for content that is no longer on screen
         setSample(data);
         setError('');
       } catch (err) {
-        if (err.name === 'AbortError') return;
+        if (err.name === 'AbortError' || sourceRef.current !== source) return;
         setError(err.message || 'Không kết nối được máy chủ để lấy mẫu đồ thị.');
       } finally {
         setLoading(false);
@@ -136,7 +147,7 @@ export function GraphFigure({ lesson, slide, visual, mode }) {
     } else {
       debounceRef.current = setTimeout(runFetch, 110);
     }
-  }, [visual, lesson?.project_id, slide?.item_id]);
+  }, [visual, lesson?.project_id, slide?.item_id, source]);
 
   useEffect(() => {
     const initVp = {
@@ -431,13 +442,13 @@ export function GraphFigure({ lesson, slide, visual, mode }) {
 /* ============================================================================
  * 2. BẢNG BIẾN THIÊN (#55) — 3 bước hiện dần khi Trình chiếu (x -> y' -> y)
  * ========================================================================== */
-export function BbtFigure({ lesson, slide, visual, mode, visibleParts = 3 }) {
+export function BbtFigure({ lesson, slide, visual, mode, visibleParts = 3, source }) {
   const [bbt, setBbt] = useState(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!visual?.requirement_token || !lesson?.project_id || !slide?.item_id) return;
-    const key = visual.requirement_token;
+    if (!source && (!visual?.requirement_token || !lesson?.project_id || !slide?.item_id)) return;
+    const key = source ? source.key : visual.requirement_token;
     if (bbtCache.has(key)) {
       setBbt(bbtCache.get(key));
       setError('');
@@ -446,15 +457,20 @@ export function BbtFigure({ lesson, slide, visual, mode, visibleParts = 3 }) {
     let active = true;
     let promise = bbtInflight.get(key);
     if (!promise) {
-      promise = postJson('/api/v1/visuals/bbt', {
-        ...visual.data,
-        kind: 'bbt',
-        project_id: lesson.project_id,
-        item_id: slide.item_id,
-        requirement_token: visual.requirement_token,
-      }).then(async res => {
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail?.message || 'Không tính được Bảng biến thiên.');
+      const request = source
+        ? source.load()
+        : postJson('/api/v1/visuals/bbt', {
+          ...visual.data,
+          kind: 'bbt',
+          project_id: lesson.project_id,
+          item_id: slide.item_id,
+          requirement_token: visual.requirement_token,
+        }).then(async res => {
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.detail?.message || 'Không tính được Bảng biến thiên.');
+          return data;
+        });
+      promise = request.then(data => {
         bbtCache.set(key, data);
         return data;
       }).finally(() => {
@@ -473,7 +489,7 @@ export function BbtFigure({ lesson, slide, visual, mode, visibleParts = 3 }) {
         if (active) setError(err.message);
       });
     return () => { active = false; };
-  }, [visual, lesson?.project_id, slide?.item_id]);
+  }, [visual, lesson?.project_id, slide?.item_id, source]);
 
   if (error) return <p role="alert" className="wb-error-text">{error}</p>;
   if (!bbt) return <div className="wb-s-figure"><span className="wb-meta">Đang dựng Bảng biến thiên…</span></div>;
@@ -573,7 +589,7 @@ function project3D([x, y, z], yaw, pitch, scale, cx, cy) {
   return [screenX, screenY, depth];
 }
 
-export function SpaceFigure({ lesson, slide, visual, mode }) {
+export function SpaceFigure({ lesson, slide, visual, mode, source }) {
   const [scene, setScene] = useState(null);
   const [error, setError] = useState('');
   const [angles, setAngles] = useState({ yaw: -0.65, pitch: 0.42, zoom: 1.0 });
@@ -585,24 +601,28 @@ export function SpaceFigure({ lesson, slide, visual, mode }) {
   const dragRef = useRef(null);
 
   useEffect(() => {
-    if (!visual?.requirement_token || !lesson?.project_id || !slide?.item_id) return;
-    const key = visual.requirement_token;
+    if (!source && (!visual?.requirement_token || !lesson?.project_id || !slide?.item_id)) return;
+    const key = source ? source.key : visual.requirement_token;
     if (sceneCache.has(key)) {
       setScene(sceneCache.get(key));
       setError('');
       return;
     }
     let active = true;
-    postJson('/api/v1/visuals/scene', {
-      ...visual.data,
-      kind: visual.kind === 'oxyz' ? 'oxyz' : 'solid',
-      project_id: lesson.project_id,
-      item_id: slide.item_id,
-      requirement_token: visual.requirement_token,
-    })
-      .then(async res => {
+    (source
+      ? source.load()
+      : postJson('/api/v1/visuals/scene', {
+        ...visual.data,
+        kind: visual.kind === 'oxyz' ? 'oxyz' : 'solid',
+        project_id: lesson.project_id,
+        item_id: slide.item_id,
+        requirement_token: visual.requirement_token,
+      }).then(async res => {
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail?.message || 'Không dựng được mô hình 3D.');
+        return data;
+      }))
+      .then(data => {
         if (active) {
           sceneCache.set(key, data);
           setScene(data);
@@ -613,7 +633,7 @@ export function SpaceFigure({ lesson, slide, visual, mode }) {
         if (active) setError(err.message);
       });
     return () => { active = false; };
-  }, [visual, lesson?.project_id, slide?.item_id]);
+  }, [visual, lesson?.project_id, slide?.item_id, source]);
 
   const setPreset = preset => {
     if (preset === 'top') setAngles(a => ({ ...a, yaw: 0, pitch: 1.48 }));

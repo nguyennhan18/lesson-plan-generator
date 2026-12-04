@@ -3,6 +3,7 @@ import { verifyAssessment, verifyClaim, verifyConfirmations } from '../../shared
 import { questionFingerprint, reviewState, sceneFingerprint } from '../../shared/storage/selfStudy.js';
 import { checkLabel, checkState, CLAIM_KINDS, confirmProblem, problemFingerprint, recordCheck } from '../../shared/storage/machineCheck.js';
 import { SourceFigure } from './SelfStudySources.jsx';
+import SelfStudyVisual from './SelfStudyVisual.jsx';
 import { displayableImage, LEGACY_IMAGE_LABEL } from '../../shared/storage/userImage.js';
 import MathText from '../../shared/math/MathText.jsx';
 import {
@@ -44,7 +45,6 @@ function Block({ block }) {
   }
   if (block.kind === 'pending_source') return <p className="ss-note" role="status">{`Phần này chờ đối chiếu hình nguồn (${block.figure_name}) nên chưa hiển thị. Các phần khác vẫn học được.`}</p>;
   if (block.kind === 'user_image') return <UserImage block={block} />;
-  if (block.kind === 'visual') return <p className="ss-note">Hình toán ({block.visual.kind}) sẽ hiển thị ở bản kế tiếp.</p>;
   return null;
 }
 
@@ -292,11 +292,12 @@ export default function SelfStudyLearn({ record, onClose }) {
               <h2>{scene.title}</h2>
               <p className="ss-note">{STAGE_TEXT[scene.stage] ?? ''}{scene.status === 'needs_review' ? ' · Bản nháp, chưa được kiểm hết' : ''}</p>
               <p className="ss-note" aria-label="Nguồn gốc và duyệt">{`Nguồn: ${scene.origin === 'ai' ? 'AI tạo' : scene.origin === 'manual' ? 'đã sửa tay' : 'nhập từ bài cũ'} · ${reviewText(scene, approved[scene.scene_id])}`}</p>
+              {block?.kind === 'visual' && <SelfStudyVisual key={`visual-${scene.scene_id}-${scene.blocks.indexOf(block)}`} lessonId={lessonId} versionId={version.version_id} scene={scene} blockIndex={scene.blocks.indexOf(block)} />}
               {block?.kind === 'visual' && ['graph', 'bbt'].includes(block.visual.kind) && block.visual.data?.expression
                 ? <MachineCheck key={`${scene.scene_id}-${scene.blocks.indexOf(block)}`} scene={scene} blockIndex={scene.blocks.indexOf(block)} block={block} history={history} onChange={change} />
                 : block?.kind === 'question'
                 ? <Question key={block.question.question_id} scene={scene} question={block.question} history={history} verified={!block.question.equivalent_of && verifiedKeys.has(`${block.question.question_id}:${block.question.question_fingerprint}`)} proof={proofs[block.question.question_id]} verifying={verifying} onChange={change} />
-                : block && <Block block={block} />}
+                : block && block.kind !== 'visual' && <Block block={block} />}
             </article>
             <div className="ss-actions">
               <button type="button" className="wb-btn" disabled={pos.sceneIndex === 0 && stepIndex === 0} onClick={previous}>Trước</button>
