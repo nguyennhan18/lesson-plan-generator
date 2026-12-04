@@ -30,10 +30,10 @@ function v3({ withToken = true } = {}) {
   });
 }
 
-test('giữ thứ tự Mục và slide, nội dung và đáp án đã sửa; mỗi slide thành một Cảnh theo đúng Mục', () => {
+test('giữ thứ tự Mục và slide, nội dung và đáp án đã sửa; mỗi slide thành một Cảnh theo đúng Mục', async () => {
   const source = v3();
   const before = JSON.stringify(source);
-  const { record, report } = convertLessonToSelfStudy(source);
+  const { record, report } = await convertLessonToSelfStudy(source);
   assert.equal(JSON.stringify(source), before); // bản gốc không bị đổi
   const version = activeVersion(record);
   assert.deepEqual(version.items.map(item => item.title), ['Định nghĩa', 'Kiểm tra']);
@@ -52,8 +52,8 @@ test('giữ thứ tự Mục và slide, nội dung và đáp án đã sửa; m�
   assert.doesNotThrow(() => normalizeSelfStudyLesson(record));
 });
 
-test('phần không chuyển được được nêu tên và đánh dấu cần xem lại, không bịa và không bỏ âm thầm', () => {
-  const { record, report } = convertLessonToSelfStudy(v3());
+test('phần không chuyển được được nêu tên và đánh dấu cần xem lại, không bịa và không bỏ âm thầm', async () => {
+  const { record, report } = await convertLessonToSelfStudy(v3());
   const [first] = activeVersion(record).scenes;
   assert.equal(first.status, 'needs_review');
   assert.ok(first.problems.some(text => /Ảnh "Sơ đồ tay" chưa chuyển được/.test(text)));
@@ -63,19 +63,19 @@ test('phần không chuyển được được nêu tên và đánh dấu cần 
 });
 
 test('xác nhận cũ không được mang sang: Cảnh không có xác nhận, báo cáo nêu rõ cần xác nhận lại', async () => {
-  const { record, report } = convertLessonToSelfStudy(v3());
+  const { record, report } = await convertLessonToSelfStudy(v3());
   const sealed = await sealFingerprints(record);
   assert.ok(activeVersion(sealed).scenes.every(scene => scene.confirmation === null && reviewState(scene).state === 'none'));
   assert.deepEqual(report.dropped_confirmations.map(entry => entry.kind).sort(), ['deck', 'graph']);
-  assert.equal(convertLessonToSelfStudy(v3({ withToken: false })).report.dropped_confirmations.length, 0);
+  assert.equal((await convertLessonToSelfStudy(v3({ withToken: false }))).report.dropped_confirmations.length, 0);
   assert.equal(JSON.stringify(record).includes('tok'), false);
 });
 
-test('trắc nghiệm hỏng và slide rỗng được báo, không đoán đáp án', () => {
+test('trắc nghiệm hỏng và slide rỗng được báo, không đoán đáp án', async () => {
   const bad = v3();
   bad.deck.slides[2].elements[0] = quiz({ options: quiz().options.map(option => ({ ...option, correct: false })) });
   bad.deck.slides.push({ slide_id: 's4', item_id: 'i2', layout: 'Tiêu đề', notes: '', elements: [el('only', 'title', { text: 'Chỉ tiêu đề' })] });
-  const { record, report } = convertLessonToSelfStudy(bad);
+  const { record, report } = await convertLessonToSelfStudy(bad);
   assert.ok(report.unconverted.some(entry => entry.type === 'quiz'));
   assert.ok(report.unconverted.some(entry => entry.type === 'slide' && entry.slide === 'Chỉ tiêu đề'));
   const last = activeVersion(record).scenes.at(-1);

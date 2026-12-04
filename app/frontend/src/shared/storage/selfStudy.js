@@ -3,6 +3,8 @@
  * One record = one Bài học with its LessonVersion list. Pure functions: nothing here touches storage.
  * The old Bài giảng (schema_version 2/3) are a different format and never pass through this module.
  */
+import { assertUserImageHashes, checkUserImageBlock, lessonImageBytes, LIMITS, UserImageError } from './userImage.js';
+
 export const SELF_STUDY_FORMAT = 'lessonai-self-study';
 export const SELF_STUDY_SCHEMA_VERSION = 1;
 export const FINGERPRINT_RULES_VERSION = 1;
@@ -193,8 +195,19 @@ export const questionFingerprint = question => sha256Hex(canonical({
   answer_option_id: question.answer_option_id ?? null, solution_steps: question.solution_steps,
 }));
 
+/** Every stored picture must hash to the SHA-256 written next to it (the structure was checked by normalize). */
+export async function assertUserImages(record) {
+  try {
+    await assertUserImageHashes(record.versions);
+  } catch (error) {
+    if (error instanceof UserImageError) fail(`ảnh không hợp lệ. ${error.message}`);
+    throw error;
+  }
+}
+
 /** A confirmed Dàn ý whose content no longer matches its fingerprints was changed outside the app. */
 export async function assertFingerprints(record) {
+  await assertUserImages(record);
   for (const version of record.versions) {
     if (version.outline_status !== 'confirmed') continue;
     for (const item of version.items) {
@@ -238,6 +251,15 @@ function normalizeVersion(version, lessonId, index) {
     if (sceneIds.has(scene.scene_id)) fail(`${where}: scene_id "${scene.scene_id}" bị trùng.`);
     sceneIds.add(scene.scene_id);
     if (!itemIds.has(scene.item_id)) fail(`${where}: Cảnh "${scene.scene_id}" trỏ tới Mục không tồn tại.`);
+    for (const block of Array.isArray(scene.blocks) ? scene.blocks : []) {
+      if (!isRecord(block) || block.kind !== 'user_image') continue;
+      try {
+        checkUserImageBlock(block);
+      } catch (error) {
+        if (error instanceof UserImageError) fail(`${where}: Cảnh "${scene.scene_id}" có ảnh không hợp lệ. ${error.message}`);
+        throw error;
+      }
+    }
   }
   if (version.outline_status === 'confirmed') {
     const problem = outlineProblem({ items });
@@ -266,6 +288,7 @@ export function normalizeSelfStudyLesson(input) {
     versionIds.add(version.version_id);
   }
   if (!versionIds.has(lesson.active_version_id)) fail('active_version_id trỏ tới phiên bản không tồn tại.');
+  if (lessonImageBytes(normalized) > LIMITS.maxLessonBytes) fail('tổng ảnh của Bài học (mọi lần xuất hiện, mọi phiên bản) vượt giới hạn 8 MiB.');
   return { lesson, versions: normalized };
 }
 

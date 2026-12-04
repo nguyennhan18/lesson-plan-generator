@@ -8,6 +8,7 @@ import {
 } from '../../shared/storage/selfStudy.js';
 import { appliedResult, resendReceipts, scenesStepDrift } from '../../shared/storage/selfStudyResults.js';
 import { SourceFigure } from './SelfStudySources.jsx';
+import { LEGACY_IMAGE_LABEL } from '../../shared/storage/userImage.js';
 import { flagFigureForReview } from '../../shared/storage/sourceFigures.js';
 import { OwnerSessionNotice, useOwnerSession } from './OwnerSession.jsx';
 import { ACTIVE, PAUSE_TEXT, POLL_MS, STATE_TEXT, STEP_TEXT, messageOf } from './SelfStudyTasks.jsx';
@@ -20,6 +21,7 @@ function BlockView({ block, onFlag }) {
   if (block.kind === 'worked_example') return <p className="ss-note">Ví dụ: {block.problem} ({block.steps.length} bước)</p>;
   if (block.kind === 'table') return <p className="ss-note">Bảng {block.rows.length} dòng</p>;
   if (block.kind === 'visual') return <p className="ss-note">Hình toán: {block.visual.kind}</p>;
+  if (block.kind === 'user_image') return <p className="ss-note">{`${LEGACY_IMAGE_LABEL}: ${block.image.alt || 'không có mô tả'} (${block.image.width}×${block.image.height})`}</p>;
   if (block.kind === 'source_figure') {
     return (
       <div>

@@ -7,7 +7,7 @@ import { normalizeCourse } from './courseModel.js';
 import { buildBackupBundle, parseBackupBundle } from './selfStudyBackup.js';
 import { importHistory, loadHistory } from './selfStudyHistory.js';
 import {
-  assertFingerprints, normalizeSelfStudyLesson, sameContent, sealFingerprints, SelfStudyDataError,
+  assertFingerprints, assertUserImages, normalizeSelfStudyLesson, sameContent, sealFingerprints, SelfStudyDataError,
 } from './selfStudy.js';
 
 const DB_NAME = 'lessonai-self-study';
@@ -49,6 +49,7 @@ export async function saveSelfStudyLesson(record) {
   let sealed;
   try {
     sealed = normalizeSelfStudyLesson(await sealFingerprints(record));
+    await assertUserImages(sealed);
   } catch (error) {
     if (error instanceof SelfStudyDataError) throw new SelfStudySaveError('invalid', error.message);
     throw error;

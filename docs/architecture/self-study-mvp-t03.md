@@ -139,6 +139,16 @@ Seam frontend dùng Recorded Fixtures ưu tiên, backend/renderer/Learn thật; 
 chỉ cho ca lỗi hoặc loại hình chưa có fixture. Offline không phải nghiệm thu chất lượng LLM;
 Real LLM Evaluation thuộc #76.
 
+### Ảnh di trú `user_image` (#75, chủ dự án duyệt 2026-12-04)
+
+Một khối `SceneBlock` thêm: `{ kind: "user_image", image: { mime_type: png|jpeg|webp, data_base64, sha256, width, height, alt }, legacy_origin: { schema_version: 2|3, project_id, slide_id, element_id|null, source_path } }`. Chỉ `convertLessonToSelfStudy` tạo khối này; `ScenesDraft`, prompt và công cụ AI không đổi, và không có upload hay URL ảnh mới. Ảnh không thành `source_figure`: Learn gắn nhãn "Ảnh từ Bài giảng cũ — chưa đối chiếu nguồn".
+
+- Giới hạn (`shared/storage/userImage.js`, `LIMITS`): 2 MiB byte giải mã/ảnh; 8 MiB/Bài học tính từng lần xuất hiện ở mọi phiên bản (không dedup); mỗi chiều 1–4096 px; 16 triệu pixel; alt tối đa 1000 ký tự (không tự cắt). Chỉ PNG, JPEG, WebP tĩnh; từ chối SVG, GIF, APNG/WebP động, URL/blob/file, base64 hỏng, MIME không khớp byte, kích thước ghi không khớp header, sai SHA-256. Độ dài base64 kiểm trước khi giải mã. Giữ nguyên byte, không nén, không tải gì từ ngoài.
+- Kiểm hai lớp: `normalizeSelfStudyLesson` (đồng bộ: cấu trúc, header, giới hạn, tổng 8 MiB) và `assertUserImages` (SHA-256), chạy khi lưu, tải và nhập, trước mọi ghi. Learn chỉ hiện ảnh qua `displayableImage`; ảnh trình duyệt không giải mã được hiện thông báo thay vì ảnh.
+- Ảnh không chuyển được (hỏng, quá giới hạn, vượt 8 MiB) không có pixel thay thế: Cảnh vẫn `needs_review`, báo cáo có `slide_id`, `element_id`, `source_path`, lý do; bản gốc nguyên vẹn. `report.images = { converted, bytes }`.
+- v3: phần tử `image` có `src` là data URL, đúng vị trí phần tử gốc. v2: `convertLegacyProjectToV3` bỏ raster và sắp lại theo Hoạt động, nên `previewConversion` cấp `slide_id` cố định cho bản sao trong bộ nhớ rồi `collectV2Images` đặt ảnh về đúng Cảnh. Chỉ ba trường của `SlideSchema` v2 (`snapshot_3d_base64`, `chart_image_base64`, `formula_image_base64`) được nhận; trường ảnh lạ được báo "chưa nhận diện", không đoán. Mapping này dựa vào schema backend, chưa có Bài giảng v2 thật của giáo viên (AC05 MISSING).
+- `sceneFingerprint` bao phủ toàn khối ảnh nên đổi bất kỳ trường nào làm mất hiệu lực xác nhận Cảnh. Không mang token cũ. IndexedDB `lessonai-self-study` giữ version 2 và envelope backup `schema_version: 1`; bản ứng dụng cũ không đảm bảo hiển thị khối này.
+
 ### API
 
 Tất cả đường dẫn bên dưới có prefix `/api/v1/self-study`. Chủ sở hữu bền được suy ra trên server từ phiên 24 giờ đã liên kết bằng cookie phục hồi; cookie host-only, `HttpOnly`, `SameSite=Strict`, `Path=/api/v1/self-study`, `Secure` khi dùng HTTPS. Phiên cũ vẫn lấy qua `POST /api/v1/session`. Khởi tạo/thu hồi phục hồi là thao tác POST rõ ràng; phiên còn liên kết mất quyền khi thông tin xác thực hết hạn hoặc bị thu hồi. Hai tab gọi đăng ký trên cùng phiên phải nhận cùng kết quả liên kết. Resource bên ngoài phạm vi owner trả 404.

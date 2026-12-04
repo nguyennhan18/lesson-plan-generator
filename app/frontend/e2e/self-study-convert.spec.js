@@ -47,3 +47,135 @@ test('chuyển Bài giảng cũ: báo cáo nêu phần chưa chuyển, tạo b�
   await expect(page.getByLabel('Tên Bài học')).toHaveValue('Đạo hàm cũ');
   expect(await readOriginal()).toBe(before); // bản gốc không đổi một byte
 });
+
+// ---- #75: ảnh raster thật đi qua chuyển đổi, lưu, mở Learn; dữ liệu hỏng không hiện; quota và nhiều tab ----
+import { IMAGES, JPEG_URL, PNG_URL, WEBP_URL, dataUrl } from '../tests/helpers/userImages.js';
+
+const imageLesson = {
+  schema_version: 3, project_id: 'ban-3-anh', title: 'Bài có ảnh',
+  outline: { items: [{ item_id: 'i1', activity: 'Hình thành kiến thức', kind: 'Kiến thức trọng tâm', title: 'Đồ thị', points: ['Ý chính'], slide_count: 1, minutes: 10, visuals: [], needs_review: false }] },
+  deck: { revision: 1, slides: [{ slide_id: 's1', item_id: 'i1', layout: 'Tiêu đề', notes: '', elements: [
+    el('t', 'title', { text: 'Đồ thị hàm số' }), el('a', 'paragraph', { text: 'Trước ảnh đã sửa tay.' }),
+    el('png', 'image', { src: PNG_URL, alt: 'Ảnh PNG đồ thị' }), el('jpg', 'image', { src: JPEG_URL, alt: '' }), el('webp', 'image', { src: WEBP_URL, alt: 'Ảnh WebP' }),
+    el('bad', 'image', { src: dataUrl('image/gif', IMAGES.gif), alt: 'Ảnh GIF' }), el('z', 'paragraph', { text: 'Sau ảnh.' })] }] },
+  annotations: {}, polls: {},
+};
+
+const seed = (page, record) => page.evaluate(entry => new Promise((resolve, reject) => {
+  const open = indexedDB.open('lessonai-projects', 1);
+  open.onupgradeneeded = () => open.result.createObjectStore('projects', { keyPath: 'project_id' });
+  open.onsuccess = () => {
+    const tx = open.result.transaction('projects', 'readwrite');
+    tx.objectStore('projects').put({ ...entry, _storage_revision: 1 });
+    tx.oncomplete = () => { open.result.close(); resolve(); };
+    tx.onerror = () => reject(tx.error);
+  };
+}), record);
+
+async function openConverter(page) {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Soạn Dàn ý tự học' }).click();
+  await page.getByRole('button', { name: 'Chuyển từ Bài giảng cũ' }).click();
+  return page.getByRole('region', { name: 'Chuyển Bài giảng cũ' });
+}
+const readOriginal = (page, id) => page.evaluate(key => new Promise(resolve => {
+  const open = indexedDB.open('lessonai-projects', 1);
+  open.onsuccess = () => { const get = open.result.transaction('projects').objectStore('projects').get(key); get.onsuccess = () => { open.result.close(); resolve(JSON.stringify(get.result)); }; };
+}), id);
+
+test('ảnh thật qua chuyển đổi hiện đúng thứ tự trong Learn với nhãn chưa đối chiếu; ảnh GIF bị báo và không hiện', async ({ page }) => {
+  await page.goto('/');
+  await seed(page, imageLesson);
+  const before = await readOriginal(page, 'ban-3-anh');
+  const panel = await openConverter(page);
+  await panel.getByRole('button', { name: 'Chuyển Bài có ảnh' }).click();
+  const report = panel.getByLabel('Báo cáo chuyển đổi');
+  await expect(report).toContainText('1 Mục, 1 Cảnh, 5 khối nội dung đã chuyển. 1 phần chưa chuyển được');
+  await expect(report.getByLabel('Phần chưa chuyển được')).toContainText('Ảnh "Ảnh GIF" chưa chuyển được');
+  await report.getByRole('button', { name: 'Tạo Bài học tự học từ bản sao' }).click();
+  await expect(panel.getByRole('status')).toContainText('Bài giảng gốc không đổi');
+  await panel.getByRole('button', { name: 'Đóng' }).click();
+  await page.getByRole('button', { name: 'Bài có ảnh', exact: true }).click();
+  await page.getByRole('button', { name: 'Xác nhận Dàn ý' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
+  await page.getByRole('button', { name: 'Học', exact: true }).click();
+  const learn = page.getByLabel('Học', { exact: true });
+  await expect(learn.getByText('Bước 1/5')).toBeVisible();
+  await expect(learn.getByText('Trước ảnh đã sửa tay.')).toBeVisible();
+  const expected = [['Ảnh PNG đồ thị', 'image/png'], ['Ảnh từ Bài giảng cũ (không có mô tả)', 'image/jpeg'], ['Ảnh WebP', 'image/webp']];
+  for (const [at, [alt, mime]] of expected.entries()) {
+    await learn.getByRole('button', { name: 'Tiếp' }).click();
+    await expect(learn.getByText(`Bước ${at + 2}/5`)).toBeVisible();
+    const image = learn.getByRole('img', { name: alt });
+    await expect(image).toBeVisible();
+    await expect(image).toHaveAttribute('src', new RegExp(`^data:${mime};base64,`));
+    expect(await image.evaluate(node => [node.complete, node.naturalWidth, node.naturalHeight])).toEqual([true, 12, 8]); // trình duyệt giải mã được ảnh thật
+    await expect(learn.getByText('Ảnh từ Bài giảng cũ — chưa đối chiếu nguồn')).toBeVisible();
+    await expect(learn.getByText('Nguồn: nhập từ bài cũ · chưa có giáo viên duyệt')).toBeVisible();
+  }
+  await learn.getByRole('button', { name: 'Tiếp' }).click();
+  await expect(learn.getByText('Sau ảnh.')).toBeVisible();
+  await expect(learn.getByRole('img')).toHaveCount(0);
+  expect(await readOriginal(page, 'ban-3-anh')).toBe(before);
+});
+
+test('ảnh bị sửa ngoài ứng dụng (sai SHA-256): Bài học không mở được và không có ảnh nào hiện', async ({ page }) => {
+  await page.goto('/');
+  await seed(page, { ...imageLesson, project_id: 'ban-3-hong', title: 'Bài ảnh hỏng' });
+  const panel = await openConverter(page);
+  await panel.getByRole('button', { name: 'Chuyển Bài ảnh hỏng' }).click();
+  await panel.getByLabel('Báo cáo chuyển đổi').getByRole('button', { name: 'Tạo Bài học tự học từ bản sao' }).click();
+  await expect(panel.getByRole('status')).toContainText('Bài giảng gốc không đổi');
+  await page.evaluate(sha => new Promise((resolve, reject) => {
+    const open = indexedDB.open('lessonai-self-study', 2);
+    open.onsuccess = () => {
+      const tx = open.result.transaction('lessons', 'readwrite');
+      const store = tx.objectStore('lessons');
+      const all = store.getAll();
+      all.onsuccess = () => {
+        const row = all.result.find(entry => entry.lesson.title === 'Bài ảnh hỏng');
+        row.versions[0].scenes[0].blocks.find(block => block.kind === 'user_image').image.sha256 = sha; // hash không còn khớp byte đã lưu
+        store.put(row);
+      };
+      tx.oncomplete = () => { open.result.close(); resolve(); };
+      tx.onerror = () => reject(tx.error);
+    };
+  }), '0'.repeat(64));
+  await page.reload();
+  await page.getByRole('button', { name: 'Soạn Dàn ý tự học' }).click();
+  await page.getByRole('button', { name: 'Bài ảnh hỏng', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('SHA-256 của ảnh không khớp');
+  await expect(page.getByRole('img')).toHaveCount(0);
+});
+
+test('hết dung lượng khi lưu rồi thử lại; hai tab cùng chuyển: không ghi dở, hai bản sao riêng, bản gốc nguyên vẹn', async ({ context, page }) => {
+  await page.goto('/');
+  await seed(page, { ...imageLesson, project_id: 'ban-3-quota', title: 'Bài quota' });
+  const before = await readOriginal(page, 'ban-3-quota');
+  const panel = await openConverter(page);
+  await panel.getByRole('button', { name: 'Chuyển Bài quota' }).click();
+  await page.evaluate(() => { // trình duyệt báo hết dung lượng đúng một lần khi ghi vào kho tự học
+    const put = IDBObjectStore.prototype.put;
+    let armed = true;
+    IDBObjectStore.prototype.put = function patched(...args) {
+      if (armed && this.name === 'lessons') { armed = false; throw new DOMException('quota', 'QuotaExceededError'); }
+      return put.apply(this, args);
+    };
+  });
+  const save = panel.getByLabel('Báo cáo chuyển đổi').getByRole('button', { name: 'Tạo Bài học tự học từ bản sao' });
+  await save.click();
+  await expect(panel.getByRole('alert')).toBeVisible();
+  await expect(panel.getByRole('status')).toHaveCount(0);
+  expect(await readOriginal(page, 'ban-3-quota')).toBe(before);
+  await save.click(); // thử lại cùng bản xem trước
+  await expect(panel.getByRole('status')).toContainText('Bài giảng gốc không đổi');
+
+  const other = await context.newPage();
+  const second = await openConverter(other);
+  await second.getByRole('button', { name: 'Chuyển Bài quota' }).click();
+  await second.getByLabel('Báo cáo chuyển đổi').getByRole('button', { name: 'Tạo Bài học tự học từ bản sao' }).click();
+  await expect(second.getByRole('status')).toContainText('Bài giảng gốc không đổi');
+  await second.getByRole('button', { name: 'Đóng' }).click();
+  await expect(other.getByRole('button', { name: 'Bài quota', exact: true })).toHaveCount(2); // hai bản sao riêng
+  expect(await readOriginal(other, 'ban-3-quota')).toBe(before);
+});

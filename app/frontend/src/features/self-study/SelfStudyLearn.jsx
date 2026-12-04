@@ -3,6 +3,7 @@ import { verifyAssessment, verifyClaim, verifyConfirmations } from '../../shared
 import { questionFingerprint, reviewState, sceneFingerprint } from '../../shared/storage/selfStudy.js';
 import { checkLabel, checkState, CLAIM_KINDS, confirmProblem, problemFingerprint, recordCheck } from '../../shared/storage/machineCheck.js';
 import { SourceFigure } from './SelfStudySources.jsx';
+import { displayableImage, LEGACY_IMAGE_LABEL } from '../../shared/storage/userImage.js';
 import MathText from '../../shared/math/MathText.jsx';
 import {
   assessmentSummary, emptyHistory, historyWriter, leaveGuard, learnScenes, learnVersion, loadHistory, moveTo, needsLeaveWarning, openHint, openSolution, proofBindsQuestion, questionHistory, resolvePosition, saveNotice, submitAttempt, visibleBlocks,
@@ -12,6 +13,19 @@ import './selfStudy.css';
 
 const messageOf = error => error?.message || 'Có lỗi không xác định.';
 const STAGE_TEXT = { visual: 'Trực quan', definition: 'Định nghĩa / công thức', example: 'Ví dụ có hướng dẫn', practice: 'Luyện cơ bản', application: 'Vận dụng', advanced: 'Nâng cao (tùy chọn)' };
+
+/** A picture carried over from an old Bài giảng (#75). Shown only if it passes the validator; never presented as a checked source figure. */
+function UserImage({ block }) {
+  const [broken, setBroken] = useState(false);
+  const src = React.useMemo(() => displayableImage(block), [block]);
+  if (!src || broken) return <p className="ss-error" role="alert">Ảnh từ Bài giảng cũ không hợp lệ hoặc không đọc được nên không hiển thị. Ảnh vẫn nằm trong Bài giảng gốc.</p>;
+  return (
+    <figure className="ss-user-image">
+      <img src={src} alt={block.image.alt || 'Ảnh từ Bài giảng cũ (không có mô tả)'} width={block.image.width} height={block.image.height} onError={() => setBroken(true)} />
+      <figcaption className="ss-note">{LEGACY_IMAGE_LABEL}</figcaption>
+    </figure>
+  );
+}
 
 function Block({ block }) {
   if (block.kind === 'text') return <p><MathText text={block.text} /></p>;
@@ -29,6 +43,7 @@ function Block({ block }) {
     );
   }
   if (block.kind === 'pending_source') return <p className="ss-note" role="status">{`Phần này chờ đối chiếu hình nguồn (${block.figure_name}) nên chưa hiển thị. Các phần khác vẫn học được.`}</p>;
+  if (block.kind === 'user_image') return <UserImage block={block} />;
   if (block.kind === 'visual') return <p className="ss-note">Hình toán ({block.visual.kind}) sẽ hiển thị ở bản kế tiếp.</p>;
   return null;
 }

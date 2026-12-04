@@ -6,20 +6,27 @@ import { buildSelfStudyBackup } from './selfStudy.js';
 import { saveSelfStudyLesson } from './selfStudyStore.js';
 import { convertLegacyProjectToV3, loadLesson } from './lessonProject.js';
 import { loadProject } from './projectStore.js';
-import { convertLessonToSelfStudy } from './legacyLesson.js';
+import { collectV2Images, convertLessonToSelfStudy } from './legacyLesson.js';
 
 /** Builds the converted record and its report without saving anything (a preview the person can read first). */
 export async function previewConversion({ projectId, legacy = false }) {
   let lesson;
   let notices = [];
+  let options = {};
   if (legacy) {
-    const converted = convertLegacyProjectToV3(await loadProject(projectId)); // in memory only: the v2 record stays as it is
+    // In memory only: the v2 record stays as it is. Every deck slide gets a stable id first so each raster field of the
+    // old slide (which `convertLegacyProjectToV3` drops, and whose order it changes) can be put back on its own Cảnh (#75).
+    const original = await loadProject(projectId);
+    const withIds = structuredClone(original);
+    const slideIds = (withIds.deck?.slides ?? []).map((slide, at) => { slide.slide_id ||= `v2-slide-${at + 1}`; return slide.slide_id; });
+    const converted = convertLegacyProjectToV3(withIds);
     lesson = converted.lesson;
     notices = [converted.noticeMessage];
+    options = { v2Images: collectV2Images(withIds, slideIds), v2ProjectId: original.project_id };
   } else {
     lesson = await loadLesson(projectId);
   }
-  const { record, report } = convertLessonToSelfStudy(lesson);
+  const { record, report } = await convertLessonToSelfStudy(lesson, options);
   return { record, report: { ...report, notices } };
 }
 
