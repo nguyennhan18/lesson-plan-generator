@@ -8,7 +8,9 @@ import hashlib
 import io
 import json
 import os
+import threading
 import uuid
+from collections import defaultdict
 from pathlib import Path
 
 from PIL import Image
@@ -62,15 +64,22 @@ def _write_meta(folder, meta):
 
 
 class _Assets:
-    def __init__(self, folder):
-        self.folder, self.index = folder / "assets", {}
+    """Append-only store of one source. `created` lets a failed extraction remove exactly what it wrote and nothing else."""
+
+    def __init__(self, folder, index=None):
+        self.folder, self.index, self.created = folder / "assets", dict(index or {}), []
         self.folder.mkdir(parents=True, exist_ok=True)
 
     def add(self, data, media_type):
         asset_id = uuid.uuid4().hex
         (self.folder / asset_id).write_bytes(data)
+        self.created.append(asset_id)
         self.index[asset_id] = {"media_type": media_type, "sha256": hashlib.sha256(data).hexdigest()}
         return asset_id
+
+    def discard(self):
+        for asset_id in self.created:
+            (self.folder / asset_id).unlink(missing_ok=True)
 
 
 def _image_media(data):
@@ -112,20 +121,21 @@ def _extract(content, fmt, warnings):
     return result, pdf, sha
 
 
-def import_source(owner, filename, content):
-    extension = os.path.splitext(filename or "")[1].lower()
-    if extension not in FORMATS:
-        raise UnsupportedSource("Chỉ nhập được DOCX, PPTX hoặc PDF có lớp văn bản.")
-    fmt, digest = FORMATS[extension], hashlib.sha256(content).hexdigest()
-    source_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"lessonai-source:{hashlib.sha256(owner.encode()).hexdigest()[:32]}:{digest}"))
-    folder = _folder(owner, source_id)
-    if (folder / "meta.json").exists():  # same file again: the same source, with whatever the person already resolved
-        return _meta(owner, source_id)["response"]
+# Bump when extraction changes what a source yields (the same file then gets extracted again, see `_reextract`).
+EXTRACTION_VERSION = 1
+_LOCKS, _LOCKS_GUARD = defaultdict(threading.Lock), threading.Lock()
+
+
+def _lock_for(source_id):
+    with _LOCKS_GUARD:
+        return _LOCKS[source_id]
+
+
+def _build(source_id, digest, fmt, display_name, content, assets, original_id=None, old_units=None, old_refs=None):
+    """(response, page_count, fingerprints) of one extraction of `content`. Assets are appended, never replaced."""
     warnings = []
     extracted, pdf, pdf_sha = _extract(content, fmt, warnings)
-    folder.mkdir(parents=True, exist_ok=True)
-    assets = _Assets(folder)
-    original_id = assets.add(content, MEDIA[fmt])
+    original_id = original_id or assets.add(content, MEDIA[fmt])
     snapshot = None
     if pdf and fmt != "pdf_text":
         snapshot = {"asset_id": assets.add(pdf, "application/pdf"), "sha256": pdf_sha, "renderer": "LibreOffice", "renderer_version": renderer_version()}
@@ -138,23 +148,168 @@ def import_source(owner, filename, content):
             stream = io.BytesIO()
             document[number - 1].render(scale=PAGE_SCALE).to_pil().save(stream, "PNG")
             pages[number] = assets.add(stream.getvalue(), "image/png")
-    references = []
+    references, fingerprints = [], {}
     for figure in extracted["figures"]:
         data = figure["image"] or figure["crop_png"]
         crop = None
         if data and figure["box"]:
             crop = {"asset_id": assets.add(data, _image_media(data)), **figure["box"]}
+        ref_id = str(uuid.uuid4())
+        fingerprints[ref_id] = {"image_sha256": hashlib.sha256(figure["image"]).hexdigest() if figure["image"] else None}
         references.append({
-            "ref_id": str(uuid.uuid4()), "source_id": source_id, "original_sha256": digest, "figure_kind": figure["figure_kind"],
+            "ref_id": ref_id, "source_id": source_id, "original_sha256": digest, "figure_kind": figure["figure_kind"],
             "locator": figure["locator"], "candidates": [_candidate(digest, c, pages) for c in figure["candidates"]], "crop": crop, "page_asset_id": pages.get(figure["page_index"]),
             "condition_locators": [], "status": figure["status"], "reason": figure["reason"], "nearby_text": figure["nearby_text"],
         })
     units = [{**unit, "unit_id": str(uuid.uuid4())} for unit in extracted["units"]]
-    response = {"source": {"source_id": source_id, "content_sha256": digest, "format": fmt, "display_name": os.path.basename(filename),
+    response = {"source": {"source_id": source_id, "content_sha256": digest, "format": fmt, "display_name": display_name,
                            "original_asset_id": original_id, "render_snapshot": snapshot},
                 "references": references, "units": units, "warnings": warnings + extracted["warnings"]}
-    _write_meta(folder, {"response": response, "assets": assets.index, "page_count": extracted["page_count"]})
-    return response
+    return response, extracted["page_count"], fingerprints
+
+
+def import_source(owner, filename, content):
+    extension = os.path.splitext(filename or "")[1].lower()
+    if extension not in FORMATS:
+        raise UnsupportedSource("Chỉ nhập được DOCX, PPTX hoặc PDF có lớp văn bản.")
+    fmt, digest = FORMATS[extension], hashlib.sha256(content).hexdigest()
+    source_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"lessonai-source:{hashlib.sha256(owner.encode()).hexdigest()[:32]}:{digest}"))
+    folder = _folder(owner, source_id)
+    with _lock_for(source_id):  # two imports of one file never extract or write at once
+        if (folder / "meta.json").exists():  # same file again: the same source, with whatever the person already resolved
+            meta = _meta(owner, source_id)
+            if meta.get("extraction_version", 0) >= EXTRACTION_VERSION:
+                return meta["response"]
+            return _reextract(owner, source_id, meta, content)
+        folder.mkdir(parents=True, exist_ok=True)
+        assets = _Assets(folder)
+        response, page_count, fingerprints = _build(source_id, digest, fmt, os.path.basename(filename), content, assets)
+        _write_meta(folder, {"response": response, "assets": assets.index, "page_count": page_count, "fingerprints": fingerprints, "extraction_version": EXTRACTION_VERSION})
+        return response
+
+
+# ---------------------------------------------------------------- extracting a stored source again (#95)
+
+REEXTRACT_NOTE = "Nguồn được trích xuất lại bằng bản mới nên xác nhận cũ của hình này không được giữ; hãy đối chiếu lại."
+SAME_REGION_IOU = 0.9      # necessary, never sufficient
+SAME_PICTURE_BITS = 20     # of 256: how far a re-cut region may differ from the one the person confirmed
+
+
+def _iou(a, b):
+    left, top = max(a["x"], b["x"]), max(a["y"], b["y"])
+    right, bottom = min(a["x"] + a["width"], b["x"] + b["width"]), min(a["y"] + a["height"], b["y"] + b["height"])
+    inter = max(0.0, right - left) * max(0.0, bottom - top)
+    union = a["width"] * a["height"] + b["width"] * b["height"] - inter
+    return inter / union if union > 0 else 0.0
+
+
+def _ahash(data):
+    try:
+        image = Image.open(io.BytesIO(data)).convert("L").resize((16, 16))
+    except Exception:
+        return None
+    pixels = list(image.tobytes())
+    mean = sum(pixels) / len(pixels)
+    return [value > mean for value in pixels]
+
+
+def _same_picture(old_bytes, new_bytes):
+    old, new = _ahash(old_bytes), _ahash(new_bytes)
+    return old is not None and new is not None and sum(x != y for x, y in zip(old, new)) <= SAME_PICTURE_BITS
+
+
+def _asset_bytes(folder, asset_id):
+    try:
+        return (folder / "assets" / asset_id).read_bytes()
+    except OSError:
+        return None
+
+
+def _box(crop):
+    return {key: crop[key] for key in ("x", "y", "width", "height")}
+
+
+def _keeps_resolved(folder, old, new, old_fingerprint, new_fingerprint, source_format, page_count, snapshot_asset_id, assets):
+    """The refreshed fields when the figure, its place, its region and its conditions are all still the same; None otherwise.
+    Anything unclear returns None and the person looks again. This never makes a figure `resolved` the person did not confirm."""
+    if old["status"] != "resolved" or not old["locator"] or not old["crop"]:
+        return None
+    if old_fingerprint.get("image_sha256") and old_fingerprint["image_sha256"] != new_fingerprint.get("image_sha256"):
+        return None  # the picture is not the one that was confirmed
+    kind = "slide" if source_format == "pptx" else "page"
+    if any(not _valid_locator(loc, kind, page_count) for loc in old["condition_locators"]):
+        return None  # the place the conditions were linked to is gone
+    old_crop = _asset_bytes(folder, old["crop"]["asset_id"])
+    if old_crop is None:
+        return None
+    if new["locator"] and new["crop"]:
+        if (new["locator"]["kind"], new["locator"]["index"]) != (old["locator"]["kind"], old["locator"]["index"]):
+            return None
+        if _iou(_box(old["crop"]), _box(new["crop"])) < SAME_REGION_IOU or not _same_picture(old_crop, _asset_bytes(folder, new["crop"]["asset_id"]) or b""):
+            return None
+        return {"locator": new["locator"], "crop": new["crop"], "page_asset_id": new["page_asset_id"], "candidate_id": None}
+    matches = [c for c in new["candidates"] if c.get("box") and c["index"] == old["locator"]["index"] and _iou(_box(old["crop"]), c["box"]) >= SAME_REGION_IOU]
+    if len(matches) != 1 or not snapshot_asset_id:
+        return None  # no such place, or several: not sure which one it was
+    chosen = matches[0]
+    try:
+        crop = _cut_region(folder, snapshot_asset_id, chosen, assets)
+    except PositionUnresolved:
+        return None
+    if not _same_picture(old_crop, _asset_bytes(folder, crop["asset_id"]) or b""):
+        return None
+    return {"locator": {"kind": "page", "index": chosen["index"], "snapshot_sha256": chosen["snapshot_sha256"]}, "crop": crop,
+            "page_asset_id": chosen.get("page_asset_id"), "candidate_id": chosen["candidate_id"]}
+
+
+def _reextract(owner, source_id, meta, content):
+    """Extract a stored source again with the current code. All or nothing: any failure returns the stored source unchanged with a notice.
+    Old assets (render snapshot, crops, pages) stay where they are: a Bài học that copied their ids keeps opening them."""
+    folder = _folder(owner, source_id)
+    old = meta["response"]
+    assets = _Assets(folder, meta["assets"])
+    try:
+        source = old["source"]
+        response, page_count, fingerprints = _build(source_id, source["content_sha256"], source["format"], source["display_name"], content, assets, original_id=source["original_asset_id"])
+        snapshot = response["source"]["render_snapshot"]
+        if source["render_snapshot"] and not snapshot:
+            raise RenderUnavailable("không dựng lại được bản hiển thị trang")
+        old_refs, new_refs = old["references"], response["references"]
+        aligned = len(old_refs) == len(new_refs) and all(o["figure_kind"] == n["figure_kind"] and o["nearby_text"] == n["nearby_text"] for o, n in zip(old_refs, new_refs))
+        claims, kept, refs, kept_fingerprints = {}, 0, [], {}
+        for at, new in enumerate(new_refs):
+            if not aligned:  # the two lists do not line up with each other: nothing is trusted
+                refs.append(new)
+                kept_fingerprints[new["ref_id"]] = fingerprints[new["ref_id"]]
+                continue
+            previous = old_refs[at]
+            new_fingerprint = fingerprints[new["ref_id"]]
+            kept_fingerprints[previous["ref_id"]] = new_fingerprint
+            new = {**new, "ref_id": previous["ref_id"]}
+            outcome = _keeps_resolved(folder, previous, new, meta.get("fingerprints", {}).get(previous["ref_id"], {}), new_fingerprint, source["format"], page_count,
+                                      snapshot["asset_id"] if snapshot else None, assets)
+            if outcome:
+                new = {**new, "locator": outcome["locator"], "crop": outcome["crop"], "page_asset_id": outcome["page_asset_id"],
+                       "candidates": new["candidates"] if outcome["candidate_id"] else [], "condition_locators": previous["condition_locators"], "status": "resolved", "reason": None}
+                if outcome["candidate_id"]:
+                    claims[outcome["candidate_id"]] = new["ref_id"]
+                kept += 1
+            elif previous["status"] == "resolved":
+                new = {**new, "reason": f'{REEXTRACT_NOTE} {new["reason"] or ""}'.strip()}
+            refs.append(new)
+        response["references"] = refs
+        if len(old["units"]) == len(response["units"]) and all(o["kind"] == n["kind"] for o, n in zip(old["units"], response["units"])):
+            response["units"] = [{**n, "unit_id": o["unit_id"]} for o, n in zip(old["units"], response["units"])]  # the same text keeps its identity
+        review = sum(1 for ref in old_refs if ref["status"] == "resolved") - kept
+        response["warnings"] = [*response["warnings"], f"source_reextracted: Nguồn được trích xuất lại (bản {meta.get('extraction_version', 0)} → {EXTRACTION_VERSION}): "
+                                f"{kept} hình đã đối chiếu được giữ nguyên, {review} hình cần đối chiếu lại. Bài học đã tạo không bị đổi."]
+        previous_runs = [*meta.get("previous_extractions", []), {"version": meta.get("extraction_version", 0), "render_snapshot": source["render_snapshot"]}]
+        _write_meta(folder, {"response": response, "assets": assets.index, "page_count": page_count, "claims": claims, "fingerprints": kept_fingerprints,
+                             "extraction_version": EXTRACTION_VERSION, "previous_extractions": previous_runs})
+        return response
+    except Exception as error:  # zero-fallback: the stored source stays exactly as it was
+        assets.discard()
+        return {**old, "warnings": [*old["warnings"], f"source_reextract_failed: Không trích xuất lại được nguồn ({str(error) or error.__class__.__name__}); đang dùng bản trích xuất cũ."]}
 
 
 def read_asset(owner, source_id, asset_id):
@@ -169,12 +324,11 @@ def _valid_locator(locator, kind, page_count):
     return bool(locator) and locator["kind"] == kind and 1 <= locator["index"] and (page_count is None or locator["index"] <= page_count)
 
 
-def _cut_region(owner, source_id, meta, candidate):
+def _cut_region(folder, snapshot_asset_id, candidate, assets):
     """The crop of a candidate, cut by the server from the stored render of this very file. Nothing the client sent is used."""
-    snapshot = meta["response"]["source"]["render_snapshot"]
     try:
         import pypdfium2 as pdfium
-        pdf, _ = read_asset(owner, source_id, snapshot["asset_id"])
+        pdf = (folder / "assets" / snapshot_asset_id).read_bytes()
         page = pdfium.PdfDocument(pdf)[candidate["index"] - 1].render(scale=PAGE_SCALE).to_pil()
         box = candidate["box"]
         left, top = round(box["x"] * page.width), round(box["y"] * page.height)
@@ -183,11 +337,7 @@ def _cut_region(owner, source_id, meta, candidate):
         region.save(stream, "PNG")
     except Exception as error:  # zero-fallback: no page, no crop
         raise PositionUnresolved("Không cắt được vùng từ bản hiển thị đã lưu của tài liệu này.") from error
-    data = stream.getvalue()
-    asset_id = uuid.uuid4().hex
-    (_folder(owner, source_id) / "assets" / asset_id).write_bytes(data)
-    meta["assets"][asset_id] = {"media_type": "image/png", "sha256": hashlib.sha256(data).hexdigest()}
-    return {"asset_id": asset_id, **candidate["box"]}
+    return {"asset_id": assets.add(stream.getvalue(), "image/png"), **candidate["box"]}
 
 
 def _choose_candidate(owner, source_id, meta, stored, candidate_id):
@@ -202,7 +352,9 @@ def _choose_candidate(owner, source_id, meta, stored, candidate_id):
     claims = meta.setdefault("claims", {})
     if claims.get(candidate_id, stored["ref_id"]) != stored["ref_id"]:
         raise PositionUnresolved("Vùng này đã được gắn cho một hình khác của tài liệu.")
-    crop = _cut_region(owner, source_id, meta, candidate)
+    assets = _Assets(_folder(owner, source_id), meta["assets"])
+    crop = _cut_region(_folder(owner, source_id), snapshot["asset_id"], candidate, assets)
+    meta["assets"] = assets.index
     for taken in [key for key, ref_id in claims.items() if ref_id == stored["ref_id"]]:
         del claims[taken]
     claims[candidate_id] = stored["ref_id"]

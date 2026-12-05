@@ -37,7 +37,7 @@ Lệnh: `import_source(owner, tên, byte)` (đường nhập thật, LibreOffice
 - Render mỗi tệp PPTX lớn mất ~35 s (một lần, cache theo SHA-256).
 - Không có mẫu PDF có vector đồ thị cần tách; không kiểm quét/OCR (ngoài phạm vi #62).
 
-- Nhập lại cùng một tệp trả bản đã lưu (định danh theo owner + SHA-256). Nguồn DOCX đã nhập **trước** bản sửa này giữ kết quả cũ (ảnh chưa định vị, công thức nhúng báo rõ) cho đến khi xóa thư mục nguồn của owner; chưa có thao tác nhập lại có chủ đích (cần quyết định riêng).
+- Nhập lại cùng một tệp trả bản đã lưu (định danh theo owner + SHA-256). Nguồn DOCX đã nhập **trước** bản sửa này giữ kết quả cũ (ảnh chưa định vị, công thức nhúng báo rõ) cho đến khi nhập lại: #95 trích xuất lại nguồn bản cũ khi nhập cùng tệp (mục cuối).
 
 ## Trạng thái AC của #77
 - AC01 (trích và truy nguồn): đạt trên bốn tệp thật, với giới hạn trên. AC02 (phân trang, một vị trí xác định + một ca nhiều vị trí): đạt (01 xác định; 02 nhiều vị trí). AC03 (evidence thật): có DOCX ảnh/OLE, DOCX ảnh lặp, PDF có hình, PPTX vector; **ghi nhận quyền dùng chưa đầy đủ** nên giữ #77 mở chờ chủ dự án xác nhận quyền dùng và kỳ vọng trục/nhãn/điều kiện từng hình. AC04: công thức, bảng có trạng thái rõ/chưa rõ; công thức ảnh trong PDF và vector chưa rõ như mô tả trên.
@@ -65,3 +65,22 @@ Chạy qua HTTP thật (`TestClient`, owner đã ghi danh, LibreOffice 26.8.0.3)
 | 03 PDF | hình chọn: `resolved` sau xác nhận; đơn vị văn bản: 22 `unclear`, 1 `clear` (#94). |
 
 Lưu ý: ở tệp 02 tôi chọn ứng viên theo thứ tự xuất hiện chỉ để thử cơ chế; hệ thống không tự suy ra vị trí, và việc ứng viên thứ k ứng với vị trí thứ k trong tài liệu chưa được xác nhận bởi người. Đối chiếu của giáo viên (kỳ vọng từng hình) vẫn thiếu nên **AC03 của #77 giữ MISSING**; **AC05 của #75 giữ MISSING** (không có Bài giảng v2/v3 ẩn danh). Chưa thử trên trình duyệt với corpus thật (chỉ HTTP); e2e dùng tệp tổng hợp.
+
+
+## #95 — Trích xuất lại nguồn đã nhập (2026-12-05)
+
+**Kiểm thử.** `test_self_study_sources.py` 35 passed (LibreOffice thật). Sáu test mới: nguồn hiện tại không trích xuất lại; nguồn cũ trích xuất lại và giữ hình tương đương, snapshot và vùng cũ vẫn mở được; bảy lỗi tiêm riêng lẻ (vùng lệch, điểm ảnh vùng khác, dấu vân tay hình, căn cứ điều kiện, trang, chữ lân cận, mất hình) đều đưa hình về `needs_*_review`; trích xuất thất bại giữ nguyên bản cũ và báo `source_reextract_failed`; hai lượt nhập đồng thời chỉ trích xuất một lần; nguồn PDF được trích xuất lại, trạng thái trang mới và hình `resolved` giữ nguyên. Kiểm đột biến: bỏ lần lượt kiểm IoU, kiểm ảnh của vùng, kiểm dấu vân tay và khóa thì mỗi test tương ứng đỏ.
+
+**Trên corpus thật** (HTTP `TestClient`, LibreOffice thật, không LLM; xác nhận điều kiện mọi hình có vị trí, hạ `extraction_version` về 0 rồi nhập lại cùng tệp; chạy cả khi có và không có `fingerprints`, kết quả như nhau):
+
+| Tệp | Trước → sau |
+|---|---|
+| 01 DOCX | 6 `resolved` → 6 `resolved` |
+| 02 DOCX ảnh lặp | 14 `resolved` → 14 `resolved` |
+| 03 PDF | 377 đơn vị `resolved` → 377 `resolved` |
+| 04 PPTX | 73 `resolved` → 71 `resolved` + 2 `needs_condition_review`; 13 vector chưa xác định vùng (script đã bấm xác nhận nhưng chưa thể `resolved`) về `needs_location_review` theo trích xuất mới |
+
+Cả bốn tệp đều có cảnh báo `source_reextracted`. Hai hình của tệp 04 bị yêu cầu đối chiếu lại là ảnh raster trên slide 1, nơi có 4 ảnh raster cùng chữ lân cận; quy tắc cho hình mơ hồ cố ý không giữ. Tôi chưa phân tích từng hình để biết vì sao chỉ hai trong bốn.
+
+**Giới hạn.** Ngưỡng IoU 0,9 và Hamming 20 đặt theo ca tổng hợp và bốn tệp này, chưa kiểm trên tài liệu giáo viên khác. Nguồn bản cũ không có `fingerprints` nên dựa vào so ảnh vùng. Danh sách ứng viên vẫn chỉ hiển thị trang và vùng. Bài học đã tạo không bị đổi nhưng chưa có test với Bài học thật tham chiếu snapshot (chỉ kiểm asset cũ còn mở được). **AC03 của #77 và AC05 của #75 vẫn MISSING**; #94 giữ thuật toán, ngưỡng còn tạm thời và đang chờ thêm PDF Toán thật (không OCR, không dependency mới).
+

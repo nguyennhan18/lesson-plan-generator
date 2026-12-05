@@ -362,6 +362,204 @@ def test_pdf_repeated_icons_standalone_logos_and_large_figures_are_not_taken_for
     assert [unit["status"] for unit in page_units(pdf_from(build))] == ["clear", "clear", "clear"]
 
 
+# ---------------------------------------------------------------- #95: re-extract an already imported source
+
+import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+from lessonai.core.signing import config_dir
+from lessonai.services.self_study import sources as sources_service
+
+
+def meta_path():
+    return next((config_dir() / "self_study_sources").rglob("meta.json"))
+
+
+def load_meta():
+    return json.loads(meta_path().read_text(encoding="utf-8"))
+
+
+def store_meta(meta):
+    meta_path().write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+
+
+def downgrade(keep_fingerprints=False):
+    """What a source stored before #95 looks like: no extraction_version (and no figure fingerprints)."""
+    meta = load_meta()
+    meta.pop("extraction_version", None)
+    if not keep_fingerprints:
+        meta.pop("fingerprints", None)
+    store_meta(meta)
+
+
+def asset_files():
+    return sorted(path.name for path in (meta_path().parent / "assets").iterdir())
+
+
+def resolved_twins(client):
+    """TWINS imported, with one located figure resolved, one twin resolved by candidate, the other twin only chosen."""
+    body = upload(client, "giong-nhau.docx", TWINS).json()
+    located = next(r for r in body["references"] if r["locator"])
+    twins_ = [r for r in body["references"] if not r["locator"]]
+    assert resolve_with_plain(client, body, located, conditions_confirmed=True).json()["status"] == "resolved"
+    assert resolve_with(client, body, twins_[0], twins_[0]["candidates"][0]["candidate_id"], conditions_confirmed=True).json()["status"] == "resolved"
+    assert resolve_with(client, body, twins_[1], twins_[1]["candidates"][1]["candidate_id"]).json()["status"] == "needs_condition_review"
+    return body, located, twins_
+
+
+def resolve_with_plain(client, body, ref, **extra):
+    return client.post(f"{BASE}/sources/{body['source']['source_id']}/resolve", json={
+        "request_id": str(uuid.uuid4()), "original_sha256": body["source"]["content_sha256"], "reference": ref, **extra})
+
+
+def statuses(body):
+    return {ref["ref_id"]: ref["status"] for ref in body["references"]}
+
+
+@needs_soffice
+def test_a_current_source_is_not_extracted_again(monkeypatch):
+    client = enrolled()
+    upload(client, "giong-nhau.docx", TWINS)
+    calls = []
+    original = sources_service._extract
+    monkeypatch.setattr(sources_service, "_extract", lambda *args: calls.append(1) or original(*args))
+    again = upload(client, "giong-nhau.docx", TWINS).json()
+    assert calls == [] and not any(w.startswith("source_reextract") for w in again["warnings"])
+    assert load_meta()["extraction_version"] == sources_service.EXTRACTION_VERSION
+
+
+@needs_soffice
+def test_an_old_source_is_extracted_again_keeping_equivalent_resolved_figures_and_the_old_snapshot():
+    client = enrolled()
+    body, located, twins_ = resolved_twins(client)
+    old_meta = load_meta()
+    old_snapshot = body["source"]["render_snapshot"]["asset_id"]
+    old_crops = [r["crop"]["asset_id"] for r in body["references"] if r["crop"]]
+    downgrade()
+    again = upload(client, "giong-nhau.docx", TWINS).json()
+    assert [r["ref_id"] for r in again["references"]] == [r["ref_id"] for r in body["references"]]  # the same figures keep their identity
+    after = statuses(again)
+    assert after[located["ref_id"]] == "resolved" and after[twins_[0]["ref_id"]] == "resolved"
+    assert after[twins_[1]["ref_id"]] == "needs_location_review"  # only chosen, never confirmed: the choice is not carried over
+    kept = next(r for r in again["references"] if r["ref_id"] == twins_[0]["ref_id"])
+    assert kept["locator"]["index"] == 1 and kept["crop"] and kept["locator"]["snapshot_sha256"] == again["source"]["render_snapshot"]["sha256"]
+    assert any(w.startswith("source_reextracted") for w in again["warnings"])
+    meta = load_meta()
+    assert meta["extraction_version"] == sources_service.EXTRACTION_VERSION
+    assert set(old_meta["assets"]) <= set(meta["assets"])  # nothing of the old extraction is overwritten or dropped
+    assert meta["previous_extractions"][0]["render_snapshot"]["asset_id"] == old_snapshot
+    for asset in [old_snapshot, *old_crops]:  # a Bài học that copied these ids still opens them
+        assert client.get(f"{BASE}/sources/{body['source']['source_id']}/assets/{asset}").status_code == 200
+    assert resolve_with(client, again, kept, twins_[0]["candidates"][1]["candidate_id"]).status_code == 422  # and the claim on the kept region survived
+
+
+def _tamper(kind, ref_id):
+    meta = load_meta()
+    ref = next(r for r in meta["response"]["references"] if r["ref_id"] == ref_id)
+    if kind == "box":
+        ref["crop"]["x"] = min(0.9, ref["crop"]["x"] + 0.05)
+    elif kind == "crop_pixels":
+        folder = meta_path().parent / "assets" / ref["crop"]["asset_id"]
+        folder.write_bytes(noisy_picture(42))
+    elif kind == "figure_fingerprint":
+        meta["fingerprints"][ref_id] = {"image_sha256": "0" * 64}
+    elif kind == "condition_locator":
+        ref["condition_locators"] = [{"kind": "page", "index": 99}]
+    elif kind == "page":
+        ref["locator"] = {**ref["locator"], "index": ref["locator"]["index"] + 1}
+    elif kind == "nearby_text":
+        ref["nearby_text"] = "đoạn khác hẳn"
+    elif kind == "missing_figure":
+        meta["response"]["references"] = [r for r in meta["response"]["references"] if r["ref_id"] != ref_id]
+    store_meta(meta)
+
+
+@needs_soffice
+@pytest.mark.parametrize("fault", ["box", "crop_pixels", "figure_fingerprint", "condition_locator", "page", "nearby_text", "missing_figure"])
+def test_a_resolved_figure_is_kept_only_when_everything_still_matches_otherwise_it_is_reviewed_again(fault):
+    client = enrolled()
+    body, located, twins_ = resolved_twins(client)
+    downgrade(keep_fingerprints=(fault == "figure_fingerprint"))
+    if fault == "figure_fingerprint":
+        meta = load_meta()
+        meta["fingerprints"] = {located["ref_id"]: {"image_sha256": "1" * 64}}  # the stored fingerprint of the figure differs from the file's
+        store_meta(meta)
+    else:
+        _tamper(fault, located["ref_id"])
+    again = upload(client, "giong-nhau.docx", TWINS).json()
+    moved = next((r for r in again["references"] if r["ref_id"] == located["ref_id"]), None)
+    if fault in ("nearby_text", "missing_figure"):
+        # the list no longer lines up with the file: nothing is trusted, not even the other resolved figure
+        assert all(r["status"] != "resolved" for r in again["references"])
+        return
+    assert moved["status"] in ("needs_condition_review", "needs_location_review") and "trích xuất lại" in (moved["reason"] or "")
+    assert statuses(again)[twins_[0]["ref_id"]] == "resolved"  # an equivalent, untouched figure is still kept
+
+
+@needs_soffice
+def test_a_failed_extraction_keeps_the_old_source_untouched_and_says_so(monkeypatch):
+    client = enrolled()
+    body, located, twins_ = resolved_twins(client)
+    downgrade()
+    before_meta, before_files = meta_path().read_text(encoding="utf-8"), asset_files()
+    stored = statuses({"references": load_meta()["response"]["references"]})
+    assert sorted(stored.values()) == ["needs_condition_review", "resolved", "resolved"]
+    original = sources_service._extract
+    for failure in ("raises", "renderer_missing", "cannot_write"):
+        if failure == "raises":
+            monkeypatch.setattr(sources_service, "_extract", lambda *args: (_ for _ in ()).throw(RuntimeError("boom")))
+        elif failure == "renderer_missing":
+            def degraded(content, fmt, warnings):
+                warnings.append("source_renderer_unavailable: không có LibreOffice")
+                return original(content, fmt, [])[0], None, None
+            monkeypatch.setattr(sources_service, "_extract", degraded)
+        else:
+            monkeypatch.setattr(sources_service, "_extract", original)
+            monkeypatch.setattr(sources_service, "_write_meta", lambda *args: (_ for _ in ()).throw(OSError("disk full")))
+        again = upload(client, "giong-nhau.docx", TWINS).json()
+        assert any(w.startswith("source_reextract_failed") for w in again["warnings"]), failure
+        assert statuses(again) == stored, failure  # the old answers, resolved ones included
+        assert meta_path().read_text(encoding="utf-8") == before_meta and asset_files() == before_files, failure  # nothing written, nothing orphaned
+
+
+@needs_soffice
+def test_two_imports_at_once_extract_a_source_exactly_once(monkeypatch):
+    import time
+    client = enrolled()
+    resolved_twins(client)
+    downgrade()
+    calls = []
+    original = sources_service._extract
+
+    def slow(*args):
+        calls.append(threading.get_ident())
+        time.sleep(0.5)  # widen the window in which the second import arrives
+        return original(*args)
+
+    monkeypatch.setattr(sources_service, "_extract", slow)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = [future.result().json() for future in [pool.submit(upload, client, "giong-nhau.docx", TWINS) for _ in range(2)]]
+    assert len(calls) == 1
+    assert statuses(first) == statuses(second)
+    meta = load_meta()
+    assert meta["extraction_version"] == sources_service.EXTRACTION_VERSION and len(meta["previous_extractions"]) == 1
+    assert asset_files() == sorted(meta["assets"])  # no half-written or duplicated assets
+
+
+@needs_soffice
+def test_a_pdf_source_is_extracted_again_with_new_page_statuses_and_resolved_figures_kept():
+    client = enrolled()
+    pdf, _ = office_render.render_pdf(paginated_docx()[0], ".docx")
+    body = upload(client, "giao-an.pdf", pdf).json()
+    figure = body["references"][1]
+    assert resolve_with_plain(client, body, figure, conditions_confirmed=True).json()["status"] == "resolved"
+    downgrade()
+    again = upload(client, "giao-an.pdf", pdf).json()
+    assert statuses(again)[figure["ref_id"]] == "resolved" and [u["unit_id"] for u in again["units"]] == [u["unit_id"] for u in body["units"]]
+    assert any(w.startswith("source_reextracted") for w in again["warnings"])
+
+
 # ---------------------------------------------------------------- API rules
 
 def test_bad_files_get_structured_errors_and_nothing_is_stored():

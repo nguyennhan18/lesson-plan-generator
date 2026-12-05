@@ -240,3 +240,14 @@ Bằng chứng crash trên SQLite, TTL/revoke trên phiên thật, dữ liệu v
 (`x`, `y`, `width`, `height` chuẩn hóa theo trang, gốc trên-trái). Mọi trường thêm đều tùy chọn: ứng viên đã lưu trước #72 (chỉ có trang) vẫn đọc được và chọn được theo trang,
 không có vùng nên không bao giờ `resolved`. Chỉ DOCX có ứng viên vùng; PPTX/PDF giữ hành vi cũ. Sau khi chọn, ứng viên được giữ để người dùng đổi lại;
 một vùng chỉ thuộc một hình trong cùng nguồn.
+
+
+### Trích xuất lại nguồn đã nhập (#95, chủ dự án duyệt 2026-12-05)
+
+`meta.json` của nguồn có `extraction_version` nội bộ (thiếu = 0; bản hiện tại `EXTRACTION_VERSION = 1`), cùng `fingerprints` (hình → SHA-256 ảnh), `claims` (ứng viên → hình) và `previous_extractions`. Không trường nào ra API: không đổi `api_contract.json`; thông báo đi qua `warnings` sẵn có.
+
+- Nhập lại đúng tệp đã lưu: bản hiện tại thì trả nguyên bản lưu và không trích xuất lại. Bản cũ thì trích xuất lại dưới khóa theo `source_id`; hai lượt nhập đồng thời chỉ trích xuất một lần.
+- **Không ghi đè, không xóa**: tài sản (`assets/`) chỉ thêm; snapshot và vùng cắt cũ vẫn mở được theo `asset_id` nên Bài học đã sao chép chúng không đổi. Kết quả cũ được xếp vào `previous_extractions`.
+- Hình `resolved` chỉ giữ nguyên khi **tất cả** đều đúng: danh sách hình khớp (số lượng, `figure_kind`, chữ lân cận), dấu vân tay ảnh đã lưu khớp, căn cứ điều kiện còn hợp lệ, cùng trang/slide, vùng IoU ≥ 0,9 (điều kiện cần, không đủ), ảnh của vùng giống (aHash 16×16, Hamming ≤ 20), và với hình mơ hồ chỉ có đúng một ứng viên mới khớp. Không chắc thì `needs_*_review` và ghi chú lý do. Lựa chọn chưa xác nhận điều kiện không được mang sang.
+- Thất bại: bản cũ nguyên vẹn, tài sản mới bị bỏ, cảnh báo `source_reextract_failed`. Thành công: `source_reextracted` nêu số hình giữ và số hình cần đối chiếu lại, kèm "Bài học đã tạo không bị đổi".
+
