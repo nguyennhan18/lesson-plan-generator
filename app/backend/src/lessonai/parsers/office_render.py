@@ -11,6 +11,9 @@ import tempfile
 from pathlib import Path
 
 RENDER_TIMEOUT_SEC = 90
+# A DOCX picture is located by comparing its pixels with the rendered page. LibreOffice's default export recompresses
+# pictures (JPEG, reduced resolution), so none would match (0 of 14 on the real corpus, #77). Lossless keeps the pixels.
+DOCX_PDF_FILTER = 'pdf:writer_pdf_Export:{"UseLosslessCompression":{"type":"boolean","value":"true"},"ReduceImageResolution":{"type":"boolean","value":"false"}}'
 
 
 class RenderUnavailable(RuntimeError):
@@ -40,7 +43,7 @@ def render_pdf(content, suffix):
         source = folder / f"source{suffix}"
         source.write_bytes(content)
         try:
-            subprocess.run([soffice, f"-env:UserInstallation={(folder / 'profile').as_uri()}", "--headless", "--convert-to", "pdf",
+            subprocess.run([soffice, f"-env:UserInstallation={(folder / 'profile').as_uri()}", "--headless", "--convert-to", DOCX_PDF_FILTER if suffix == ".docx" else "pdf",
                             "--outdir", str(folder), str(source)], check=True, capture_output=True, timeout=RENDER_TIMEOUT_SEC)
             pdf = (folder / "source.pdf").read_bytes()
         except (OSError, subprocess.SubprocessError) as error:

@@ -49,8 +49,18 @@ def _unit_status(text=None, rows=None):
     return "clear", None
 
 
-def _unit(kind, locator, text=None, rows=None):
+EMBEDDED_NOTE = "Có công thức hoặc đối tượng nhúng (ví dụ MathType) mà văn bản không đọc được; hãy đối chiếu với nguồn."
+
+
+def _embedded_objects(element):
+    """Equations Word stores as OLE objects or VML pictures carry no text: they must not make a unit look clear."""
+    return sum(1 for _ in element.iter(docx_qn("w:object"), docx_qn("w:pict")))
+
+
+def _unit(kind, locator, text=None, rows=None, embedded=0):
     status, reason = _unit_status(text, rows)
+    if embedded and status == "clear":
+        status, reason = "unclear", EMBEDDED_NOTE
     return {"kind": kind, "text": text if text is not None else "\n".join(" | ".join(row) for row in rows), "rows": rows, "locator": locator,
             "status": status, "reason": reason}
 
@@ -195,11 +205,12 @@ def extract_docx(content, pdf_bytes=None, pdf_sha256=None):
         if hasattr(item, "rows"):
             rows = _table_to_rows(item)
             if rows:
-                units.append(_unit("table", None, rows=rows))
+                units.append(_unit("table", None, rows=rows, embedded=_embedded_objects(item._tbl)))
         else:
             text = _get_docx_paragraph_text(item)
-            if text:
-                units.append(_unit("paragraph", None, text=text))
+            embedded = _embedded_objects(item._p)
+            if text or embedded:
+                units.append(_unit("paragraph", None, text=text, embedded=embedded))
     pictures = []
     for paragraph in document.element.body.iter(docx_qn("w:p")):
         text = "".join(node.text or "" for node in paragraph.iter(docx_qn("w:t")))[:120]

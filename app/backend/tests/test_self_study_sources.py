@@ -175,6 +175,36 @@ def test_docx_pages_come_from_the_render_one_match_is_located_and_a_repeated_ima
     assert outside.status_code == 422 and outside.json()["detail"]["code"] == "source_position_unresolved"
 
 
+def noisy_picture(seed):
+    """A photo-like picture: LibreOffice's default PDF export recompresses these (JPEG, reduced resolution), so their pixels change."""
+    import random
+    rng = random.Random(seed)
+    image = Image.new("RGB", (320, 200))
+    image.putdata([(rng.randrange(256), rng.randrange(256), rng.randrange(256)) for _ in range(320 * 200)])
+    stream = io.BytesIO()
+    image.save(stream, "PNG")
+    return stream.getvalue()
+
+
+@needs_soffice
+def test_real_docx_pictures_survive_the_render_so_they_are_located_or_listed_with_candidates():
+    """Regression from the real corpus (02_math12_duplicate.docx: 14 placements, 0 matched because the export recompressed them)."""
+    shared, unique = noisy_picture(1), noisy_picture(2)
+
+    def build(document):
+        for marker, data in (("P1", shared), ("P2", unique), ("P3", shared)):
+            if marker != "P1":
+                document.add_page_break()
+            document.add_paragraph(f"Trang {marker}").add_run().add_picture(io.BytesIO(data), width=Inches(3))
+
+    body = upload(enrolled(), "anh-that.docx", docx_bytes(build)).json()
+    refs = body["references"]
+    located = [r for r in refs if r["locator"]]
+    ambiguous = [r for r in refs if not r["locator"]]
+    assert len(located) == 1 and located[0]["locator"]["index"] == 2
+    assert len(ambiguous) == 2 and all([c["index"] for c in r["candidates"]] == [1, 3] for r in ambiguous)
+
+
 @needs_soffice
 def test_a_located_docx_figure_resolves_only_after_conditions_are_confirmed():
     content, _ = paginated_docx()
@@ -226,6 +256,34 @@ def test_formulas_and_tables_report_clear_or_unclear_with_the_reason():
 
 
 # ---------------------------------------------------------------- PDF
+
+def _with_embedded_equation(paragraph):
+    """What Word writes for a MathType equation: an OLE object with a picture preview, no text."""
+    from docx.oxml import parse_xml
+    paragraph._p.append(parse_xml('<w:r xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+                                  'xmlns:v="urn:schemas-microsoft-com:vml"><w:object><v:shape><v:imagedata/></v:shape></w:object></w:r>'))
+
+
+def test_embedded_equation_objects_are_never_reported_clear_nor_dropped():
+    """Regression from the real corpus (01_math12_complex.docx: 150 of 271 paragraphs held MathType objects and all read as clear)."""
+    def build(document):
+        document.add_paragraph("Đoạn thường, không công thức.")
+        _with_embedded_equation(document.add_paragraph("Cho hàm số"))
+        _with_embedded_equation(document.add_paragraph(""))  # an equation alone on its line
+        table = document.add_table(rows=1, cols=2)
+        table.cell(0, 0).text, table.cell(0, 1).text = "x", "y"
+        _with_embedded_equation(table.cell(0, 1).paragraphs[0])
+
+    body = upload(enrolled(), "mathtype.docx", docx_bytes(build)).json()
+    by_text = {unit["text"].strip(): unit for unit in body["units"] if unit["kind"] == "paragraph"}
+    assert by_text["Đoạn thường, không công thức."]["status"] == "clear"
+    marked = by_text["Cho hàm số"]
+    assert marked["status"] == "unclear" and "công thức" in marked["reason"] and "đối chiếu" in marked["reason"]
+    alone = [unit for unit in body["units"] if unit["kind"] == "paragraph" and not unit["text"].strip()]
+    assert len(alone) == 1 and alone[0]["status"] == "unclear"
+    [table] = [unit for unit in body["units"] if unit["kind"] == "table"]
+    assert table["status"] == "unclear" and "công thức" in table["reason"]
+
 
 def test_a_pdf_without_a_text_layer_is_refused_not_ocrd():
     stream = io.BytesIO()
