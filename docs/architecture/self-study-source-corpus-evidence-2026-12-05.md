@@ -37,6 +37,8 @@ Lệnh: `import_source(owner, tên, byte)` (đường nhập thật, LibreOffice
 - Render mỗi tệp PPTX lớn mất ~35 s (một lần, cache theo SHA-256).
 - Không có mẫu PDF có vector đồ thị cần tách; không kiểm quét/OCR (ngoài phạm vi #62).
 
+- Nhập lại cùng một tệp trả bản đã lưu (định danh theo owner + SHA-256). Nguồn DOCX đã nhập **trước** bản sửa này giữ kết quả cũ (ảnh chưa định vị, công thức nhúng báo rõ) cho đến khi xóa thư mục nguồn của owner; chưa có thao tác nhập lại có chủ đích (cần quyết định riêng).
+
 ## Trạng thái AC của #77
 - AC01 (trích và truy nguồn): đạt trên bốn tệp thật, với giới hạn trên. AC02 (phân trang, một vị trí xác định + một ca nhiều vị trí): đạt (01 xác định; 02 nhiều vị trí). AC03 (evidence thật): có DOCX ảnh/OLE, DOCX ảnh lặp, PDF có hình, PPTX vector; **ghi nhận quyền dùng chưa đầy đủ** nên giữ #77 mở chờ chủ dự án xác nhận quyền dùng và kỳ vọng trục/nhãn/điều kiện từng hình. AC04: công thức, bảng có trạng thái rõ/chưa rõ; công thức ảnh trong PDF và vector chưa rõ như mô tả trên.
 - Kỳ vọng đã xác minh chuyển cho #72: 01 hình hộp (trang 2), PDF 03 trang 18 (chóp S.ABCD), PPTX slide 6 (bảng biến thiên cần xác nhận điều kiện ngoài vùng cắt), 02 ảnh lặp (cần chọn vị trí).
