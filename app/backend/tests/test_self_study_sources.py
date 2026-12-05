@@ -303,6 +303,65 @@ def test_a_pdf_with_a_text_layer_keeps_page_text_and_page_images():
     assert any("PDF" in w for w in body["warnings"])
 
 
+# ---------------------------------------------------------------- #94: PDF text that lacks formulas drawn as pictures
+
+def tiny_picture(seed, size=(70, 32)):
+    """A distinct small picture, like a formula typeset as an image."""
+    import random
+    rng = random.Random(seed)
+    image = Image.new("RGB", size, "white")
+    draw = ImageDraw.Draw(image)
+    for _ in range(14):
+        draw.line([(rng.randrange(size[0]), rng.randrange(size[1])), (rng.randrange(size[0]), rng.randrange(size[1]))], fill="black", width=2)
+    stream = io.BytesIO()
+    image.save(stream, "PNG")
+    return stream.getvalue()
+
+
+def pdf_from(build):
+    pdf, _ = office_render.render_pdf(docx_bytes(build), ".docx")
+    return pdf
+
+
+def page_units(pdf_bytes):
+    return upload(enrolled(), f"{uuid.uuid4().hex}.pdf", pdf_bytes).json()["units"]
+
+
+@needs_soffice
+def test_pdf_page_with_distinct_small_pictures_inside_text_lines_is_unclear_not_clear():
+    """Regression from the real corpus (03_math12_text.pdf: 22 of 23 pages had formula pictures the text layer lacks, all read clear)."""
+    def build(document):
+        paragraph = document.add_paragraph("Cho hàm số ")
+        for seed in range(1, 5):
+            paragraph.add_run().add_picture(io.BytesIO(tiny_picture(seed)), width=Inches(0.45))
+            paragraph.add_run(" và ")
+        document.add_page_break()
+        document.add_paragraph("Trang hai chỉ có chữ, không có công thức dạng ảnh.")
+
+    first, second = page_units(pdf_from(build))
+    assert first["status"] == "unclear" and "công thức" in first["reason"] and "ảnh" in first["reason"] and "đối chiếu" in first["reason"]
+    assert second["status"] == "clear" and second["reason"] is None  # an independent page stays usable
+
+
+@needs_soffice
+def test_pdf_repeated_icons_standalone_logos_and_large_figures_are_not_taken_for_formulas():
+    icon = tiny_picture(99)
+
+    def build(document):
+        for at in range(5):  # the same bullet icon five times, inside text lines
+            paragraph = document.add_paragraph()
+            paragraph.add_run().add_picture(io.BytesIO(icon), width=Inches(0.3))
+            paragraph.add_run(f" Ý chính số {at + 1}")
+        document.add_page_break()
+        document.add_paragraph("Trang có logo đứng riêng")
+        document.add_paragraph().add_run().add_picture(io.BytesIO(tiny_picture(5)), width=Inches(0.5))  # alone on its own line
+        document.add_page_break()
+        paragraph = document.add_paragraph("Hình lớn trong dòng ")
+        paragraph.add_run().add_picture(io.BytesIO(noisy_picture(3)), width=Inches(2.5))
+
+    assert [unit["status"] for unit in page_units(pdf_from(build))] == ["clear", "clear", "clear"]
+
+
 # ---------------------------------------------------------------- API rules
 
 def test_bad_files_get_structured_errors_and_nothing_is_stored():

@@ -32,7 +32,7 @@ Lệnh: `import_source(owner, tên, byte)` (đường nhập thật, LibreOffice
 ## Giới hạn còn lại (ghi nhận, không sửa trong #77)
 
 - Ca nhiều vị trí chỉ liệt kê **trang** ứng viên; ảnh lặp nhiều lần trên cùng trang (02: `[1,1,1,1]`) không phân biệt được bằng trang. Người dùng chọn trang, chưa chọn vùng; ảnh mơ hồ không có vùng cắt nên chưa dùng được trong Cảnh (đúng hợp đồng). Cần quyết định của chủ dự án nếu muốn chọn theo vùng (đổi hợp đồng).
-- PDF 03: công thức là ảnh nhỏ (377 ảnh, diện tích trung vị ≈ 0,24% trang) nên mỗi ký hiệu thành một "hình" cần đối chiếu; lớp chữ không chứa công thức nhưng đơn vị vẫn `clear`. Hình vector trong PDF không được tách riêng (cảnh báo có sẵn). Chưa phân loại ảnh-công thức với ảnh-đồ thị.
+- PDF 03: công thức là ảnh nhỏ (377 ảnh, diện tích trung vị ≈ 0,24% trang) nên mỗi ký hiệu thành một "hình" cần đối chiếu. **Đã xử lý ở #94** (xem mục cuối): trang có ảnh nhỏ nằm trong dòng chữ thành `unclear`. Hình vector trong PDF không được tách riêng (cảnh báo có sẵn). Chưa phân loại ảnh-công thức với ảnh-đồ thị.
 - PPTX 04: nhiều `vector_group` là khung trang trí hoặc chữ (ví dụ khung "Bài giải"), không phải đồ thị; người đối chiếu loại bỏ. Công thức PPTX nằm trong chữ nên rõ ràng, nhưng bảng biến thiên là ảnh/vector nên cần xác nhận điều kiện.
 - Render mỗi tệp PPTX lớn mất ~35 s (một lần, cache theo SHA-256).
 - Không có mẫu PDF có vector đồ thị cần tách; không kiểm quét/OCR (ngoài phạm vi #62).
@@ -42,3 +42,12 @@ Lệnh: `import_source(owner, tên, byte)` (đường nhập thật, LibreOffice
 ## Trạng thái AC của #77
 - AC01 (trích và truy nguồn): đạt trên bốn tệp thật, với giới hạn trên. AC02 (phân trang, một vị trí xác định + một ca nhiều vị trí): đạt (01 xác định; 02 nhiều vị trí). AC03 (evidence thật): có DOCX ảnh/OLE, DOCX ảnh lặp, PDF có hình, PPTX vector; **ghi nhận quyền dùng chưa đầy đủ** nên giữ #77 mở chờ chủ dự án xác nhận quyền dùng và kỳ vọng trục/nhãn/điều kiện từng hình. AC04: công thức, bảng có trạng thái rõ/chưa rõ; công thức ảnh trong PDF và vector chưa rõ như mô tả trên.
 - Kỳ vọng đã xác minh chuyển cho #72: 01 hình hộp (trang 2), PDF 03 trang 18 (chóp S.ABCD), PPTX slide 6 (bảng biến thiên cần xác nhận điều kiện ngoài vùng cắt), 02 ảnh lặp (cần chọn vị trí).
+
+
+## #94 — PDF: trang có thể thiếu công thức dạng ảnh (2026-12-05)
+
+Quy tắc (không OCR, không schema mới): đơn vị trang là `unclear` khi trang có ít nhất một ảnh **nhỏ** (< 1% diện tích trang), **nằm trong dòng chữ** (chia sẻ ≥ 50% chiều cao của cái thấp hơn trong ảnh và dòng, cách chữ ≤ 2% bề rộng trang), và **không phải biểu tượng lặp** (cùng điểm ảnh ≥ 3 lần trên trang). Ảnh đứng riêng một dòng, hình lớn và biểu tượng lặp không tính. Trang không có dấu hiệu giữ `clear`.
+
+Kết quả trên `03_math12_text.pdf`: 22/23 trang `unclear`, chỉ trang 1 (bìa, chỉ ảnh lớn) `clear`. Đã nhìn trang 10: toàn công thức ảnh trong dòng và dòng riêng. Ngưỡng nhạy? Quét diện tích ảnh nhỏ 0,5%/1%/2% và số lần lặp 2/3/5: luôn 22/23 (kết quả không phụ thuộc ngưỡng trên mẫu này). Lần đầu tôi dùng quy tắc "chồng ≥ 50% chiều cao ảnh" và nó bỏ sót 6 trang vì phân số cao hơn dòng chữ (16/23); đã sửa và có trong test.
+
+Nguồn kiểm: **chỉ một PDF Toán có lớp chữ thật** (tệp 03). `SGK-Toan-12.pdf` trong kho dữ liệu dự án là bản quét (0 ký tự), nên không dùng được; PDF xuất của dự án (`export-fixture.pdf`) không có ảnh nhỏ → 7/7 `clear`. Ba ca đối chứng dựng bằng LibreOffice trong test: công thức ảnh trong dòng (unclear), biểu tượng lặp, logo đứng riêng, hình lớn (đều `clear`), và trang độc lập chỉ có chữ giữ `clear`. **Ngưỡng còn tạm thời**: cần thêm PDF Toán thật (ví dụ đề thi/giáo án có công thức Word xuất PDF) từ chủ dự án để xác nhận không bỏ sót công thức ảnh nằm riêng một dòng cạnh lề (khó phân biệt với logo) và không báo thừa ở tài liệu có biểu tượng không lặp.

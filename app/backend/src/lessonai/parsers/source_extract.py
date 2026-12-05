@@ -57,10 +57,10 @@ def _embedded_objects(element):
     return sum(1 for _ in element.iter(docx_qn("w:object"), docx_qn("w:pict")))
 
 
-def _unit(kind, locator, text=None, rows=None, embedded=0):
+def _unit(kind, locator, text=None, rows=None, embedded=0, note=EMBEDDED_NOTE):
     status, reason = _unit_status(text, rows)
     if embedded and status == "clear":
-        status, reason = "unclear", EMBEDDED_NOTE
+        status, reason = "unclear", note
     return {"kind": kind, "text": text if text is not None else "\n".join(" | ".join(row) for row in rows), "rows": rows, "locator": locator,
             "status": status, "reason": reason}
 
@@ -258,6 +258,32 @@ def extract_docx(content, pdf_bytes=None, pdf_sha256=None):
 
 # ---------------------------------------------------------------- PDF with a text layer
 
+# A PDF page whose text line holds small pictures may have formulas the text layer lacks. Only pictures that sit INSIDE a text line
+# and differ from each other count: a small picture on its own line, a large figure, or one icon repeated down the page
+# (bullets, logos) is not taken for a formula. Measured on one real Math PDF plus controls (docs/architecture/self-study-source-corpus-evidence-2026-12-05.md).
+SMALL_PICTURE_AREA = 0.01      # of the page
+SAME_LINE_OVERLAP = 0.5        # of the shorter of picture and line height that they share (a tall fraction still sits on its line)
+SAME_LINE_GAP = 0.02           # of the page width between picture and text
+DECORATION_REPEATS = 3         # the same pixels this many times on a page: an icon, not a formula
+PDF_FORMULA_NOTE = "Trang có ảnh nhỏ nằm trong dòng chữ (có thể là công thức dạng ảnh) mà lớp văn bản không chứa; hãy đối chiếu với trang gốc."
+
+
+def _inline_picture_count(page, textpage, width, height):
+    lines = [textpage.get_rect(index) for index in range(textpage.count_rects())]
+    seen = {}
+    for obj in page.get_objects(filter=[pdfium_raw.FPDF_PAGEOBJ_IMAGE]):
+        left, bottom, right, top = obj.get_bounds()
+        tall = top - bottom
+        if tall <= 0 or (right - left) * tall / (width * height) >= SMALL_PICTURE_AREA:
+            continue
+        if not any(min(top, line_top) - max(bottom, line_bottom) >= SAME_LINE_OVERLAP * min(tall, line_top - line_bottom) and max(line_left - right, left - line_right, 0) <= SAME_LINE_GAP * width
+                   for line_left, line_bottom, line_right, line_top in lines):
+            continue
+        key = _fingerprint(obj.get_bitmap().to_pil())
+        seen[key] = seen.get(key, 0) + 1
+    return sum(1 for count in seen.values() if count < DECORATION_REPEATS)
+
+
 def extract_pdf(content):
     try:
         pdf = pdfium.PdfDocument(content)
@@ -267,10 +293,10 @@ def extract_pdf(content):
     for number, page in enumerate(pdf, start=1):
         locator = {"kind": "page", "index": number}
         text = page.get_textpage().get_text_range().strip()
+        width, height = page.get_size()
         if text:
             any_text = True
-            units.append(_unit("paragraph", locator, text=text))
-        width, height = page.get_size()
+            units.append(_unit("paragraph", locator, text=text, embedded=_inline_picture_count(page, page.get_textpage(), width, height), note=PDF_FORMULA_NOTE))
         for obj in page.get_objects(filter=[pdfium_raw.FPDF_PAGEOBJ_IMAGE]):
             left, bottom, right, top = obj.get_bounds()
             stream = io.BytesIO()
