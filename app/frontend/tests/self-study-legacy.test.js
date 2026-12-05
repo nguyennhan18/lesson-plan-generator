@@ -129,3 +129,59 @@ test('hai tab cùng chuyển một bài: mỗi tab ra một bản sao riêng, kh
   assert.notEqual(saved[0].saved.lesson.lesson_id, saved[1].saved.lesson.lesson_id);
   assert.equal((await listSelfStudyLessons()).length, count + 2);
 });
+
+// --- #93: Cảnh di trú không vượt 12 block (giới hạn của Cảnh AI và API render); tách tại ranh giới nhóm, giữ thứ tự và nguồn ---
+function longLesson(elements, extra = {}) {
+  return normalizeLesson({
+    schema_version: 3, project_id: 'p-long', title: 'Bài dài',
+    outline: { items: [{ item_id: 'i1', activity: 'Hình thành kiến thức', kind: 'Kiến thức trọng tâm', title: 'Mục dài', points: [], slide_count: 1, minutes: 10, visuals: [
+      { visual_id: 'v1', kind: 'graph', origin: 'ai', status: 'proposed', data: { expression: 'x^2' } }], needs_review: false }] },
+    deck: { revision: 1, slides: [{ slide_id: 's1', item_id: 'i1', layout: 'Tiêu đề', notes: extra.notes ?? '', elements: [el('t', 'title', { text: 'Slide dài' }), ...elements] }] },
+    annotations: {}, polls: {},
+  });
+}
+const paragraphs = (count, from = 1) => Array.from({ length: count }, (_, at) => el(`p${from + at}`, 'paragraph', { text: `Đoạn ${from + at}` }));
+const textsOf = scenes => scenes.flatMap(scene => scene.blocks.filter(block => block.kind === 'text').map(block => block.text));
+
+test('#93: slide trên 12 block thành các Cảnh liền nhau ≤ 12 block, giữ thứ tự, không bỏ block, cùng Mục, vẫn Cần xem lại', async () => {
+  const source = longLesson(paragraphs(30));
+  const before = JSON.stringify(source);
+  const { record, report } = await convertLessonToSelfStudy(source);
+  assert.equal(JSON.stringify(source), before);
+  const scenes = activeVersion(record).scenes;
+  assert.ok(scenes.length > 1 && scenes.every(scene => scene.blocks.length <= 12));
+  assert.deepEqual(textsOf(scenes), paragraphs(30).map(element => element.text)); // đủ 30, đúng thứ tự
+  assert.deepEqual(scenes.map(scene => scene.title), scenes.map((_, at) => `Slide dài (${at + 1}/${scenes.length})`));
+  assert.ok(scenes.every(scene => scene.item_id === scenes[0].item_id && scene.origin === 'legacy' && scene.status === 'needs_review' && scene.confirmation === null));
+  assert.equal(new Set(scenes.map(scene => scene.scene_id)).size, scenes.length);
+  assert.equal(report.scenes, scenes.length);
+  assert.equal(report.blocks, 30);
+  assert.deepEqual(report.split.map(({ slide, parts, blocks }) => ({ slide, parts, blocks })), [{ slide: 'Slide dài', parts: scenes.length, blocks: 30 }]);
+  assert.ok(scenes.every(scene => scene.problems.some(reason => reason.includes(`/${scenes.length}`) && reason.includes('thứ tự'))));
+});
+
+test('#93: hình và chú thích của nó không bị tách ở ranh giới 12 block; slide ≤ 12 block giữ nguyên một Cảnh', async () => {
+  const elements = [...paragraphs(11), el('g', 'graph', { visual_id: 'v1' }), el('c', 'caption', { text: 'Hình 1: đồ thị x^2' }), ...paragraphs(2, 12)];
+  const { record, report } = await convertLessonToSelfStudy(longLesson(elements));
+  const scenes = activeVersion(record).scenes;
+  assert.equal(scenes.length, 2);
+  assert.deepEqual(scenes[0].blocks.map(block => block.kind), Array(11).fill('text'));
+  assert.deepEqual(scenes[1].blocks.map(block => block.kind), ['visual', 'text', 'text', 'text']);
+  assert.equal(scenes[1].blocks[1].text, 'Hình 1: đồ thị x^2');
+  assert.equal(report.split[0].forced, false);
+  const small = await convertLessonToSelfStudy(longLesson(paragraphs(12)));
+  assert.equal(activeVersion(small.record).scenes.length, 1);
+  assert.equal(small.report.split.length, 0);
+  assert.equal(activeVersion(small.record).scenes[0].title, 'Slide dài');
+});
+
+test('#93: nhóm phụ thuộc lớn hơn 12 buộc phải tách, được báo rõ, vẫn không mất block; ghi chú slide có trong mọi phần', async () => {
+  const elements = [el('g', 'graph', { visual_id: 'v1' }), ...Array.from({ length: 13 }, (_, at) => el(`c${at}`, 'caption', { text: `Chú thích ${at}` }))];
+  const { record, report } = await convertLessonToSelfStudy(longLesson(elements, { notes: 'Ghi chú giáo viên' }));
+  const scenes = activeVersion(record).scenes;
+  assert.ok(scenes.every(scene => scene.blocks.length <= 12));
+  assert.equal(scenes.reduce((sum, scene) => sum + scene.blocks.length, 0), 14);
+  assert.equal(report.split[0].forced, true);
+  assert.ok(scenes.every(scene => scene.problems.some(reason => reason.includes('Ghi chú của giáo viên'))));
+  assert.ok(scenes.every(scene => scene.problems.some(reason => reason.includes('nhóm'))));
+});

@@ -179,3 +179,19 @@ test('hết dung lượng khi lưu rồi thử lại; hai tab cùng chuyển: kh
   await expect(other.getByRole('button', { name: 'Bài quota', exact: true })).toHaveCount(2); // hai bản sao riêng
   expect(await readOriginal(other, 'ban-3-quota')).toBe(before);
 });
+
+test('slide dài hơn 12 khối: báo cáo nêu việc tách, các Cảnh liền nhau đúng thứ tự, bản gốc không đổi (#93)', async ({ page }) => {
+  await page.goto('/');
+  const paragraphs = Array.from({ length: 14 }, (_, at) => el(`p${at}`, 'paragraph', { text: `Đoạn số ${at + 1}` }));
+  const long = { ...imageLesson, project_id: 'ban-3-dai', title: 'Bài slide dài', deck: { ...imageLesson.deck, slides: [{ ...imageLesson.deck.slides[0], elements: [el('t', 'title', { text: 'Slide dài' }), ...paragraphs] }] } };
+  await seed(page, long);
+  const before = await readOriginal(page, 'ban-3-dai');
+  const panel = await openConverter(page);
+  await panel.getByRole('button', { name: 'Chuyển Bài slide dài' }).click();
+  const report = panel.getByLabel('Báo cáo chuyển đổi');
+  await expect(report).toContainText('2 Cảnh, 14 khối nội dung đã chuyển');
+  await expect(report.getByLabel('Slide được tách thành nhiều Cảnh')).toContainText('Slide dài: 14 khối thành 2 Cảnh liền nhau theo thứ tự gốc.');
+  await report.getByRole('button', { name: 'Tạo Bài học tự học từ bản sao' }).click();
+  await expect(panel.getByRole('status')).toContainText('Bài giảng gốc không đổi');
+  expect(await readOriginal(page, 'ban-3-dai')).toBe(before);
+});

@@ -57,6 +57,9 @@ export default function SelfStudyConvert({ onCreated, onClose }) {
           <h3>{`Báo cáo: ${preview.title || 'Bài giảng'}`}</h3>
           <p>{`${report.items} Mục, ${report.scenes} Cảnh, ${report.blocks} khối nội dung đã chuyển. ${report.unconverted.length} phần chưa chuyển được; ${report.dropped_confirmations.length} xác nhận cũ không được mang sang.`}</p>
           {report.notices.map((notice, at) => <p key={at} className="ss-note">{notice}</p>)}
+          {report.split?.length > 0 && (
+            <ul className="ss-steps" aria-label="Slide được tách thành nhiều Cảnh">{report.split.map((entry, at) => <li key={at}>{`${entry.slide}: ${entry.blocks} khối thành ${entry.parts} Cảnh liền nhau theo thứ tự gốc.${entry.forced ? ' Có nhóm phụ thuộc phải cắt giữa nhóm; hãy đối chiếu Bài giảng gốc.' : ''}`}</li>)}</ul>
+          )}
           {report.unconverted.length > 0 && (
             <ul className="ss-steps" aria-label="Phần chưa chuyển được">{report.unconverted.map((entry, at) => <li key={at}>{`${entry.slide ?? 'Bài giảng'}: ${entry.reason}`}</li>)}</ul>
           )}

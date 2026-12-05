@@ -100,6 +100,35 @@ export function collectV2Images(record, slideIds) {
   return found;
 }
 
+/** Hard ceiling of a Cảnh (same as AI scenes and the render API). */
+export const MAX_SCENE_BLOCKS = 12;
+
+/**
+ * Cuts one slide's blocks into consecutive parts of at most MAX_SCENE_BLOCKS, never inside a dependent group
+ * (`glued` holds the indexes of blocks that belong with the block before them, e.g. a caption with its figure).
+ * Order is kept and no block is dropped. A group larger than the ceiling cannot stay whole: it is cut at the ceiling and `forced`.
+ */
+export function splitBlocks(blocks, glued = new Set()) {
+  const groups = [];
+  blocks.forEach((block, at) => { if (at > 0 && glued.has(at)) groups.at(-1).push(block); else groups.push([block]); });
+  const parts = [];
+  let forced = false;
+  let current = [];
+  const flush = () => { if (current.length) parts.push(current); current = []; };
+  for (const group of groups) {
+    if (group.length > MAX_SCENE_BLOCKS) {
+      forced = true;
+      flush();
+      for (let at = 0; at < group.length; at += MAX_SCENE_BLOCKS) parts.push(group.slice(at, at + MAX_SCENE_BLOCKS));
+    } else if (current.length + group.length > MAX_SCENE_BLOCKS) {
+      flush();
+      current = [...group];
+    } else current.push(...group);
+  }
+  flush();
+  return { parts, forced };
+}
+
 /** Returns { record, report }. `lesson` is a normalized schema_version 3 Bài giảng; `v2Images` comes from collectV2Images. */
 export async function convertLessonToSelfStudy(lesson, { v2Images = new Map(), v2ProjectId = null } = {}) {
   const record = newSelfStudyLesson();
@@ -113,7 +142,7 @@ export async function convertLessonToSelfStudy(lesson, { v2Images = new Map(), v
   const visuals = new Map(items.flatMap(item => (item.visuals ?? []).map(visual => [visual.visual_id, visual])));
   const itemByOld = new Map(items.map(item => [item.item_id, item]));
   const budget = { bytes: 0, converted: 0 };
-  const report = { source: record.lesson.converted_from, items: version.items.length, scenes: 0, blocks: 0, needs_review: [], unconverted: [], dropped_confirmations: [], images: { converted: 0, bytes: 0 } };
+  const report = { source: record.lesson.converted_from, items: version.items.length, scenes: 0, blocks: 0, needs_review: [], unconverted: [], split: [], dropped_confirmations: [], images: { converted: 0, bytes: 0 } };
   const note = (problems, reason) => { if (!problems.includes(reason)) problems.push(reason); };
   const absorb = (result, { problems, blocks, slide, slide_id, element_id }) => {
     if (result.block) blocks.push(result.block);
@@ -130,6 +159,7 @@ export async function convertLessonToSelfStudy(lesson, { v2Images = new Map(), v
     const title = text(heading?.text) || text(item?.title) || 'Slide';
     const problems = [LEGACY_NOTE];
     const blocks = [];
+    const glued = new Set(); // blocks that stay with the block before them when a long slide is split
     for (const [elementAt, element] of (slide.elements ?? []).entries()) {
       if (element?.type === 'image') {
         const origin = legacyOrigin({ schema_version: 3, project_id: lesson.project_id, slide_id: slide.slide_id, element_id: element.element_id, source_path: `/deck/slides/${slideAt}/elements/${elementAt}` });
@@ -138,7 +168,10 @@ export async function convertLessonToSelfStudy(lesson, { v2Images = new Map(), v
         continue;
       }
       const result = convertElement(element, visuals);
-      if (result.block) blocks.push(result.block);
+      if (result.block) {
+        if (element.type === 'caption' && blocks.length) glued.add(blocks.length);
+        blocks.push(result.block);
+      }
       if (result.review) problems.push(result.review);
       if (result.droppedToken) report.dropped_confirmations.push({ slide: title, ...result.droppedToken, reason: 'Xác nhận hình gắn với Bài giảng cũ nên không áp dụng cho Bài học tự học.' });
       if (result.problem) {
@@ -166,12 +199,20 @@ export async function convertLessonToSelfStudy(lesson, { v2Images = new Map(), v
       report.unconverted.push({ slide: title, slide_id: slide.slide_id, element_id: null, type: 'slide', reason });
       blocks.push({ kind: 'text', text: `(Slide "${title}" chưa có nội dung chuyển được. Hãy xem lại Bài giảng gốc.)` });
     }
-    version.scenes.push({
-      scene_id: newId(), item_id: idOf.get(slide.item_id), title, stage: STAGE_BY_KIND[item?.kind] ?? 'definition', blocks, source_refs: [],
-      input_fingerprint: '', status: 'needs_review', origin: 'legacy', problems, confirmation: null, confirmation_history: [],
-    });
-    report.needs_review.push({ scene: title, reasons: problems.slice(1) });
-    report.blocks += blocks.length;
+    const { parts, forced } = splitBlocks(blocks, glued);
+    if (parts.length > 1) report.split.push({ slide: title, slide_id: slide.slide_id, parts: parts.length, blocks: blocks.length, forced });
+    for (const [partAt, part] of parts.entries()) {
+      const partProblems = parts.length > 1
+        ? [...problems, `Phần ${partAt + 1}/${parts.length} của slide «${title}»: Cảnh dài được tách theo thứ tự gốc, không bỏ nội dung.${forced ? ' Một nhóm nội dung phụ thuộc nhau dài hơn 12 khối nên buộc phải cắt giữa nhóm; hãy đối chiếu Bài giảng gốc.' : ''}`]
+        : problems;
+      version.scenes.push({
+        scene_id: newId(), item_id: idOf.get(slide.item_id), title: parts.length > 1 ? `${title} (${partAt + 1}/${parts.length})` : title,
+        stage: STAGE_BY_KIND[item?.kind] ?? 'definition', blocks: part, source_refs: [],
+        input_fingerprint: '', status: 'needs_review', origin: 'legacy', problems: [...partProblems], confirmation: null, confirmation_history: [],
+      });
+      report.needs_review.push({ scene: parts.length > 1 ? `${title} (${partAt + 1}/${parts.length})` : title, reasons: partProblems.slice(1) });
+      report.blocks += part.length;
+    }
   }
   report.scenes = version.scenes.length;
   report.images = { converted: budget.converted, bytes: budget.bytes };
