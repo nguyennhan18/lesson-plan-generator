@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { allowRecovery } from './recovery.js';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -55,13 +56,6 @@ async function seed(page, title, scenes) {
       tx.onerror = () => reject(tx.error);
     };
   }), record);
-}
-
-// The person's explicit permission (#79). Click auto-waits for the notice, unlike recovery.js whose two-step poll can miss it
-// while the notice replaces "Đang kết nối…" (see Known Issues: Playwright chập chờn).
-async function allowRecovery(page) {
-  await page.getByRole('button', { name: 'Cho phép khôi phục tác vụ' }).first().click();
-  await expect(page.getByRole('button', { name: 'Cho phép khôi phục tác vụ' })).toHaveCount(0);
 }
 
 async function openLearn(page, title) {

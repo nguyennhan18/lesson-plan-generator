@@ -92,7 +92,7 @@
 
 - **Playwright chập chờn (triage riêng).** Chủ dự án ghi nhận sau đợt bảy P2; chưa có trace/log và tên ca cụ thể trong phiên này để kết luận nguyên nhân. Cần lưu commit, lệnh, trình duyệt, tần suất và trace ở lát triage; không thêm retry/skip hoặc sửa trong lát renderer.
 - **Cảnh có ảnh di trú dựng được hình cùng Cảnh (#91, đã sửa ở backend).** `gate_scene` cho `user_image` hợp lệ (base64, MIME khớp magic bytes, SHA-256 khớp, ≤ 2 MiB) đi qua như khối trơ, không tạo bằng chứng; ảnh hỏng, `source_figure` (#72) và loại lạ vẫn bị chặn. Còn mở: API và Cảnh AI giữ giới hạn 12 block nên Cảnh di trú có hơn 12 block vẫn bị 422. Phương án chờ chủ dự án: (a) giữ 12 và tách Cảnh khi chuyển đổi; (b) tăng trần chỉ cho `origin=legacy`; (c) gửi block ảnh theo băm thay vì byte. Lưu ý: yêu cầu render gửi cả byte ảnh (đến 8 MiB) vì fingerprint phủ toàn block.
-- **Gốc rễ có thể của "Playwright chập chờn" (bằng chứng cho lát triage, chưa sửa).** `e2e/recovery.js::allowRecovery` hỏi hai bước không nguyên tử: đếm nút "Cho phép khôi phục tác vụ" rồi đếm "Đang kết nối…". Nếu thông báo thay "Đang kết nối…" giữa hai lần đếm, cả hai bằng 0 và hàm trả về mà không bấm. Khi viết `e2e/self-study-render.spec.js` ca này làm 8/30 lượt đỏ (log đã ghi `0/0` với nội dung chứa lời xin phép); thay bằng `click()` tự chờ nút thì 30/30 xanh. Chưa đổi `recovery.js` vì các spec cũ dùng chung; lát triage cần kiểm lại các lượt đỏ cũ có cùng dấu hiệu không.
+- **`allowRecovery` race (#92, đã sửa).** Hàm cũ đếm nút rồi đếm "Đang kết nối…" trong hai bước không nguyên tử nên có thể trả về mà không bấm (8/30 lượt đỏ ở `self-study-render.spec.js`). Nay chờ "Đang kết nối…" biến mất bằng assertion auto-wait rồi đọc nút một lần; không sleep, không tăng retry. `e2e/recovery-helper.spec.js` chèn race xác định (đỏ với hàm cũ). Chưa kết luận mọi lượt đỏ Playwright chập chờn trước đây đều do lỗi này: các lượt đó chưa có trace lưu lại, nên lát triage riêng vẫn cần lưu lệnh, commit, số lượt lỗi và trace khi gặp lại.
 - **Tab thua giữ giao diện kết quả AI cũ (triage riêng).** #87 (`57af464`, `e2e/self-study-scenes.spec.js`) ghi nhận tab thua tranh ghi vẫn có nút Áp dụng và thông báo kết quả còn trên server đến khi tải lại, dù tab thắng đã gửi biên nhận. Bằng chứng lịch sử xác nhận CAS giữ một kết quả; không đồng nghĩa UI đã đồng bộ. Giữ ngoài phạm vi #89/#90.
 
 - **Gemini:** Adapter hiện xử lý `additionalProperties`, `discriminator` và `oneOf`. Mã duyệt đệ quy có thể xóa property trùng tên keyword và gộp nhánh `oneOf` vào `anyOf`. Chạy xác minh trên luồng sinh nội dung thực khi sửa adapter.
@@ -110,6 +110,8 @@
 - Chủ dự án cần chốt người ký benchmark và biên bản thiết bị, cùng điều kiện nghiệm thu góc camera giữa bản trình chiếu tương tác và PPTX.
 
 ## Update Log (Nhật ký cập nhật)
+
+- **2026-12-05 · #92 sửa `allowRecovery` (chưa push).** Test race đỏ trước với hàm cũ, sau sửa: `recovery-helper.spec.js` 30/30 (`--repeat-each=10`), `self-study-render.spec.js` 150/150 (`--repeat-each=30`, trước đó 8/30 đỏ với hàm cũ), Full Playwright 56 passed (53 cũ + 3 mới). Spec #90 dùng lại helper chung thay bản cục bộ. Không PASS M1–M5.
 
 - **2026-12-05 · #91 `user_image` qua `gate_scene` (chưa push).** Test đỏ trước (Cảnh đồ thị + ảnh: gate và API 409), sau sửa xanh; tắt thử kiểm SHA-256 thì 2 test đỏ. Backend `tests -m 'not corpus_integration'`: 412 passed. Không đổi API contract; `lint-imports` chưa chạy. Không PASS M1–M5.
 
