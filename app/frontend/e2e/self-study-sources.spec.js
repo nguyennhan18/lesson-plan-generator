@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { allowRecovery } from './recovery.js';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { docxWithRepeatedPicture, docxWithSamePageTwins, pptxWithChart } from './sourceFiles.js';
 
 // T10.2 #72: from import to Learn. Real backend + browser; no LLM (test provider). The files are synthetic: the real
@@ -141,4 +144,91 @@ test('chữ nguồn chưa rõ phải được sửa theo nguồn trước khi v�
   await units.first().getByLabel(/^Thêm đoạn .* vào Cảnh/).selectOption({ index: 1 });
   await units.first().getByRole('button', { name: /^Thêm đoạn/ }).click();
   await expect(page.getByRole('region', { name: 'Cảnh học' }).getByLabel(/^Nội dung \d+ của Cảnh/).last()).toHaveValue(/Đồ thị hàm số y = x\^2 - 1/);
+});
+
+// #95: a source stored before re-extraction existed is extracted again when the same file is imported. A Bài học that
+// already copied the old snapshot/crop ids must keep opening the same document, page and picture in Learn.
+// Every case of a run shares one config dir (and owners differ per case), so the stored source is found by the id the server returned.
+function storedSource(sourceId) {
+  const dir = process.env.LESSONAI_CONFIG_DIR;
+  if (!dir) throw new Error('Chạy E2E với LESSONAI_CONFIG_DIR="$(mktemp -d)" (AGENTS.md mục 6): ca này sửa meta.json của nguồn trong thư mục cấu hình của lượt chạy.');
+  const found = [];
+  const walk = folder => { for (const entry of fs.readdirSync(folder, { withFileTypes: true })) { const full = path.join(folder, entry.name); if (entry.isDirectory()) walk(full); else if (entry.name === 'meta.json') found.push(full); } };
+  walk(path.join(dir, 'self_study_sources'));
+  const [file, ...others] = found.filter(entry => path.basename(path.dirname(entry)) === sourceId);
+  expect(file, `meta.json của nguồn ${sourceId}`).toBeTruthy();
+  expect(others).toEqual([]);
+  return file;
+}
+
+// Through the context's request client, not the page: the browser may serve an image it already loaded from its own cache even when the server no longer has it.
+const sha256Of = async (page, url) => {
+  const response = await page.request.get(url);
+  expect(response.status(), url).toBe(200);
+  return createHash('sha256').update(await response.body()).digest('hex');
+};
+
+async function openFigureInLearn(page) {
+  await page.getByRole('button', { name: 'Học', exact: true }).click();
+  const learn = page.getByLabel('Học', { exact: true });
+  while (await learn.getByRole('button', { name: 'Trước' }).isEnabled()) await learn.getByRole('button', { name: 'Trước' }).click();
+  const figure = learn.getByRole('figure', { name: 'Hình từ nguồn nguon-hai-hinh-cung-trang.docx' });
+  while (!(await figure.isVisible())) await learn.getByRole('button', { name: 'Tiếp' }).click();
+  await expect.poll(() => figure.getByRole('img').evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
+  await figure.getByRole('button', { name: 'Mở nguồn gốc' }).click();
+  const dialog = figure.getByRole('dialog');
+  await expect(dialog).toContainText('nguon-hai-hinh-cung-trang.docx');
+  await expect(dialog).toContainText('Trang 1');
+  const pageImage = dialog.getByRole('img', { name: /^Trang 1 của / });
+  await expect.poll(() => pageImage.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
+  const urls = { crop: await figure.getByRole('img', { name: /^Hình từ / }).getAttribute('src'), page: await pageImage.getAttribute('src') };
+  return { learn, urls, hashes: { crop: await sha256Of(page, urls.crop), page: await sha256Of(page, urls.page) } };
+}
+
+test('nguồn được trích xuất lại: Bài học đã gắn hình vẫn mở đúng tài liệu, trang và hình cũ trong Learn (#95)', async ({ page }) => {
+  await lessonWithScenes(page);
+  const sources = page.getByRole('region', { name: 'Nguồn tài liệu' });
+  const first = page.waitForResponse(response => /\/api\/v1\/self-study\/sources$/.test(response.url()) && response.request().method() === 'POST');
+  await sources.getByLabel('Chọn tệp nguồn').setInputFiles(docxWithSamePageTwins());
+  const sourceId = (await (await first).json()).source.source_id;
+  const imported = sources.getByLabel('Nguồn nguon-hai-hinh-cung-trang.docx');
+  const cards = imported.getByRole('listitem', { name: /^Hình / }).filter({ hasText: 'cần đối chiếu nguồn' });
+  await expect(cards).toHaveCount(2);
+  const card = imported.getByRole('listitem', { name: await cards.first().getAttribute('aria-label') });
+  await card.getByLabel(/^Chọn đúng vị trí của Hình/).selectOption({ index: 2 });
+  await card.getByRole('checkbox', { name: /Tôi đã đối chiếu với nguồn gốc/ }).check();
+  await card.getByRole('button', { name: /^Xác nhận Hình/ }).click();
+  await expect(card.getByText('Đã đối chiếu')).toBeVisible();
+  await card.getByLabel(/^Gắn Hình .* vào Cảnh/).selectOption({ index: 1 });
+  await card.getByRole('checkbox', { name: /Khối 2/ }).check();
+  await card.getByRole('button', { name: /^Gắn hình/ }).click();
+  await page.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
+
+  const before = await openFigureInLearn(page);
+  await before.learn.getByRole('button', { name: 'Về workspace' }).click();
+
+  // The source on disk looks like one stored before #95: no extraction_version, no figure fingerprints.
+  const metaFile = storedSource(sourceId);
+  const stored = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+  const oldSnapshot = stored.response.source.render_snapshot.asset_id;
+  expect(oldSnapshot).toBeTruthy();
+  delete stored.extraction_version; delete stored.fingerprints;
+  fs.writeFileSync(metaFile, JSON.stringify(stored));
+
+  const reimported = page.waitForResponse(response => /\/api\/v1\/self-study\/sources$/.test(response.url()) && response.request().method() === 'POST');
+  await sources.getByLabel('Chọn tệp nguồn').setInputFiles(docxWithSamePageTwins());
+  const body = await (await reimported).json();
+  await expect(sources.getByRole('status').filter({ hasText: 'Nguồn được trích xuất lại' }).first()).toBeVisible(); // the person is told
+  expect(body.warnings.some(warning => warning.startsWith('source_reextracted'))).toBe(true);
+  expect(body.source.render_snapshot.asset_id).not.toBe(oldSnapshot); // it really was extracted again: a new snapshot exists
+  const after = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+  expect(Object.keys(after.assets)).toEqual(expect.arrayContaining([oldSnapshot, ...Object.keys(stored.assets)])); // nothing of the old extraction was removed
+
+  const again = await openFigureInLearn(page);
+  expect(again.urls).toEqual(before.urls); // the Bài học still points at the old crop and the old page
+  expect(again.hashes).toEqual(before.hashes); // and the server still serves the very same bytes for them
+  const newPages = body.references.flatMap(reference => [reference.page_asset_id, ...reference.candidates.map(entry => entry.page_asset_id)]).filter(Boolean);
+  expect(newPages.length).toBeGreaterThan(0);
+  expect(newPages.some(asset => again.urls.page.endsWith(`/${asset}`))).toBe(false); // the lesson keeps its own copy of the page, not the one the new extraction made
 });

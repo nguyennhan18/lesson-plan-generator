@@ -80,7 +80,33 @@ Lưu ý: ở tệp 02 tôi chọn ứng viên theo thứ tự xuất hiện ch�
 | 03 PDF | 377 đơn vị `resolved` → 377 `resolved` |
 | 04 PPTX | 73 `resolved` → 71 `resolved` + 2 `needs_condition_review`; 13 vector chưa xác định vùng (script đã bấm xác nhận nhưng chưa thể `resolved`) về `needs_location_review` theo trích xuất mới |
 
-Cả bốn tệp đều có cảnh báo `source_reextracted`. Hai hình của tệp 04 bị yêu cầu đối chiếu lại là ảnh raster trên slide 1, nơi có 4 ảnh raster cùng chữ lân cận; quy tắc cho hình mơ hồ cố ý không giữ. Tôi chưa phân tích từng hình để biết vì sao chỉ hai trong bốn.
+Cả bốn tệp đều có cảnh báo `source_reextracted`. Hai hình của tệp 04 bị yêu cầu đối chiếu lại: xem mục "Nguyên nhân hai hình PPTX" bên dưới (không phải do hình mơ hồ như ghi nhầm lúc đầu).
 
-**Giới hạn.** Ngưỡng IoU 0,9 và Hamming 20 đặt theo ca tổng hợp và bốn tệp này, chưa kiểm trên tài liệu giáo viên khác. Nguồn bản cũ không có `fingerprints` nên dựa vào so ảnh vùng. Danh sách ứng viên vẫn chỉ hiển thị trang và vùng. Bài học đã tạo không bị đổi nhưng chưa có test với Bài học thật tham chiếu snapshot (chỉ kiểm asset cũ còn mở được). **AC03 của #77 và AC05 của #75 vẫn MISSING**; #94 giữ thuật toán, ngưỡng còn tạm thời và đang chờ thêm PDF Toán thật (không OCR, không dependency mới).
+**Giới hạn.** Ngưỡng IoU 0,9 và Hamming 20 đặt theo ca tổng hợp và bốn tệp này, chưa kiểm trên tài liệu giáo viên khác. Nguồn bản cũ không có `fingerprints` nên dựa vào so ảnh vùng. Danh sách ứng viên vẫn chỉ hiển thị trang và vùng. Ngưỡng aHash không áp dụng được cho ảnh EMF/WMF (xem dưới). **AC03 của #77 và AC05 của #75 vẫn MISSING**; #94 giữ thuật toán, ngưỡng còn tạm thời và đang chờ thêm PDF Toán thật (không OCR, không dependency mới).
+
+
+### Nguyên nhân hai hình PPTX chuyển `needs_condition_review` (2026-12-05)
+
+Đo bằng cách bọc `_keeps_resolved` và in từng điều kiện cho hai hình bị từ chối (đều ảnh trên slide 1 của tệp 04):
+
+| Điều kiện | Kết quả |
+|---|---|
+| Cùng slide | có |
+| IoU của vùng | 1,0 |
+| SHA-256 byte vùng cũ so với vùng mới | **giống hệt** (cũng bằng SHA-256 ảnh trong dấu vân tay mới) |
+| `_same_picture` (aHash) | **False** |
+
+Hai ảnh là EMF/WMF (đầu byte `01 00 00 00`). Pillow trên macOS không có bộ đọc: `cannot find loader for this WMF file`, nên `_ahash` trả `None` và `_same_picture` trả `False`. Hai hình còn lại trên slide 1 là PNG và được giữ. Đây là hành vi "không chắc thì đối chiếu lại" đúng thiết kế: không có cách so ảnh thì không tự giữ `resolved`. Giả thuyết trước đó của tôi (hình mơ hồ trên slide có 4 ảnh cùng chữ lân cận) **sai**; con số 71/73 đúng, lý do ghi nhầm.
+
+Theo chỉ đạo của chủ dự án, **không nới validator để đạt 73/73**. Nếu muốn giữ các hình này, phương án cần chủ dự án quyết định (chưa làm): coi byte vùng giống hệt (cùng SHA-256) là bằng chứng "cùng ảnh", dùng aHash chỉ khi byte khác. Phương án này không đổi kết quả với ảnh giải mã được (byte giống thì aHash cũng giống) và chỉ đổi với ảnh Pillow không đọc được; nó mở rộng điều kiện giữ nên cần duyệt riêng. Tính đến nay chưa có tệp DOCX/PDF nào gặp trường hợp này; đồng thời chưa có test cho nó.
+
+### E2E Bài học đã tham chiếu snapshot cũ (#95)
+
+`e2e/self-study-sources.spec.js`, ca "nguồn được trích xuất lại: Bài học đã gắn hình vẫn mở đúng tài liệu, trang và hình cũ trong Learn". Backend thật, trình duyệt thật, LibreOffice thật, tệp DOCX tổng hợp hai hình giống nhau, không LLM. Luồng: nhập, chọn vùng, đối chiếu điều kiện, gắn vào Cảnh, lưu, học (ghi URL và SHA-256 byte của ảnh vùng cắt và ảnh trang gốc qua `page.request`); hạ `meta.json` về dạng trước #95 (bỏ `extraction_version` và `fingerprints`); nhập lại cùng tệp qua giao diện; học lại.
+
+Khẳng định: giao diện hiển thị "Nguồn được trích xuất lại"; phản hồi có `source_reextracted` và snapshot mới khác snapshot cũ (nghĩa là đã trích xuất lại thật); không tài sản cũ nào bị mất khỏi `meta.json`; Learn dẫn đúng tài liệu và "Trang 1"; URL ảnh vùng cắt và ảnh trang **không đổi** và trả HTTP 200 với đúng SHA-256 cũ; ảnh trang của Bài học không phải ảnh trang do lần trích xuất mới tạo.
+
+Kiểm đột biến: xóa tệp vùng cắt và ảnh trang cũ sau khi trích xuất lại thì ca đỏ (`Expected: 200, Received: 500` cho tài sản cũ); mã sạch thì xanh. Lần đầu tôi dùng cách kiểm "ảnh tải được trong trang" và đột biến **vẫn xanh** vì trình duyệt phục vụ ảnh từ bộ nhớ đệm; đã đổi sang `page.request` và kiểm trạng thái HTTP.
+
+Phát hiện ngoài phạm vi: một tài sản có trong `meta.json` nhưng mất tệp trên đĩa trả HTTP 500 thay vì 404 (`read_asset` không bắt `FileNotFoundError`). Chưa sửa.
 
