@@ -724,3 +724,37 @@ def test_stored_candidates_without_ids_keep_the_old_page_only_behavior():
     reply = client.post(f"{BASE}/sources/{body['source']['source_id']}/resolve", json={
         "request_id": str(uuid.uuid4()), "original_sha256": body["source"]["content_sha256"], "reference": {**old, "locator": {"kind": "page", "index": 1}}, "conditions_confirmed": True})
     assert reply.status_code == 200 and reply.json()["crop"] is None and reply.json()["status"] == "needs_condition_review"
+
+
+# #96: an asset the source lists but whose file is gone from disk is "not found", not a server error.
+def one_picture_source(client):
+    content = pptx_bytes(lambda p: p.slides.add_slide(p.slide_layouts[6]).shapes.add_picture(io.BytesIO(picture("#333333")), PInches(1), PInches(1)))
+    body = upload(client, "mat-tep.pptx", content).json()
+    return body, f"{BASE}/sources/{body['source']['source_id']}/assets/"
+
+
+def test_an_asset_listed_in_meta_but_missing_on_disk_is_not_found_in_the_usual_error_envelope():
+    mine, theirs = enrolled(), enrolled()
+    body, url = one_picture_source(mine)
+    crop, original = body["references"][0]["crop"]["asset_id"], body["source"]["original_asset_id"]
+    assert mine.get(url + crop).status_code == 200
+    (meta_path().parent / "assets" / crop).unlink()
+    gone = mine.get(url + crop)
+    assert gone.status_code == 404
+    detail = gone.json()["detail"]
+    assert detail["code"] == "not_found" and detail["request_id"] and gone.headers["X-Request-ID"] == detail["request_id"]
+    assert str(meta_path().parent) not in gone.text and crop not in detail["message"]  # nothing about the disk leaks
+    assert mine.get(url + original).status_code == 200  # the other assets of the source are untouched
+    assert theirs.get(url + crop).status_code == 404  # and another owner still sees the same answer as before
+
+
+def test_other_read_errors_of_an_asset_are_not_hidden_as_not_found():
+    client = TestClient(create_app(), raise_server_exceptions=False)
+    assert client.post("/api/v1/session").status_code == 200
+    assert client.post(f"{BASE}/recovery", json={"action": "enroll"}).status_code == 200
+    body, url = one_picture_source(client)
+    crop = body["references"][0]["crop"]["asset_id"]
+    path = meta_path().parent / "assets" / crop
+    path.unlink()
+    path.mkdir()  # the file cannot be read, yet it is not "missing": that is a fault of the server, not an answer to hide
+    assert client.get(url + crop).status_code == 500

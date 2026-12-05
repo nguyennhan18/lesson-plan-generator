@@ -108,5 +108,12 @@ Khẳng định: giao diện hiển thị "Nguồn được trích xuất lại"
 
 Kiểm đột biến: xóa tệp vùng cắt và ảnh trang cũ sau khi trích xuất lại thì ca đỏ (`Expected: 200, Received: 500` cho tài sản cũ); mã sạch thì xanh. Lần đầu tôi dùng cách kiểm "ảnh tải được trong trang" và đột biến **vẫn xanh** vì trình duyệt phục vụ ảnh từ bộ nhớ đệm; đã đổi sang `page.request` và kiểm trạng thái HTTP.
 
-Phát hiện ngoài phạm vi: một tài sản có trong `meta.json` nhưng mất tệp trên đĩa trả HTTP 500 thay vì 404 (`read_asset` không bắt `FileNotFoundError`). Chưa sửa.
+Phát hiện ngoài phạm vi (nay đã sửa ở #96, mục dưới): một tài sản có trong `meta.json` nhưng mất tệp trên đĩa trả HTTP 500 thay vì 404.
+
+
+### #96 — Tài sản mất tệp trả 404 thay vì 500 (2026-12-06)
+
+`read_asset` chỉ bắt `FileNotFoundError` khi đọc tệp tài sản và trả `SourceNotFound` (HTTP 404, mã `not_found`, cùng envelope và `X-Request-ID`). Lỗi I/O khác (quyền, thư mục thay cho tệp, ...) vẫn là lỗi máy chủ, không bị che; kiểm owner, `asset_id` không có trong meta và `api_contract.json` không đổi; không dựng nội dung thay thế.
+
+TDD tại seam HTTP: ca "tài sản có trong meta nhưng mất tệp" đỏ trước (`FileNotFoundError` lọt ra thành 500), xanh sau; kiểm: phản hồi 404 đúng envelope, không lộ đường dẫn đĩa, tài sản khác của cùng nguồn vẫn 200, owner khác vẫn 404. Ca thứ hai (tệp bị thay bằng thư mục, `IsADirectoryError`) giữ 500; đột biến đổi `except FileNotFoundError` thành `except OSError` làm ca này đỏ. `test_self_study_sources` 37 passed; backend `-m 'not corpus_integration'` 434 passed (có `test_openapi_contract`); `lint-imports` 1 kept 0 broken. Không chạy Playwright/Node (không đổi frontend). Không tự phục hồi tài sản mất: nguồn có tài sản mất tệp vẫn cần nhập lại. AC03 của #77 và AC05 của #75 vẫn MISSING.
 

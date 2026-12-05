@@ -317,7 +317,10 @@ def read_asset(owner, source_id, asset_id):
     entry = meta["assets"].get(asset_id)
     if not entry or not asset_id.isalnum():
         raise SourceNotFound()
-    return (_folder(owner, source_id) / "assets" / asset_id).read_bytes(), entry["media_type"]
+    try:
+        return (_folder(owner, source_id) / "assets" / asset_id).read_bytes(), entry["media_type"]
+    except FileNotFoundError:
+        raise SourceNotFound() from None  # listed but gone from disk: not found. Any other read error stays a server fault, never hidden
 
 
 def _valid_locator(locator, kind, page_count):
