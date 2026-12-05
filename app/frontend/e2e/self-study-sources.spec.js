@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { allowRecovery } from './recovery.js';
-import { docxWithRepeatedPicture, pptxWithChart } from './sourceFiles.js';
+import { docxWithRepeatedPicture, docxWithSamePageTwins, pptxWithChart } from './sourceFiles.js';
 
 // T10.2 #72: from import to Learn. Real backend + browser; no LLM (test provider). The files are synthetic: the real
 // teacher DOCX/PDF samples are MISSING and recorded as such in PROGRESS.md.
@@ -89,6 +89,47 @@ test('vị trí hình chưa rõ hoặc lặp: không đoán trang, chưa xác nh
   await card.getByRole('checkbox', { name: /Tôi đã đối chiếu với nguồn gốc/ }).check();
   await expect(card.getByRole('button', { name: /^Xác nhận Hình/ })).toBeDisabled(); // vẫn phải chọn đúng trang
   await expect(imported.getByRole('button', { name: /^Gắn hình/ })).toHaveCount(0);
+});
+
+test('hai hình giống nhau trên cùng một trang: chọn đúng vùng do máy chủ đưa ra, vùng cắt do máy chủ dựng, chưa xác nhận thì chưa dùng được (#72)', async ({ page }) => {
+  await lessonWithScenes(page);
+  const sources = page.getByRole('region', { name: 'Nguồn tài liệu' });
+  const sent = [];
+  page.on('request', request => { if (/\/sources\/[^/]+\/resolve$/.test(request.url())) sent.push(request.postDataJSON()); });
+  await sources.getByLabel('Chọn tệp nguồn').setInputFiles(docxWithSamePageTwins());
+  const imported = sources.getByLabel('Nguồn nguon-hai-hinh-cung-trang.docx');
+  const cards = imported.getByRole('listitem', { name: /^Hình / }).filter({ hasText: 'cần đối chiếu nguồn' });
+  await expect(cards).toHaveCount(2);
+  const card = imported.getByRole('listitem', { name: await cards.first().getAttribute('aria-label') }); // theo tên, không theo bộ lọc trạng thái
+  const picker = card.getByLabel(/^Chọn đúng vị trí của Hình/);
+  await expect(picker.locator('option')).toHaveCount(3); // "— chọn —" + hai vùng của cùng một trang
+  const names = await picker.locator('option').allTextContents();
+  expect(names[1]).toMatch(/^Trang 1, vùng 1 /);
+  expect(names[2]).toMatch(/^Trang 1, vùng 2 /);
+  await picker.selectOption({ index: 2 });
+  await expect(card.getByRole('dialog')).toBeVisible(); // trang gốc với vùng được chọn tô khung
+  await expect(card.getByRole('button', { name: /^Xác nhận Hình/ })).toBeDisabled(); // chưa đối chiếu điều kiện
+  await card.getByRole('checkbox', { name: /Tôi đã đối chiếu với nguồn gốc/ }).check();
+  await card.getByRole('button', { name: /^Xác nhận Hình/ }).click();
+  await expect(card.getByText('Đã đối chiếu')).toBeVisible();
+  await expect(card.getByRole('img', { name: /^Vùng cắt Hình/ })).toBeVisible();
+  const cutWidth = await card.getByRole('img', { name: /^Vùng cắt Hình/ }).evaluate(image => [image.naturalWidth, image.naturalHeight]);
+  expect(cutWidth[0]).toBeGreaterThan(50); // vùng cắt thật, không rỗng
+  // chỉ định danh ứng viên được gửi: không có toạ độ hay vùng cắt do trình duyệt đặt
+  expect(sent.at(-1).candidate_id).toBeTruthy();
+  expect(sent.at(-1).reference.crop).toBeNull();
+  expect(sent.at(-1).reference.locator).toEqual(expect.objectContaining({ kind: 'page', index: 1 }));
+  expect(sent.at(-1).reference.locator.box).toBeUndefined();
+  // hình thứ hai không thể lấy lại cùng vùng đã gắn cho hình thứ nhất
+  const secondFilter = imported.getByRole('listitem', { name: /^Hình / }).filter({ hasText: 'cần đối chiếu nguồn' }).first();
+  const second = imported.getByRole('listitem', { name: await secondFilter.getAttribute('aria-label') });
+  await second.getByLabel(/^Chọn đúng vị trí của Hình/).selectOption({ index: 2 });
+  await second.getByRole('checkbox', { name: /Tôi đã đối chiếu với nguồn gốc/ }).check();
+  await second.getByRole('button', { name: /^Xác nhận Hình/ }).click();
+  await expect(second.getByRole('alert')).toContainText('đã được gắn cho một hình khác');
+  await second.getByLabel(/^Chọn đúng vị trí của Hình/).selectOption({ index: 1 });
+  await second.getByRole('button', { name: /^Xác nhận Hình/ }).click();
+  await expect(second.getByText('Đã đối chiếu')).toBeVisible();
 });
 
 test('chữ nguồn chưa rõ phải được sửa theo nguồn trước khi vào Cảnh', async ({ page }) => {

@@ -121,8 +121,9 @@ export async function importSource(file) {
   return data;
 }
 /** The server re-checks the file identity and that the chosen position is one it found; `resolved` only comes back once conditions are confirmed. */
-export const resolveSource = ({ sourceId, originalSha256, reference, conditionsConfirmed }) =>
-  call('POST', `${BASE}/sources/${sourceId}/resolve`, { request_id: crypto.randomUUID(), original_sha256: originalSha256, reference, conditions_confirmed: Boolean(conditionsConfirmed) });
+// candidateId names a place the server offered (#72); the server owns its region and crop, so no coordinates are sent for it
+export const resolveSource = ({ sourceId, originalSha256, reference, conditionsConfirmed, candidateId }) =>
+  call('POST', `${BASE}/sources/${sourceId}/resolve`, { request_id: crypto.randomUUID(), original_sha256: originalSha256, reference, conditions_confirmed: Boolean(conditionsConfirmed), ...(candidateId ? { candidate_id: candidateId } : {}) });
 export const sourceAssetUrl = (sourceId, assetId) => `${BASE}/sources/${sourceId}/assets/${assetId}`;
 
 export const estimate = targets => call('POST', `${BASE}/tasks/estimate`, { targets });

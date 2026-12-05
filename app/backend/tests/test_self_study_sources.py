@@ -367,3 +367,103 @@ def test_a_pptx_raster_figure_also_gets_its_rendered_slide_so_conditions_around_
     assert ref["nearby_text"] == "Điều kiện: x > 0" and ref["page_asset_id"] and body["source"]["render_snapshot"]
     page = client.get(f"{BASE}/sources/{body['source']['source_id']}/assets/{ref['page_asset_id']}")
     assert page.headers["content-type"] == "image/png" and Image.open(io.BytesIO(page.content)).size[0] > 200
+
+
+# ---------------------------------------------------------------- #72: candidates with a region; the server cuts the crop
+
+def same_page_twins_docx():
+    """The same picture twice on page 1 (two regions of one page), and a different one on page 2."""
+    twin, other = noisy_picture(7), noisy_picture(8)
+
+    def build(document):
+        document.add_paragraph("Hai hình giống nhau trên trang 1").add_run().add_picture(io.BytesIO(twin), width=Inches(2))
+        document.add_paragraph("Hình lặp").add_run().add_picture(io.BytesIO(twin), width=Inches(2))
+        document.add_page_break()
+        document.add_paragraph("Trang 2").add_run().add_picture(io.BytesIO(other), width=Inches(2))
+
+    return docx_bytes(build)
+
+
+TWINS = same_page_twins_docx()
+
+
+def twins(client):
+    body = upload(client, "giong-nhau.docx", TWINS).json()
+    refs = [r for r in body["references"] if not r["locator"]]
+    assert len(refs) == 2 and all(len(r["candidates"]) == 2 for r in refs)
+    return body, refs
+
+
+def resolve_with(client, body, ref, candidate_id, **extra):
+    return client.post(f"{BASE}/sources/{body['source']['source_id']}/resolve", json={
+        "request_id": str(uuid.uuid4()), "original_sha256": body["source"]["content_sha256"], "reference": ref, "candidate_id": candidate_id, **extra})
+
+
+@needs_soffice
+def test_identical_pictures_on_one_page_get_distinct_stable_candidates_with_regions_bound_to_the_snapshot():
+    client = enrolled()
+    body, refs = twins(client)
+    snapshot = body["source"]["render_snapshot"]["sha256"]
+    first = refs[0]["candidates"]
+    assert len({c["candidate_id"] for c in first}) == 2 and all(c["candidate_id"] for c in first)
+    assert [c["index"] for c in first] == [1, 1] and first[0]["box"] != first[1]["box"]  # same page, two regions
+    assert all(c["snapshot_sha256"] == snapshot and c["original_sha256"] == body["source"]["content_sha256"] and c["page_asset_id"] for c in first)
+    assert all(0 <= c["box"]["x"] <= 1 and 0 < c["box"]["width"] <= 1 for c in first)
+    again = upload(client, "giong-nhau.docx", TWINS).json()  # the same file again: the same ids
+    assert [c["candidate_id"] for c in again["references"][0]["candidates"]] == [c["candidate_id"] for c in first]
+
+
+@needs_soffice
+def test_choosing_a_candidate_makes_the_server_cut_the_region_and_never_confirms_by_itself():
+    client = enrolled()
+    body, refs = twins(client)
+    pick = refs[0]["candidates"][1]
+    forged = {**refs[0], "locator": {"kind": "page", "index": 2}, "crop": {"asset_id": "x" * 8, "x": 0, "y": 0, "width": 1, "height": 1}}
+    reply = resolve_with(client, body, forged, pick["candidate_id"])  # the client's own locator/crop are ignored
+    assert reply.status_code == 200, reply.text
+    chosen = reply.json()
+    assert chosen["locator"] == {"kind": "page", "index": 1, "snapshot_sha256": body["source"]["render_snapshot"]["sha256"]}
+    assert chosen["status"] == "needs_condition_review"  # choosing a place is not an expert or condition confirmation
+    assert {k: chosen["crop"][k] for k in ("x", "y", "width", "height")} == pick["box"]
+    asset = client.get(f"{BASE}/sources/{body['source']['source_id']}/assets/{chosen['crop']['asset_id']}")
+    cut = Image.open(io.BytesIO(asset.content))
+    page = Image.open(io.BytesIO(client.get(f"{BASE}/sources/{body['source']['source_id']}/assets/{pick['page_asset_id']}").content))
+    assert cut.width < page.width * 0.7 and cut.height < page.height * 0.3  # a region, not the whole page
+    assert chosen["page_asset_id"] == pick["page_asset_id"]
+    confirmed = resolve_with(client, body, refs[0], pick["candidate_id"], conditions_confirmed=True)
+    assert confirmed.json()["status"] == "resolved"
+
+
+@needs_soffice
+def test_a_candidate_is_checked_against_owner_source_snapshot_and_other_figures():
+    client = enrolled()
+    body, refs = twins(client)
+    a, b = refs[0]["candidates"]
+    assert resolve_with(client, body, refs[0], "no-such-candidate").status_code == 422
+    assert resolve_with(client, body, refs[0], a["candidate_id"], conditions_confirmed=True).status_code == 200
+    taken = resolve_with(client, body, refs[1], a["candidate_id"])  # the same region cannot belong to two figures
+    assert taken.status_code == 422 and taken.json()["detail"]["code"] == "source_position_unresolved"
+    assert resolve_with(client, body, refs[1], b["candidate_id"]).status_code == 200
+    wrong_file = client.post(f"{BASE}/sources/{body['source']['source_id']}/resolve", json={
+        "request_id": str(uuid.uuid4()), "original_sha256": "0" * 64, "reference": refs[1], "candidate_id": b["candidate_id"]})
+    assert wrong_file.status_code == 409
+    stranger = enrolled()  # another owner never reaches it
+    assert resolve_with(stranger, body, refs[1], b["candidate_id"]).status_code == 404
+
+
+@needs_soffice
+def test_stored_candidates_without_ids_keep_the_old_page_only_behavior():
+    """Data imported before #72 holds bare page candidates: still pickable by page, still no region, never resolved."""
+    import json
+    from lessonai.core.signing import config_dir
+    client = enrolled()
+    body, refs = twins(client)
+    meta_path = next((config_dir() / "self_study_sources").rglob("meta.json"))
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    for ref in meta["response"]["references"]:
+        ref["candidates"] = [{"kind": "page", "index": c["index"], "snapshot_sha256": c["snapshot_sha256"]} for c in ref["candidates"]]
+    meta_path.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    old = {**refs[0], "candidates": [{"kind": "page", "index": 1, "snapshot_sha256": body["source"]["render_snapshot"]["sha256"]}] * 2}
+    reply = client.post(f"{BASE}/sources/{body['source']['source_id']}/resolve", json={
+        "request_id": str(uuid.uuid4()), "original_sha256": body["source"]["content_sha256"], "reference": {**old, "locator": {"kind": "page", "index": 1}}, "conditions_confirmed": True})
+    assert reply.status_code == 200 and reply.json()["crop"] is None and reply.json()["status"] == "needs_condition_review"

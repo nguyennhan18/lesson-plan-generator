@@ -245,7 +245,7 @@ def extract_docx(content, pdf_bytes=None, pdf_sha256=None):
         elif not found:
             figure.update(status="needs_location_review", reason="Không tìm thấy ảnh này trong bản hiển thị (ảnh có thể đã được nén lại); hãy mở trang để chọn.")
         elif len(found) > 1 or prints.count(fp) > 1:
-            figure["candidates"] = [{"kind": "page", "index": number, "snapshot_sha256": pdf_sha256} for number, _ in found]
+            figure["candidates"] = [{"kind": "page", "index": number, "snapshot_sha256": pdf_sha256, "box": box} for number, box in found]
             figure.update(status="needs_location_review", reason="Ảnh xuất hiện ở nhiều vị trí; hãy mở trang và chọn đúng vị trí.")
         else:
             number, box = found[0]

@@ -2573,6 +2573,87 @@
         ],
         "title": "Budget"
       },
+      "Candidate": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "slide",
+              "page"
+            ],
+            "title": "Kind"
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Index"
+          },
+          "snapshot_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Sha256"
+          },
+          "candidate_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Id"
+          },
+          "original_sha256": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Sha256"
+          },
+          "page_asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Asset Id"
+          },
+          "box": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Region"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "index"
+        ],
+        "title": "Candidate",
+        "description": "One place a figure may be (#72). The server made it: it names the region on the page of one render of one file.\nAll extras are optional so a candidate stored before #72 (page only) still loads."
+      },
       "ChartSpec": {
         "properties": {
           "operation": {
@@ -4408,6 +4489,43 @@
         ],
         "title": "RecoveryResponse"
       },
+      "Region": {
+        "properties": {
+          "x": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Y"
+          },
+          "width": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Width"
+          },
+          "height": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Height"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "Region"
+      },
       "RenderAuthorizationRequest": {
         "properties": {
           "lesson_id": {
@@ -4694,6 +4812,18 @@
           },
           "reference": {
             "$ref": "#/components/schemas/SourceFigureRef"
+          },
+          "candidate_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Id"
           },
           "conditions_confirmed": {
             "type": "boolean",
@@ -5364,7 +5494,7 @@
           },
           "candidates": {
             "items": {
-              "$ref": "#/components/schemas/Locator"
+              "$ref": "#/components/schemas/Candidate"
             },
             "type": "array",
             "maxItems": 50,

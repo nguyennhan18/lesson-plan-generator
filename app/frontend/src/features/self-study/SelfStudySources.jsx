@@ -9,6 +9,10 @@ const STATUS_TEXT = {
 };
 const messageOf = error => error?.message || 'Có lỗi không xác định.';
 const where = locator => (locator ? `${locator.kind === 'slide' ? 'Slide' : 'Trang'} ${locator.index}` : 'vị trí chưa rõ');
+const percent = value => `${Math.round(value * 100)}%`;
+/** A candidate the server offered: its page and, when it has one, the region (several pictures on one page differ only by region). */
+const candidateName = (entry, at, all) => `${where(entry)}${entry.box ? `, vùng ${all.filter(other => other.index === entry.index).indexOf(entry) + 1} (cách mép trên ${percent(entry.box.y)}, mép trái ${percent(entry.box.x)})` : ''}`;
+const candidateKey = entry => entry.candidate_id ?? String(entry.index);
 
 /** The original place of a figure: the page or slide as displayed with the crop outlined, so the person can check axes, labels and conditions. */
 export function SourceViewer({ figure, onClose }) {
@@ -50,7 +54,11 @@ export function SourceFigure({ block }) {
 
 function RefCard({ source, reference, onResolved, onAttach, scenes, disabled }) {
   const [viewer, setViewer] = useState(false);
-  const [picked, setPicked] = useState(reference.locator ? String(reference.locator.index) : '');
+  const sameBox = (a, b) => a && b && ['x', 'y', 'width', 'height'].every(key => a[key] === b[key]);
+  const [picked, setPicked] = useState(() => {
+    const kept = reference.candidates.find(entry => entry.box && sameBox(entry.box, reference.crop));
+    return kept ? candidateKey(kept) : (reference.locator && !reference.candidates.some(entry => entry.candidate_id) ? String(reference.locator.index) : '');
+  });
   const [conditions, setConditions] = useState(false);
   const [sceneId, setSceneId] = useState('');
   const [depends, setDepends] = useState([]);
@@ -60,8 +68,9 @@ function RefCard({ source, reference, onResolved, onAttach, scenes, disabled }) 
   const confirm = async () => {
     setError('');
     try {
-      const chosen = reference.candidates.find(entry => String(entry.index) === picked) ?? reference.locator;
-      onResolved(await resolveSource({ sourceId: source.source_id, originalSha256: source.content_sha256, reference: { ...reference, locator: chosen }, conditionsConfirmed: conditions }));
+      const entry = reference.candidates.find(candidate => candidateKey(candidate) === picked);
+      const { candidate_id: candidateId, box, ...chosen } = entry ?? reference.locator ?? {};
+      onResolved(await resolveSource({ sourceId: source.source_id, originalSha256: source.content_sha256, reference: { ...reference, locator: entry ? { kind: chosen.kind, index: chosen.index, snapshot_sha256: chosen.snapshot_sha256 } : reference.locator }, conditionsConfirmed: conditions, candidateId }));
     } catch (failure) { setError(messageOf(failure)); }
   };
   const label = `Hình ${reference.ref_id.slice(0, 4)}`;
@@ -74,13 +83,21 @@ function RefCard({ source, reference, onResolved, onAttach, scenes, disabled }) 
       {viewer && <SourceViewer figure={{ ...reference, source_id: source.source_id, display_name: source.display_name, original_asset_id: source.original_asset_id }} />}
       {reference.status !== 'resolved' && (
         <>
-          {!reference.locator && reference.candidates.length > 0 && (
-            <label className="ss-field">{`Chọn đúng vị trí của ${label}`}
-              <select value={picked} onChange={event => setPicked(event.target.value)}>
-                <option value="">— chọn —</option>
-                {reference.candidates.map(entry => <option key={entry.index} value={entry.index}>{where(entry)}</option>)}
-              </select>
-            </label>
+          {(!reference.locator || reference.candidates.some(entry => entry.candidate_id)) && reference.candidates.length > 0 && (
+            <>
+              <label className="ss-field">{`Chọn đúng vị trí của ${label}`}
+                <select value={picked} onChange={event => setPicked(event.target.value)}>
+                  <option value="">— chọn —</option>
+                  {reference.candidates.map((entry, at, all) => <option key={candidateKey(entry) + at} value={candidateKey(entry)}>{candidateName(entry, at, all)}</option>)}
+                </select>
+              </label>
+              {(() => {
+                const entry = reference.candidates.find(candidate => candidateKey(candidate) === picked);
+                return entry?.box && entry.page_asset_id
+                  ? <SourceViewer figure={{ source_id: source.source_id, display_name: source.display_name, original_asset_id: source.original_asset_id, locator: entry, page_asset_id: entry.page_asset_id, crop: entry.box }} />
+                  : null;
+              })()}
+            </>
           )}
           <label><input type="checkbox" checked={conditions} onChange={event => setConditions(event.target.checked)} /> {`Tôi đã đối chiếu với nguồn gốc: các điều kiện của ${label} nằm trong vùng cắt hoặc đã ghi ở Cảnh`}</label>
           <button type="button" className="wb-btn" disabled={disabled || !conditions || (!reference.locator && !picked)} onClick={confirm}>{`Xác nhận ${label}`}</button>
