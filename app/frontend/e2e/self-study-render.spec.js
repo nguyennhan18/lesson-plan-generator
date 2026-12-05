@@ -3,6 +3,7 @@ import { allowRecovery } from './recovery.js';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { craftedPng } from '../tests/helpers/userImages.js';
 
 // #90: Learn draws graph / Bảng biến thiên / khối đa diện / Oxyz through the self-study render API and the shared figure
 // components. Backend, renderer and Learn are real. The graph scene is a RECORDED real LLM response (Recorded Fixtures,
@@ -242,3 +243,49 @@ for (const [name, route, alter, message] of [
     await expect(learn.getByRole('img', { name: 'Đồ thị hàm số y = x^2' })).toHaveCount(0);
   });
 }
+
+// #93 / backlog payload: the render request carries the whole scene, so migrated images travel with it. No contract change.
+const migratedImage = (id, bytes) => {
+  const data = craftedPng({ bytes });
+  return { kind: 'user_image', image: { mime_type: 'image/png', data_base64: data, sha256: sha(Buffer.from(data, 'base64')), width: 12, height: 8, alt: id },
+    legacy_origin: { schema_version: 3, project_id: 'p', slide_id: 's', element_id: id, source_path: '/deck/slides/0/elements/0' } };
+};
+const MIB = 1024 * 1024;
+const requestSizes = page => {
+  const sizes = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && /\/visuals\/(authorize|render)$/.test(request.url())) sizes.push({ step: request.url().split('/').pop(), bytes: Buffer.byteLength(request.postData() ?? '') });
+  });
+  return sizes;
+};
+
+test('payload lớn trong giới hạn hiện hành: Bài học có 4 ảnh ≈ 7,6 MiB cùng đồ thị vẫn dựng được, yêu cầu dưới 16 MiB', async ({ page }, info) => {
+  const sizes = requestSizes(page);
+  const images = [1, 2, 3, 4].map(at => migratedImage(`img${at}`, Math.floor(1.9 * MIB)));
+  await seed(page, 'Payload lớn', [scene('s-big', 'Cảnh nặng', [graph('x^2'), ...images], 'needs_review')]);
+  const learn = await openLearn(page, 'Payload lớn');
+  await allowRecovery(page);
+  await expect(learn.getByRole('img', { name: 'Đồ thị hàm số y = x^2' })).toBeVisible();
+  const biggest = Math.max(...sizes.map(entry => entry.bytes));
+  info.annotations.push({ type: 'payload', description: `${sizes.map(entry => `${entry.step}=${entry.bytes}`).join(', ')}` });
+  console.log('RENDER_PAYLOAD_BYTES', JSON.stringify(sizes));
+  expect(sizes.map(entry => entry.step)).toEqual(expect.arrayContaining(['authorize', 'render']));
+  expect(biggest).toBeGreaterThan(7 * MIB);
+  expect(biggest).toBeLessThan(16 * MIB);
+});
+
+test('yêu cầu vượt 16 MiB bị máy chủ từ chối 413: Learn hiện thông báo nguyên văn kèm Thử lại, không có hình thay thế, không tạo xác nhận', async ({ page }) => {
+  const forbidden = forbiddenCalls(page);
+  const statuses = [];
+  page.on('response', response => { if (/\/visuals\/authorize$/.test(response.url())) statuses.push(response.status()); });
+  const images = [1, 2, 3, 4].map(at => migratedImage(`img${at}`, Math.floor(1.9 * MIB)));
+  const oversized = { kind: 'text', text: 'x'.repeat(7 * 1000 * 1000) }; // cùng Cảnh: 4 ảnh + chữ khiến thân yêu cầu > 16 MiB
+  await seed(page, 'Quá 16 MiB', [scene('s-413', 'Cảnh quá lớn', [graph('x^2'), ...images, oversized], 'needs_review')]);
+  const learn = await openLearn(page, 'Quá 16 MiB');
+  await allowRecovery(page);
+  await expect(learn.getByRole('alert').filter({ hasText: 'Yêu cầu vượt giới hạn 16 MiB' })).toBeVisible();
+  expect(statuses).toContain(413);
+  await expect(learn.getByTestId('wb-graph-widget')).toHaveCount(0);
+  await expect(learn.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+  expect(forbidden).toEqual([]);
+});

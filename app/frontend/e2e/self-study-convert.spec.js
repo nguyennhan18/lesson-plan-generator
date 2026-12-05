@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { allowRecovery } from './recovery.js';
 
 // T13 #75: a Bài giảng bản 3 saved by the old workbench becomes a NEW Bài học tự học; the old record stays as it was.
 const el = (element_id, type, extra = {}) => ({ element_id, type, x: 100, y: 100, w: 400, h: 100, reveal: 0, parts: 1, ...extra });
@@ -194,4 +195,43 @@ test('slide dài hơn 12 khối: báo cáo nêu việc tách, các Cảnh liền
   await report.getByRole('button', { name: 'Tạo Bài học tự học từ bản sao' }).click();
   await expect(panel.getByRole('status')).toContainText('Bài giảng gốc không đổi');
   expect(await readOriginal(page, 'ban-3-dai')).toBe(before);
+});
+
+test('Bài giảng v3 trên 12 khối: qua chuyển đổi, Cảnh tách vẫn dựng hình Toán thật trong Learn bằng API render thật (#93)', async ({ page }) => {
+  await page.goto('/');
+  const lesson = { ...imageLesson, project_id: 'ban-3-hinh', title: 'Bài dài có hình',
+    outline: { items: [{ ...imageLesson.outline.items[0], visuals: [{ visual_id: 'v1', kind: 'graph', origin: 'ai', status: 'proposed', data: { expression: 'x^2', domain: '' } }] }] },
+    deck: { ...imageLesson.deck, slides: [{ ...imageLesson.deck.slides[0], elements: [el('t', 'title', { text: 'Slide dài' }),
+      ...Array.from({ length: 11 }, (_, at) => el(`p${at}`, 'paragraph', { text: `Đoạn số ${at + 1}` })),
+      el('g', 'graph', { visual_id: 'v1' }), el('c', 'caption', { text: 'Hình 1: đồ thị x^2' }), el('z', 'paragraph', { text: 'Đoạn cuối' })] }] } };
+  await seed(page, lesson);
+  const before = await readOriginal(page, 'ban-3-hinh');
+  const panel = await openConverter(page);
+  await panel.getByRole('button', { name: 'Chuyển Bài dài có hình' }).click();
+  await expect(panel.getByLabel('Slide được tách thành nhiều Cảnh')).toContainText('Slide dài: 14 khối thành 2 Cảnh liền nhau');
+  await panel.getByLabel('Báo cáo chuyển đổi').getByRole('button', { name: 'Tạo Bài học tự học từ bản sao' }).click();
+  await expect(panel.getByRole('status')).toContainText('Bài giảng gốc không đổi');
+  await panel.getByRole('button', { name: 'Đóng' }).click();
+  await page.getByRole('button', { name: 'Bài dài có hình', exact: true }).click();
+  await page.getByRole('button', { name: 'Xác nhận Dàn ý' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
+
+  const calls = [];
+  page.on('request', request => { if (request.method() === 'POST' && /\/visuals\/(authorize|render)$/.test(request.url())) calls.push({ step: request.url().split('/').pop(), body: request.postDataJSON() }); });
+  await page.getByRole('button', { name: 'Học', exact: true }).click();
+  const learn = page.getByLabel('Học', { exact: true });
+  await learn.getByRole('navigation', { name: 'Các phần' }).getByRole('button', { name: 'Slide dài (2/2)' }).click();
+  await allowRecovery(page);
+  await expect(learn.getByRole('img', { name: 'Đồ thị hàm số y = x^2' })).toBeVisible(); // renderer thật, không có hình thay thế
+  const d = await learn.getByTestId('wb-graph-curve').first().getAttribute('d');
+  expect((d.match(/[ML]/g) ?? []).length).toBeGreaterThan(20);
+  await expect(learn.getByText(/Bản nháp, chưa được kiểm hết/)).toBeVisible();
+  await expect(learn.getByText(/Đã xác nhận chuyên môn/)).toHaveCount(0);
+  await learn.getByRole('button', { name: 'Tiếp' }).click();
+  await expect(learn.getByText('Hình 1: đồ thị x^2')).toBeVisible(); // chú thích đi ngay sau hình, cùng Cảnh
+  const authorize = calls.find(call => call.step === 'authorize');
+  expect(authorize.body.scene.blocks.length).toBeLessThanOrEqual(12);
+  expect(authorize.body.scene.blocks).toHaveLength(3);
+  expect(authorize.body.scene.title).toBe('Slide dài (2/2)');
+  expect(await readOriginal(page, 'ban-3-hinh')).toBe(before);
 });

@@ -185,3 +185,20 @@ test('#93: nhóm phụ thuộc lớn hơn 12 buộc phải tách, được báo 
   assert.ok(scenes.every(scene => scene.problems.some(reason => reason.includes('Ghi chú của giáo viên'))));
   assert.ok(scenes.every(scene => scene.problems.some(reason => reason.includes('nhóm'))));
 });
+
+test('#93: nhóm bị cắt giữa chừng không bao giờ được coi là hợp lệ hay đã đối chiếu: không xác nhận, cần xem lại, phần mồ côi nêu rõ nguồn', async () => {
+  const elements = [el('g', 'graph', { visual_id: 'v1' }), ...Array.from({ length: 13 }, (_, at) => el(`c${at}`, 'caption', { text: `Chú thích ${at}` }))];
+  const { record, report } = await convertLessonToSelfStudy(longLesson(elements));
+  const sealed = await sealFingerprints(normalizeSelfStudyLesson(record));
+  const scenes = activeVersion(sealed).scenes;
+  assert.ok(scenes.length >= 2 && report.split[0].forced === true);
+  for (const scene of scenes) {
+    assert.equal(scene.status, 'needs_review');
+    assert.equal(scene.origin, 'legacy');
+    assert.equal(scene.confirmation, null);
+    assert.equal(reviewState(scene).state, 'none');
+    assert.ok(scene.problems.some(reason => reason.includes('đối chiếu Bài giảng gốc')), 'mọi phần của nhóm bị cắt đều nêu cần đối chiếu nguồn');
+    assert.ok(scene.blocks.every(block => block.kind !== 'question' || (block.question.evidence ?? []).length === 0)); // không bằng chứng nào được tạo ra
+  }
+  assert.equal(report.split[0].parts, scenes.length);
+});
