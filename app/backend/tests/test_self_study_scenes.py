@@ -378,3 +378,52 @@ def test_a_twin_of_a_blocked_question_stands_alone_instead_of_waiting_for_a_solu
     base, twin = scene["blocks"][1]["question"], scene["blocks"][2]["question"]
     assert base.get("blocked") and not twin.get("blocked") and "equivalent_of" not in twin
 
+
+
+# --- user_image (#75) through the gate: inert content, never expertise evidence -----------------------------------------
+import base64 as _b64
+import hashlib as _hashlib
+
+_PNG = _b64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==")
+
+
+def user_image(data=_PNG, mime="image/png", sha=None):
+    return {"kind": "user_image", "image": {
+        "mime_type": mime, "data_base64": _b64.b64encode(data).decode(), "sha256": sha or _hashlib.sha256(data).hexdigest(),
+        "width": 1, "height": 1, "alt": ""},
+        "legacy_origin": {"schema_version": 3, "project_id": "p", "slide_id": "s", "element_id": "e", "source_path": "/slides/0"}}
+
+
+def test_a_valid_user_image_is_inert_content_and_never_blocks_a_scene_with_a_graph():
+    assert gate_scene({"blocks": [visual("graph", {"expression": "x^2"}), user_image()]}) == ("ready", [])
+
+
+def test_a_scene_with_a_user_image_still_blocks_on_its_own_math_errors():
+    bad = {"kind": "formula", "latex": "\\frac{1}{", "conditions": []}
+    assert status_of([user_image(), bad]) == "blocked"
+
+
+@pytest.mark.parametrize("damage", ["hash", "mime", "not_base64", "no_image"])
+def test_a_damaged_user_image_blocks_the_scene(damage):
+    block = user_image()
+    if damage == "hash":
+        block["image"]["sha256"] = "0" * 64
+    elif damage == "mime":
+        block["image"]["mime_type"] = "image/jpeg"
+    elif damage == "not_base64":
+        block["image"]["data_base64"] = "***"
+    else:
+        del block["image"]
+    assert status_of([block]) == "blocked"
+
+
+def test_source_figure_and_unknown_kinds_stay_blocked():
+    assert status_of([{"kind": "source_figure"}]) == "blocked"
+    assert status_of([{"kind": "unknown"}]) == "blocked"
+
+
+def test_a_user_image_never_creates_machine_evidence_or_a_question():
+    scenes = build_scenes({"item_id": "i", "input_fingerprint": "f"}, [
+        {"title": "t", "stage": "visual", "blocks": [user_image()]}])
+    assert scenes[0]["status"] == "ready" and scenes[0]["blocks"][0]["kind"] == "user_image"
+    assert "evidence" not in str(scenes[0]["blocks"][0])

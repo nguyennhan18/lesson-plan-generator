@@ -8,6 +8,8 @@ here stops the independent scenes of the same step. The
 claim check is the existing math gate (services/math/math_spec); visuals reuse the existing validators
 and only the kinds already supported. Text only, like the outline step (same image lock).
 """
+import base64
+import hashlib
 import json
 import uuid
 
@@ -114,6 +116,32 @@ def judge_questions(scene):
     return verdicts
 
 
+_IMAGE_MAGIC = {"image/png": b"\x89PNG\r\n\x1a\n", "image/jpeg": b"\xff\xd8\xff", "image/webp": b"RIFF"}
+_IMAGE_MAX_BYTES = 2 * 1024 * 1024
+
+
+def _user_image_problem(block):
+    """A migrated raster (#75) is inert content: the gate only checks it is what it claims to be (bytes, hash, MIME).
+    Pixels are not verified as source and never become evidence; source_figure keeps its own #72 gate."""
+    image, origin = block.get("image"), block.get("legacy_origin")
+    if not isinstance(image, dict) or not isinstance(origin, dict):
+        return "Ảnh di trú thiếu dữ liệu hoặc nguồn gốc."
+    mime, encoded, digest = image.get("mime_type"), image.get("data_base64"), image.get("sha256")
+    if mime not in _IMAGE_MAGIC or not isinstance(encoded, str) or not isinstance(digest, str):
+        return "Ảnh di trú có loại hoặc dữ liệu không hợp lệ."
+    if len(encoded) > _IMAGE_MAX_BYTES * 4 // 3 + 8:
+        return "Ảnh di trú vượt giới hạn dung lượng."
+    try:
+        raw = base64.b64decode(encoded, validate=True)
+    except ValueError:
+        return "Ảnh di trú không phải base64 hợp lệ."
+    if len(raw) > _IMAGE_MAX_BYTES or not raw.startswith(_IMAGE_MAGIC[mime]) or (mime == "image/webp" and raw[8:12] != b"WEBP"):
+        return "Ảnh di trú không khớp loại đã khai báo."
+    if hashlib.sha256(raw).hexdigest() != digest:
+        return "Ảnh di trú sai dấu SHA-256."
+    return None
+
+
 def gate_scene(scene, verdicts=None):
     """(status, problems): blocked on a detected scene-level error, needs_review when a claim could not be checked
     or a question of the scene is blocked on its own (only that question is blocked)."""
@@ -137,6 +165,10 @@ def gate_scene(scene, verdicts=None):
                     review.append(f"Mệnh đề chưa kiểm được bằng máy: {result['reason']}")
         elif kind == "visual":
             problem = _visual_problem(block["visual"])
+            if problem:
+                blocked.append(problem)
+        elif kind == "user_image":
+            problem = _user_image_problem(block)
             if problem:
                 blocked.append(problem)
         elif kind == "question":

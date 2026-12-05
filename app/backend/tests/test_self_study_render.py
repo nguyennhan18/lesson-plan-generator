@@ -236,3 +236,24 @@ def test_real_worker_error_keeps_envelope_and_same_token_can_retry_a_valid_viewp
     retried = client.post(f"{BASE}/render", json={**payload, "viewport": {"x_min": 1, "x_max": 4}})
     assert retried.status_code == 200, retried.text
     assert retried.json()["data"]["segments"][0][0] == [1, 1]
+
+
+def test_a_graph_scene_carrying_a_migrated_user_image_renders_without_becoming_evidence():
+    from tests.test_self_study_scenes import user_image
+    client, body = browser(), request()
+    body["scene"]["blocks"].append(user_image())
+    reseal(body)
+    token = authorize(client, body)
+    reply = client.post(f"{BASE}/render", json={**body, "render_token": token})
+    assert reply.status_code == 200, reply.text
+    assert "evidence" not in reply.json() and "confirmation" not in reply.json()
+
+
+def test_a_damaged_user_image_or_a_source_figure_still_stops_the_render():
+    from tests.test_self_study_scenes import user_image
+    client = browser()
+    for extra in ({**user_image(), "image": {**user_image()["image"], "sha256": "0" * 64}}, {"kind": "source_figure"}):
+        body = request()
+        body["scene"]["blocks"].append(extra)
+        reseal(body)
+        assert client.post(f"{BASE}/authorize", json=body).status_code == 409

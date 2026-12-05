@@ -146,8 +146,8 @@ cho API xác nhận hình, còn mặc định giữ nguyên. Học viên chỉ n
 - Dựng hình không tạo `confirmation`, không gọi `/visuals/confirm`, `/confirmations` hay `/assessment/verify`, và không đổi nhãn
   bản nháp/chưa duyệt. Kiểm máy T11 (`MachineCheck`) vẫn riêng và nằm dưới hình.
 - Giới hạn đã biết: API chỉ nhận khung nhìn theo trục x nên kéo/zoom theo y không gửi sang máy chủ; Cảnh có hơn 12 block bị từ chối (422);
-  Cảnh chứa `user_image` (#75) hiện bị `gate_scene` coi là "loại nội dung chưa hỗ trợ" nên hình trong cùng Cảnh nhận 409. Cách xử lý
-  chờ quyết định của chủ dự án.
+  Cảnh chứa `user_image` hợp lệ (#75) đi qua `gate_scene` như khối trơ (#91): chỉ kiểm byte, MIME và SHA-256, không bằng chứng; ảnh hỏng,
+  `source_figure` và loại lạ vẫn chặn. Giới hạn 12 block cho Cảnh di trú chờ chủ dự án chọn phương án.
 
 Seam frontend dùng Recorded Fixtures ưu tiên (`self_study_real_llm_2026-12-03.json`, phản hồi `v2-1`: hai đồ thị x², x³),
 backend/renderer/Learn thật; BBT, khối đa diện, Oxyz và các ca lỗi dùng dữ liệu giả xác định vì chưa có bản ghi thật.
