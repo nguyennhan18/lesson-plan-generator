@@ -63,9 +63,40 @@ export async function fingerprintOf(value) {
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-export const outlineTarget = ({ lessonId, goals, learnerContext, foundationCheck }) => ({
+export const outlineTarget = ({ lessonId, goals, learnerContext, foundationCheck, sourceFacts = [] }) => ({
   kind: 'outline', lesson_id: lessonId, goals, learner_context: learnerContext.trim(), foundation_check: Boolean(foundationCheck),
+  ...(sourceFacts.length ? { source_facts: sourceFacts } : {}),
 });
+
+// Facts of the person's documents (#82). The server rebuilds each from its own stored source and takes only an identical one
+// (services/self_study/source_facts.py), so this builder must give exactly that shape. Nothing pending ever becomes a fact.
+export const MAX_FACTS = 60;
+export const MAX_FACT_CHARS = 30000;
+const placeOf = locator => (locator ? Object.fromEntries(['kind', 'index', 'snapshot_sha256'].filter(key => locator[key] != null).map(key => [key, locator[key]])) : null);
+
+/** { facts, pending }: clear paragraphs/tables and figures the person resolved; `pending` counts what waits for a look at the source. */
+export function factsFromImport({ source, units, references }) {
+  const base = { source_id: source.source_id, original_sha256: source.content_sha256, display_name: source.display_name };
+  const facts = [];
+  const pending = { text: 0, figures: 0 };
+  for (const entry of units) {
+    if (entry.status !== 'clear') { pending.text += 1; continue; }
+    facts.push({ fact_id: entry.unit_id, ...base, kind: entry.kind, text: entry.text, ...(entry.kind === 'table' ? { rows: entry.rows } : {}), locator: placeOf(entry.locator), status: 'clear' });
+  }
+  for (const ref of references) {
+    if (ref.status === 'resolved' && ref.locator && ref.crop) {
+      facts.push({ fact_id: ref.ref_id, ...base, kind: 'figure', figure_kind: ref.figure_kind, text: ref.nearby_text ?? '', locator: placeOf(ref.locator), status: 'resolved' });
+    } else pending.figures += 1;
+  }
+  return { facts, pending };
+}
+
+/** The same size limits the server enforces on one request. */
+export function withinFactLimits(facts) {
+  if (facts.length > MAX_FACTS) return { ok: false, reason: `Tối đa ${MAX_FACTS} dữ kiện mỗi lần.` };
+  if (facts.reduce((total, fact) => total + fact.text.length, 0) > MAX_FACT_CHARS) return { ok: false, reason: `Tối đa ${MAX_FACT_CHARS} ký tự dữ kiện mỗi lần.` };
+  return { ok: true };
+}
 
 /** `scenes` target: the content of the chosen Mục travels with it (the server never reads the browser's lesson). */
 export const scenesTarget = ({ lessonId, outlineVersionId, items, sceneId = null }) => ({

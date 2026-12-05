@@ -46,6 +46,8 @@ class FakeOutlineExecutor(Executor):
         goals = step["input"].get("goals") or ["Bài học"]
         items = [{"item_id": f"{step['step_id']}-{n}", "title": title, "points": [f"Ý chính {n + 1}"], "source_refs": [], "input_fingerprint": ""}
                  for n, title in enumerate((["Kiểm tra nền tảng"] if step["input"].get("foundation_check") else []) + [f"Mục: {goal}" for goal in goals])]
+        for n, fact in enumerate(step["input"].get("source_facts", [])[:3]):  # #82: one sourced Mục per fact, citing exactly that fact
+            items.append({"item_id": f"{step['step_id']}-f{n}", "title": f"Mục từ nguồn: {fact['text'][:40]}", "points": [fact["text"][:80]], "source_refs": [fact], "input_fingerprint": ""})
         return StepOutput(payload=items, input_tokens=0, output_tokens=0)
 
 

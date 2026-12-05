@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  createTask, estimate, listTasks, getResult, outlineTarget, refreshTask, sendReceipt, taskAction,
+  createTask, estimate, factsFromImport, importSource, listTasks, getResult, outlineTarget, refreshTask, sendReceipt, taskAction, withinFactLimits,
 } from '../../shared/api/selfStudyApi.js';
 import { OwnerSessionNotice, useOwnerSession } from './OwnerSession.jsx';
 import { setOutlineItems } from '../../shared/storage/selfStudy.js';
@@ -19,6 +19,7 @@ export const PAUSE_TEXT = {
 };
 export const ACTIVE = ['queued', 'running', 'reconciling'];
 export const messageOf = error => error?.message || 'Có lỗi không xác định.';
+const where = locator => (locator ? `${locator.kind === 'slide' ? 'Slide' : 'Trang'} ${locator.index}` : 'toàn tài liệu');
 
 /** Assumptions the AI will be given, composed from what the teacher already entered; every line is editable. */
 export function assumptionLines(lesson) {
@@ -44,12 +45,16 @@ export default function SelfStudyTasks({ record, locked, onDeliver }) {
   const [grant, setGrant] = useState('5');
   const [reviewing, setReviewing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [documents, setDocuments] = useState([]); // [{ source, facts, pending }] imported for this outline (#82)
+  const [picked, setPicked] = useState({}); // fact_id -> chosen
   const requestId = useRef(crypto.randomUUID());
   const recordRef = useRef(record);
   recordRef.current = record;
 
+  const sourceFacts = documents.flatMap(entry => entry.facts).filter(fact => picked[fact.fact_id]);
+  const factLimit = withinFactLimits(sourceFacts);
   const target = () => outlineTarget({
-    lessonId, goals: goals.split('\n').map(line => line.trim()).filter(Boolean), learnerContext: assumptions, foundationCheck: foundation,
+    lessonId, goals: goals.split('\n').map(line => line.trim()).filter(Boolean), learnerContext: assumptions, foundationCheck: foundation, sourceFacts,
   });
 
   const { session, connect } = useOwnerSession(setError);
@@ -115,6 +120,24 @@ export default function SelfStudyTasks({ record, locked, onDeliver }) {
     setTask(created);
     setPlan(null);
     setMessage('');
+    setDocuments([]);
+    setPicked({});
+  });
+
+  // A document gives the AI only what is already reliable: clear text and figures the person resolved. The rest waits for the person.
+  const addDocument = file => file && guard(async () => {
+    const imported = await importSource(file);
+    const { facts, pending } = factsFromImport(imported);
+    setDocuments(current => [...current.filter(entry => entry.source.source_id !== imported.source.source_id), { source: imported.source, facts, pending }]);
+    setPicked(current => {
+      const next = { ...current };
+      const chosen = [...documents.filter(entry => entry.source.source_id !== imported.source.source_id).flatMap(entry => entry.facts).filter(fact => current[fact.fact_id])];
+      for (const fact of facts) {
+        if (withinFactLimits([...chosen, fact]).ok) { next[fact.fact_id] = true; chosen.push(fact); } else next[fact.fact_id] = false;
+      }
+      return next;
+    });
+    setPlan(null);
   });
 
   const act = (action, extra = {}) => guard(async () => {
@@ -192,9 +215,31 @@ export default function SelfStudyTasks({ record, locked, onDeliver }) {
           <label className="ss-field">Giả định về người học (sửa được trước khi gửi)
             <textarea rows={3} value={assumptions} onChange={event => { setAssumptions(event.target.value); setPlan(null); }} />
           </label>
+          <fieldset className="ss-field" aria-label="Tài liệu nguồn cho Dàn ý">
+            <legend>Tài liệu nguồn (không bắt buộc)</legend>
+            <p className="ss-note">Dàn ý nháp chỉ dựa vào dữ kiện đã đối chiếu: đoạn chữ và bảng đọc rõ, và hình bạn đã đối chiếu ở mục Nguồn tài liệu. Phần chưa rõ chờ bạn đối chiếu và không được gửi cho AI. Không dùng OCR.</p>
+            <label className="ss-field">Chọn tài liệu nguồn cho Dàn ý
+              <input type="file" accept=".docx,.pptx,.pdf" disabled={busy} onChange={event => { addDocument(event.target.files?.[0]); event.target.value = ''; }} />
+            </label>
+            {documents.map(({ source, facts, pending }) => (
+              <div key={source.source_id} aria-label={`Dữ kiện từ ${source.display_name}`}>
+                <p><strong>{source.display_name}</strong>: {facts.length} dữ kiện dùng được; {pending.text} đoạn chưa rõ và {pending.figures} hình chưa đối chiếu không được dùng.</p>
+                <ul className="ss-items">
+                  {facts.map(fact => (
+                    <li key={fact.fact_id}>
+                      <label><input type="checkbox" checked={Boolean(picked[fact.fact_id])} onChange={event => { setPicked({ ...picked, [fact.fact_id]: event.target.checked }); setPlan(null); }} />
+                        {` ${where(fact.locator)} · ${fact.kind === 'figure' ? 'Hình' : fact.kind === 'table' ? 'Bảng' : 'Đoạn'}: ${fact.text.slice(0, 80) || '(hình đã đối chiếu)'}`}</label>
+                    </li>
+                  ))}
+                </ul>
+                {facts.length === 0 && <p className="ss-note">Tài liệu này chưa có dữ kiện nào dùng được. Mở mục Nguồn tài liệu để đối chiếu phần chưa rõ.</p>}
+              </div>
+            ))}
+            {!factLimit.ok && <p className="ss-error" role="alert">{factLimit.reason} Bỏ bớt dữ kiện trước khi tạo.</p>}
+          </fieldset>
           {record.lesson.prerequisite_notes.length === 0 && <p className="ss-note">Bạn chưa nhập kiến thức đầu vào. Có thể thêm một Mục kiểm tra nền tảng ngắn; không bắt buộc.</p>}
           <label><input type="checkbox" checked={foundation} onChange={event => { setFoundation(event.target.checked); setPlan(null); }} /> Thêm Mục kiểm tra nền tảng ngắn</label>
-          {!plan && <button type="button" className="wb-btn" disabled={busy || !goals.trim()} onClick={preview}>Xem số lượt dự kiến</button>}
+          {!plan && <button type="button" className="wb-btn" disabled={busy || !goals.trim() || !factLimit.ok} onClick={preview}>Xem số lượt dự kiến</button>}
           {plan && (
             <div className="ss-form">
               <p>Dự kiến {plan.estimated} lượt gọi AI. Hạn mức đề xuất: {plan.suggested_cap} lượt (gấp đôi, tối đa {plan.max_cap}). Lượt thử lại và dự phòng cũng được tính.</p>

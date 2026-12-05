@@ -4,7 +4,7 @@ import {
   activeVersion, addOutlineItem, confirmOutline, newSelfStudyLesson, setOutlineItems, updateLessonInfo,
 } from '../src/shared/storage/selfStudy.js';
 import {
-  applyCompletedStep, connectOnce, createTask, fingerprintOf, outlineTarget, refreshTask, SelfStudyApiError, startSession,
+  applyCompletedStep, connectOnce, createTask, factsFromImport, fingerprintOf, MAX_FACTS, MAX_FACT_CHARS, outlineTarget, refreshTask, SelfStudyApiError, startSession, withinFactLimits,
 } from '../src/shared/api/selfStudyApi.js';
 
 const realFetch = globalThis.fetch;
@@ -173,4 +173,47 @@ test('đặt Mục từ kết quả AI thay Dàn ý nháp, giữ nháp và bỏ 
   assert.equal(activeVersion(record).outline_status, 'draft');
   assert.throws(() => setOutlineItems(record, [{ ...items[0], title: '' }]), /tiêu đề/);
   assert.throws(() => setOutlineItems(confirmOutline(record), items), /Dàn ý đã xác nhận/);
+});
+
+
+// #82: facts of the person's documents. The server rebuilds each fact from its own stored source and accepts only an identical one,
+// so this builder must give exactly the server's shape (same literals as tests/test_self_study_outline_executor.py FACT_A / FACT_B).
+const SOURCE = { source_id: 's-1', content_sha256: 'a'.repeat(64), display_name: 'bai.pptx' };
+const imported = (units, references = []) => ({ source: SOURCE, units, references, warnings: [] });
+const unit = (extra = {}) => ({ unit_id: 'u-1', kind: 'paragraph', text: 'Hàm số $y=x^3-3x$ có hai điểm cực trị', rows: null, locator: { kind: 'slide', index: 1 }, status: 'clear', reason: null, ...extra });
+
+test('dữ kiện: đoạn rõ và bảng rõ thành dữ kiện đúng dạng máy chủ; phần chưa rõ và hình chưa đối chiếu không bao giờ thành dữ kiện', () => {
+  const { facts, pending } = factsFromImport(imported([
+    unit(),
+    unit({ unit_id: 't-1', kind: 'table', text: 'x | y\'\n-1 | 0', rows: [['x', "y'"], ['-1', '0']], locator: { kind: 'slide', index: 2 } }),
+    unit({ unit_id: 'u-2', status: 'unclear', reason: 'công thức nhúng' }),
+  ], [
+    { ref_id: 'r-1', figure_kind: 'raster', locator: { kind: 'slide', index: 1, snapshot_sha256: null }, crop: { asset_id: 'c', x: 0, y: 0, width: 1, height: 1 }, status: 'needs_condition_review', nearby_text: 'x' },
+  ]));
+  assert.deepEqual(facts, [
+    { fact_id: 'u-1', source_id: 's-1', original_sha256: 'a'.repeat(64), display_name: 'bai.pptx', kind: 'paragraph', text: 'Hàm số $y=x^3-3x$ có hai điểm cực trị', locator: { kind: 'slide', index: 1 }, status: 'clear' },
+    { fact_id: 't-1', source_id: 's-1', original_sha256: 'a'.repeat(64), display_name: 'bai.pptx', kind: 'table', text: 'x | y\'\n-1 | 0', rows: [['x', "y'"], ['-1', '0']], locator: { kind: 'slide', index: 2 }, status: 'clear' },
+  ]);
+  assert.deepEqual(pending, { text: 1, figures: 1 });
+});
+
+test('dữ kiện: hình đã đối chiếu thành dữ kiện hình; vị trí DOCX giữ snapshot_sha256, đoạn DOCX không trang giữ locator null', () => {
+  const { facts } = factsFromImport(imported([unit({ locator: null })], [
+    { ref_id: 'r-1', figure_kind: 'raster', locator: { kind: 'page', index: 3, snapshot_sha256: 'b'.repeat(64) }, crop: { asset_id: 'c', x: 0, y: 0, width: 1, height: 1 }, status: 'resolved', nearby_text: null },
+    { ref_id: 'r-2', figure_kind: 'raster', locator: { kind: 'page', index: 3, snapshot_sha256: 'b'.repeat(64) }, crop: null, status: 'resolved', nearby_text: 'x' },
+  ]));
+  assert.equal(facts[0].locator, null);
+  assert.deepEqual(facts[1], { fact_id: 'r-1', source_id: 's-1', original_sha256: 'a'.repeat(64), display_name: 'bai.pptx', kind: 'figure', figure_kind: 'raster', text: '', locator: { kind: 'page', index: 3, snapshot_sha256: 'b'.repeat(64) }, status: 'resolved' });
+  assert.equal(facts.length, 2, 'hình thiếu vùng cắt không thành dữ kiện dù ghi resolved');
+});
+
+test('dữ kiện: outlineTarget chỉ mang source_facts khi có; giới hạn số lượng và độ dài khớp máy chủ', () => {
+  const base = { lessonId: 'L', goals: ['g'], learnerContext: '', foundationCheck: false };
+  assert.equal('source_facts' in outlineTarget(base), false);
+  const fact = factsFromImport(imported([unit()])).facts[0];
+  assert.deepEqual(outlineTarget({ ...base, sourceFacts: [fact] }).source_facts, [fact]);
+  assert.deepEqual([MAX_FACTS, MAX_FACT_CHARS], [60, 30000]);
+  assert.deepEqual(withinFactLimits(Array.from({ length: 61 }, () => fact)), { ok: false, reason: 'Tối đa 60 dữ kiện mỗi lần.' });
+  assert.equal(withinFactLimits([{ ...fact, text: 'x'.repeat(30001) }]).ok, false);
+  assert.deepEqual(withinFactLimits([fact]), { ok: true });
 });

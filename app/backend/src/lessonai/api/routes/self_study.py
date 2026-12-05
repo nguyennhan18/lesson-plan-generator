@@ -8,6 +8,7 @@ from lessonai.schemas.self_study_tasks import (
     ActionRequest, EstimateRequest, EstimateResponse, ReceiptRequest, ReceiptResponse, RecoveryRequest,
     RecoveryResponse, StepResult, Task, TaskInput, TaskList,
 )
+from lessonai.services.self_study import source_facts
 from lessonai.services.self_study.tasks import TaskConflict, TaskService, TransitionError
 
 from lessonai.schemas.self_study_assessment import (
@@ -84,6 +85,18 @@ def _targets(targets):
     return [target.model_dump(mode="json") for target in targets]
 
 
+def _with_verified_facts(owner, targets):
+    """#82: the client's facts are claims. Each is rebuilt from the caller's own stored source and must be identical;
+    anything else refuses the whole request (the error code already in use), so nothing unchecked reaches a prompt."""
+    try:
+        for target in targets:
+            if target["kind"] == "outline" and target["source_facts"]:
+                target["source_facts"] = source_facts.verify_facts(owner, target["source_facts"])
+    except source_facts.FactRejected as error:
+        raise TransitionError("invalid_request", str(error)) from None
+    return targets
+
+
 @router.post("/recovery", response_model=RecoveryResponse)
 def recovery_action(body: RecoveryRequest, request: Request, response: Response, session: str = Depends(require_owner)):
     if body.action == "enroll":
@@ -103,7 +116,7 @@ def estimate(body: EstimateRequest, owner: str = Depends(recovery.require_durabl
 @router.post("/tasks", response_model=Task, status_code=202)
 def create_task(body: TaskInput, owner: str = Depends(recovery.require_durable_owner)):
     payload = {"targets": _targets(body.targets), "initial_cap": body.initial_cap, "request_id": str(body.request_id)}
-    return guarded(lambda: get_service().create_task(owner, payload))
+    return guarded(lambda: get_service().create_task(owner, {**payload, "targets": _with_verified_facts(owner, payload["targets"])}))
 
 
 @router.get("/tasks", response_model=TaskList, response_model_exclude_none=True)

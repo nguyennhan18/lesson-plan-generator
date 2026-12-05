@@ -57,6 +57,11 @@ def _meta(owner, source_id):
         raise SourceNotFound() from None
 
 
+def stored_response(owner, source_id):
+    """The import response as stored for this owner (what the person resolved included); SourceNotFound for another owner's or an unknown source."""
+    return _meta(owner, source_id)["response"]
+
+
 def _write_meta(folder, meta):
     temporary = folder / "meta.json.tmp"
     temporary.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")

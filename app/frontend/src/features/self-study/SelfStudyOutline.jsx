@@ -42,6 +42,11 @@ function ItemEditor({ item, index, count, disabled, onChange, onMove, onRemove }
         <input value={item.title} disabled={disabled} onChange={event => onChange({ title: event.target.value })} />
       </label>
       <ListField label={`Các ý của Mục ${index + 1} (mỗi dòng một ý)`} values={item.points} disabled={disabled} onChange={points => onChange({ points })} />
+      {item.source_refs.some(ref => ref?.display_name) && (
+        <p className="ss-note" aria-label={`Nguồn của Mục ${index + 1}`}>
+          {`Nguồn: ${item.source_refs.filter(ref => ref?.display_name).map(ref => `${ref.display_name} (${ref.locator ? `${ref.locator.kind === 'slide' ? 'Slide' : 'Trang'} ${ref.locator.index}` : 'toàn tài liệu'})`).join('; ')}. Bản nháp: hãy đối chiếu với tài liệu trước khi xác nhận.`}
+        </p>
+      )}
     </li>
   );
 }

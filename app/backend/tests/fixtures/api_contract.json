@@ -4304,6 +4304,14 @@
             "type": "boolean",
             "title": "Foundation Check",
             "default": false
+          },
+          "source_facts": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Source Facts"
           }
         },
         "additionalProperties": false,

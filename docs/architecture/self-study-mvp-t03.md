@@ -66,7 +66,7 @@ Mở và xuất Bài giảng v2/v3 bằng đường tương thích. Chuyển san
 
 | Kiểu | Trường bắt buộc trừ trường có `?` |
 | --- | --- |
-| `TaskInput` | `targets: TaskTarget[]`, `initial_cap: positive int`, `request_id: UUID` dùng chống gửi trùng. `TaskTarget` là union theo `kind` gồm `outline` với `lesson_id`, mục tiêu và bối cảnh người học, hoặc `scenes` với `lesson_id`, phiên bản Dàn ý đã xác nhận, Mục đã chọn và dữ kiện nguồn được tham chiếu. |
+| `TaskInput` | `targets: TaskTarget[]`, `initial_cap: positive int`, `request_id: UUID` dùng chống gửi trùng. `TaskTarget` là union theo `kind` gồm `outline` với `lesson_id`, mục tiêu, bối cảnh người học và `source_facts?` (#82), hoặc `scenes` với `lesson_id`, phiên bản Dàn ý đã xác nhận, Mục đã chọn và dữ kiện nguồn được tham chiếu. |
 | `Task` | `task_id`, `revision`, `state`, `pause_reason?`, `targets`, `created_at`, `updated_at`, `budget: { estimated, cap, used, max_cap }`, `steps: Step[]`. Server kiểm lại dự kiến và cap. Trường liên kết chủ sở hữu là nội bộ. |
 | `Step` | `step_id`, `lesson_id`, `item_id?`, `kind: outline \| scenes`, `depends_on_step_ids: UUID[]`, `input_fingerprint`, `state`, `result_id?`, `error_code?`. Một bước ghi một đầu ra có thể áp dụng độc lập và kiểm chứng từ đầu vào đã lưu. |
 | `StepResult` | `result_id`, `step_id`, `input_fingerprint`, `created_at`, `payload: OutlineItem[] \| Scene[]` theo `kind` của bước. Sau khi xác nhận, trạng thái nhận kết quả là `applied` hoặc `discarded`; tác vụ giữ metadata và có thể dọn payload. |
@@ -250,4 +250,24 @@ một vùng chỉ thuộc một hình trong cùng nguồn.
 - **Không ghi đè, không xóa**: tài sản (`assets/`) chỉ thêm; snapshot và vùng cắt cũ vẫn mở được theo `asset_id` nên Bài học đã sao chép chúng không đổi. Kết quả cũ được xếp vào `previous_extractions`.
 - Hình `resolved` chỉ giữ nguyên khi **tất cả** đều đúng: danh sách hình khớp (số lượng, `figure_kind`, chữ lân cận), dấu vân tay ảnh đã lưu khớp, căn cứ điều kiện còn hợp lệ, cùng trang/slide, vùng IoU ≥ 0,9 (điều kiện cần, không đủ), ảnh của vùng giống (aHash 16×16, Hamming ≤ 20), và với hình mơ hồ chỉ có đúng một ứng viên mới khớp. Không chắc thì `needs_*_review` và ghi chú lý do. Lựa chọn chưa xác nhận điều kiện không được mang sang.
 - Thất bại: bản cũ nguyên vẹn, tài sản mới bị bỏ, cảnh báo `source_reextract_failed`. Thành công: `source_reextracted` nêu số hình giữ và số hình cần đối chiếu lại, kèm "Bài học đã tạo không bị đổi".
+
+
+### Dữ kiện đã đối chiếu (#82, chủ dự án duyệt 2026-12-06)
+
+Dữ kiện là phần của một nguồn đã nhập mà người dùng dựa vào được ngay. Chỉ có hai loại: đoạn chữ hoặc bảng `status: clear`, và hình `status: resolved` (người dùng đã xác nhận vị trí và điều kiện, #72). Đoạn `unclear`, hình chưa `resolved` và chữ do người dùng tự sửa trên màn hình là **chờ đối chiếu**: không bao giờ là dữ kiện, không vào prompt, không vào nội dung hay đáp án phụ thuộc. Chữ tự sửa không thành dữ kiện vì máy chủ không kiểm lại được bản sửa.
+
+`SourceFact` (JSON, `services/self_study/source_facts.py` và `factsFromImport` trong `selfStudyApi.js` phải cho cùng một dạng):
+
+| Trường | Ý nghĩa |
+| --- | --- |
+| `fact_id` | `unit_id` của đoạn/bảng hoặc `ref_id` của hình; ổn định qua trích xuất lại (#95). |
+| `source_id`, `original_sha256`, `display_name` | Căn cước nguồn và tệp. |
+| `kind` | `paragraph`, `table` hoặc `figure`. Bảng thêm `rows`; hình thêm `figure_kind`. |
+| `text` | Chữ của đoạn/bảng, hoặc chữ quanh hình (`""` nếu không có). |
+| `locator` | `{ kind: slide \| page, index, snapshot_sha256? }`, hoặc `null` khi nguồn không có trang (đoạn DOCX); không bịa vị trí. |
+| `status` | `clear` hoặc `resolved`. |
+
+Máy chủ không tin dữ kiện từ trình duyệt. `verify_facts` dựng lại từng dữ kiện từ nguồn đã lưu **của chính owner** và chỉ nhận bản giống hệt: nguồn của owner khác, tệp lạ, mục chờ đối chiếu, thiếu/thừa khóa hoặc đổi bất kỳ trường nào đều bị từ chối cả yêu cầu bằng `422 invalid_request` (mã sẵn có), không tạo tác vụ. Mỗi yêu cầu tối đa 60 dữ kiện và 30000 ký tự chữ. Kiểm xảy ra khi tạo tác vụ; dữ kiện đã kiểm được lưu trong đầu vào của bước nên Retry và phục hồi dùng đúng bản đó và dấu vân tay đầu vào bao phủ chúng.
+
+Bước Dàn ý (`OutlineTarget.source_facts`, trường tùy chọn, mặc định rỗng; `api_contract.json` đổi đúng schema này) đưa dữ kiện vào prompt trong khóa ghi rõ là DỮ LIỆU trích dẫn, không phải chỉ dẫn; chữ của dữ kiện không bao giờ vào system prompt, schema trả lời hay khóa chặn sinh ảnh. Mỗi Mục AI trả về có `fact_ids`; id không có trong yêu cầu là đầu ra sai (`invalid_output`, không giữ kết quả nào). `OutlineItem.source_refs` của Mục là chính các dữ kiện chuẩn đó (Mục không dựa vào dữ kiện nào có `source_refs: []`). Dàn ý vẫn là bản nháp: người dùng sửa và xác nhận trước khi dựng Cảnh. Dữ kiện không bao giờ tạo bằng chứng chấm điểm; chỉ Cổng toán hoặc Xác nhận chuyên môn làm việc đó.
 

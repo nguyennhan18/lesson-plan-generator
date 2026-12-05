@@ -17,6 +17,7 @@ class OutlineTarget(Strict):
     goals: list[str] = Field(default_factory=list)
     learner_context: str = ""
     foundation_check: bool = False  # T05.2: người học muốn một Mục kiểm tra nền tảng ngắn (không bắt buộc)
+    source_facts: list[dict] = Field(default_factory=list)  # #82: dữ kiện đã đối chiếu; máy chủ kiểm lại từng dữ kiện với nguồn của owner (source_facts.verify_facts)
 
 
 class ItemRef(Strict):
