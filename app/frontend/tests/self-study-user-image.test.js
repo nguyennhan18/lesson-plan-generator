@@ -206,3 +206,12 @@ test('v2: ảnh raster ở các trường đã biết giữ thứ tự gốc, qu
   assert.ok(images.every(entry => entry.block.legacy_origin.schema_version === 2 && entry.block.legacy_origin.element_id === null && entry.block.legacy_origin.project_id === 'ban-2-img'));
   assert.ok(preview.report.unconverted.some(entry => entry.type === 'image' && entry.source_path === '/deck/slides/1/mystery_picture' && /chưa nhận diện/.test(entry.reason)));
 });
+
+test('giới hạn đã biết: validator chỉ đọc cấu trúc chunk/header, nên PNG đúng CRC, header và hash nhưng luồng điểm ảnh hỏng vẫn qua lưu/nhập (đã thử trên Chrome: ảnh vẫn báo load và decode() ok, nên Learn cũng không bắt được)', async () => {
+  const hollow = craftedPng({ idatBytes: [0xde, 0xad, 0xbe, 0xef, 0xde, 0xad, 0xbe, 0xef] });
+  await saveLesson(v3([['hollow', dataUrl('image/png', hollow), 'Rỗng']]));
+  const { saved } = await saveConversion(await previewConversion({ projectId: 'p-img' }));
+  const stored = scenes(await loadSelfStudyLesson(saved.lesson.lesson_id))[0].blocks.filter(block => block.kind === 'user_image');
+  assert.equal(stored.length, 1);
+  assert.equal(stored[0].image.data_base64, hollow);
+});

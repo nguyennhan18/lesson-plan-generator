@@ -14,8 +14,9 @@ export const PNG_URL = dataUrl('image/png', IMAGES.png);
 export const JPEG_URL = dataUrl('image/jpeg', IMAGES.jpeg);
 export const WEBP_URL = dataUrl('image/webp', IMAGES.webp);
 
-/** A structurally valid PNG whose header claims width x height, padded with one ancillary chunk to reach `bytes` bytes. */
-export function craftedPng({ width = 12, height = 8, bytes = 0 } = {}) {
+/** `idatBytes` lets a test make well-formed chunks (right CRC) around pixel data no decoder accepts.
+ * A structurally valid PNG whose header claims width x height, padded with one ancillary chunk to reach `bytes` bytes. */
+export function craftedPng({ width = 12, height = 8, bytes = 0, idatBytes = [0x78, 0x9c, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01] } = {}) {
   const chunk = (type, data) => {
     const body = Buffer.concat([Buffer.from(type), data]);
     const out = Buffer.alloc(12 + data.length);
@@ -29,7 +30,7 @@ export function craftedPng({ width = 12, height = 8, bytes = 0 } = {}) {
   ihdr.writeUInt32BE(height, 4);
   ihdr.set([8, 2, 0, 0, 0], 8);
   const head = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  const idat = chunk('IDAT', Buffer.from([0x78, 0x9c, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01]));
+  const idat = chunk('IDAT', Buffer.from(idatBytes));
   const end = chunk('IEND', Buffer.alloc(0));
   const base = Buffer.concat([head, chunk('IHDR', ihdr), idat, end]);
   const pad = Math.max(0, bytes - base.length - 12);

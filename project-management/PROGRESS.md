@@ -89,6 +89,7 @@
 2. Nghiên cứu lại nguồn gốc bộ RAG và hồ sơ KNTT12-25 ở giai đoạn riêng; hoàn tất chữ ký chuyên môn Toán 12, biên bản thiết bị thật và bằng chứng CI/IndexedDB cho M1–M5.
 
 ## Known Issues & Technical Debt (Vấn đề đã biết / nợ kỹ thuật)
+- **Hạn chế kiểm ảnh `user_image` (rà soát 2026-12-05).** (1) Validator (Node, lúc chuẩn hoá/lưu/tải/nhập) kiểm chữ ký, độ dài base64 trước giải mã, cấu trúc chunk PNG/JPEG/WebP, kích thước khai báo và SHA-256; ảnh cụt (thiếu IDAT/IEND/EOI) bị từ chối. (2) Không phát hiện được luồng điểm ảnh hỏng nằm trong chunk đúng CRC: thử trên Chrome, ảnh như vậy vẫn báo `load` và `decode()` ok, nên Learn cũng không bắt được; test đặc tả ở `tests/self-study-user-image.test.js`. Không có phương án đáng tin trong trình duyệt nếu không thêm bộ giải mã; chưa làm. (3) Hai chốt trong `SelfStudyVisual` (quyền/hình trả về sai dấu vân tay hoặc `block_index`) nay có e2e chèn phản hồi sai (tắt chốt thì cả 3 ca đỏ). Chốt `current.current === forContext` và `sourceRef` trong Figure không chạm tới được qua Learn vì Learn dựng lại cả thành phần khi đổi bước; chưa có harness React để test riêng, không tuyên bố đã được test.
 
 - **Playwright chập chờn (triage riêng).** Chủ dự án ghi nhận sau đợt bảy P2; chưa có trace/log và tên ca cụ thể trong phiên này để kết luận nguyên nhân. Cần lưu commit, lệnh, trình duyệt, tần suất và trace ở lát triage; không thêm retry/skip hoặc sửa trong lát renderer.
 - **Cảnh có ảnh di trú dựng được hình cùng Cảnh (#91, đã sửa ở backend).** `gate_scene` cho `user_image` hợp lệ (base64, MIME khớp magic bytes, SHA-256 khớp, ≤ 2 MiB) đi qua như khối trơ, không tạo bằng chứng; ảnh hỏng, `source_figure` (#72) và loại lạ vẫn bị chặn. Còn mở: API và Cảnh AI giữ giới hạn 12 block nên Cảnh di trú có hơn 12 block vẫn bị 422. Phương án chờ chủ dự án: (a) giữ 12 và tách Cảnh khi chuyển đổi; (b) tăng trần chỉ cho `origin=legacy`; (c) gửi block ảnh theo băm thay vì byte. Lưu ý: yêu cầu render gửi cả byte ảnh (đến 8 MiB) vì fingerprint phủ toàn block.
@@ -110,6 +111,8 @@
 - Chủ dự án cần chốt người ký benchmark và biên bản thiết bị, cùng điều kiện nghiệm thu góc camera giữa bản trình chiếu tương tác và PPTX.
 
 ## Update Log (Nhật ký cập nhật)
+
+- **2026-12-05 · Rà soát giới hạn ảnh và chốt chống phản hồi muộn (chưa push).** Thêm 3 e2e phản hồi sai ngữ cảnh (15/15 khi lặp 5 lần; mutation tắt chốt thì đỏ) và 1 test đặc tả giới hạn ảnh hỏng; Node unit 254 pass; Full Playwright 59 passed. Không đổi mã sản phẩm. Không PASS M1–M5.
 
 - **2026-12-05 · #92 sửa `allowRecovery` (chưa push).** Test race đỏ trước với hàm cũ, sau sửa: `recovery-helper.spec.js` 30/30 (`--repeat-each=10`), `self-study-render.spec.js` 150/150 (`--repeat-each=30`, trước đó 8/30 đỏ với hàm cũ), Full Playwright 56 passed (53 cũ + 3 mới). Spec #90 dùng lại helper chung thay bản cục bộ. Không PASS M1–M5.
 

@@ -222,3 +222,23 @@ test('phản hồi tới muộn của bước cũ bị bỏ: hình của bước
   await expect(learn.getByRole('img', { name: 'Đồ thị hàm số y = x^3' })).toBeVisible();
   await expect(learn.getByRole('img', { name: 'Đồ thị hàm số y = x^2' })).toHaveCount(0);
 });
+
+// #90 guards inside SelfStudyVisual that no server bug normally reaches: the answer is altered in flight.
+for (const [name, route, alter, message] of [
+  ['quyền', 'authorize', body => ({ ...body, content_fingerprint: 'f'.repeat(64) }), 'Quyền dựng hình không thuộc nội dung này.'],
+  ['hình (dấu vân tay)', 'render', body => ({ ...body, content_fingerprint: 'f'.repeat(64) }), 'Hình máy chủ trả về không thuộc nội dung này.'],
+  ['hình (block)', 'render', body => ({ ...body, block_index: body.block_index + 1 }), 'Hình máy chủ trả về không thuộc nội dung này.'],
+]) {
+  test(`phản hồi sai ngữ cảnh bị bỏ, không vẽ: ${name}`, async ({ page }) => {
+    await seed(page, `Sai ngữ cảnh ${name}`, [scene('s-ctx', recordedGraphs.title, recordedGraphs.blocks)]);
+    const learn = await openLearn(page, `Sai ngữ cảnh ${name}`);
+    await page.route(`**/api/v1/self-study/visuals/${route}`, async handler => {
+      const reply = await handler.fetch();
+      await handler.fulfill({ response: reply, json: alter(await reply.json()) });
+    });
+    await allowRecovery(page);
+    await expect(learn.getByRole('alert').filter({ hasText: message })).toBeVisible();
+    await expect(learn.getByTestId('wb-graph-widget')).toHaveCount(0);
+    await expect(learn.getByRole('img', { name: 'Đồ thị hàm số y = x^2' })).toHaveCount(0);
+  });
+}
