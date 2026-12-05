@@ -117,6 +117,8 @@
 
 ## Update Log (Nhật ký cập nhật)
 
+- **2026-12-05 · #72 kiểm trên corpus thật qua HTTP (chưa push).** Tệp 02: 14/14 vị trí có ứng viên riêng, chọn và gắn được, vùng đã gắn không thể lấy lại, vùng cắt đúng hình; tệp 01/03/04: hình xác định resolved sau xác nhận điều kiện; 13 vector PPTX chưa xác định vùng vẫn chờ. Chi tiết trong evidence #77. AC03 của #77 và AC05 của #75 vẫn MISSING. #82, #86, #84 chưa bắt đầu. Không PASS M1–M5.
+
 - **2026-12-05 · #94 PDF công thức ảnh (chưa push).** TDD: test đỏ trước, sau xanh; tắt bộ lọc biểu tượng lặp hoặc kiểm cùng dòng thì test đối chứng đỏ. Backend `test_self_study_sources` 23 passed. #95 chưa triển khai theo yêu cầu trình thiết kế trước. Không PASS M1–M5.
 
 - **2026-12-05 · #72 ứng viên vị trí có vùng (chưa push).** Chủ dự án duyệt đổi schema và `api_contract.json` (thêm tùy chọn, tương thích dữ liệu cũ). TDD: 3 test backend đỏ trước (ứng viên có id/vùng, server dựng vùng cắt và bỏ toạ độ client, kiểm owner/nguồn/snapshot/vùng đã gắn) rồi xanh; thêm test tương thích ứng viên cũ. Thêm 1 e2e hai hình giống nhau trên một trang. Backend 418 passed, lint-imports 1 kept 0 broken, Node 258 pass, Full Playwright 64 passed (ca mới lặp 3 lần xanh). AC03 của #77 và AC05 của #75 vẫn MISSING; #82, #86, #84 chưa bắt đầu (cần #72 đủ AC và #77). Không PASS M1–M5.

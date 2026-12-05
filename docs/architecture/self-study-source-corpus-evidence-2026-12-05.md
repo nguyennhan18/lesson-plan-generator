@@ -51,3 +51,17 @@ Quy tắc (không OCR, không schema mới): đơn vị trang là `unclear` khi 
 Kết quả trên `03_math12_text.pdf`: 22/23 trang `unclear`, chỉ trang 1 (bìa, chỉ ảnh lớn) `clear`. Đã nhìn trang 10: toàn công thức ảnh trong dòng và dòng riêng. Ngưỡng nhạy? Quét diện tích ảnh nhỏ 0,5%/1%/2% và số lần lặp 2/3/5: luôn 22/23 (kết quả không phụ thuộc ngưỡng trên mẫu này). Lần đầu tôi dùng quy tắc "chồng ≥ 50% chiều cao ảnh" và nó bỏ sót 6 trang vì phân số cao hơn dòng chữ (16/23); đã sửa và có trong test.
 
 Nguồn kiểm: **chỉ một PDF Toán có lớp chữ thật** (tệp 03). `SGK-Toan-12.pdf` trong kho dữ liệu dự án là bản quét (0 ký tự), nên không dùng được; PDF xuất của dự án (`export-fixture.pdf`) không có ảnh nhỏ → 7/7 `clear`. Ba ca đối chứng dựng bằng LibreOffice trong test: công thức ảnh trong dòng (unclear), biểu tượng lặp, logo đứng riêng, hình lớn (đều `clear`), và trang độc lập chỉ có chữ giữ `clear`. **Ngưỡng còn tạm thời**: cần thêm PDF Toán thật (ví dụ đề thi/giáo án có công thức Word xuất PDF) từ chủ dự án để xác nhận không bỏ sót công thức ảnh nằm riêng một dòng cạnh lề (khó phân biệt với logo) và không báo thừa ở tài liệu có biểu tượng không lặp.
+
+
+## #72 trên corpus thật (2026-12-05, sau #94)
+
+Chạy qua HTTP thật (`TestClient`, owner đã ghi danh, LibreOffice 26.8.0.3), không LLM:
+
+| Tệp | Kết quả |
+|---|---|
+| 02 DOCX ảnh lặp | 14 vị trí, 14 ứng viên có id khác nhau (8 hình có 4 ứng viên, 6 hình có 6; trang 1 và 2). Chọn 14/14 qua `candidate_id` thành công. Chọn lại vùng đã gắn cho hình khác bị `422 source_position_unresolved`. Sau `conditions_confirmed`: `resolved`, vùng cắt 442×248 px (hình hộp ABCD.A′B′C′D′ đủ nhãn, đối chiếu bằng mắt). |
+| 01 DOCX phức tạp | hình ở trang 2: `resolved` sau khi xác nhận điều kiện. |
+| 04 PPTX vector | hình có vị trí: `resolved` sau xác nhận; 13 vector chưa xác định vùng: `candidate_id` không có hiệu lực (422), vẫn chờ đối chiếu. |
+| 03 PDF | hình chọn: `resolved` sau xác nhận; đơn vị văn bản: 22 `unclear`, 1 `clear` (#94). |
+
+Lưu ý: ở tệp 02 tôi chọn ứng viên theo thứ tự xuất hiện chỉ để thử cơ chế; hệ thống không tự suy ra vị trí, và việc ứng viên thứ k ứng với vị trí thứ k trong tài liệu chưa được xác nhận bởi người. Đối chiếu của giáo viên (kỳ vọng từng hình) vẫn thiếu nên **AC03 của #77 giữ MISSING**; **AC05 của #75 giữ MISSING** (không có Bài giảng v2/v3 ẩn danh). Chưa thử trên trình duyệt với corpus thật (chỉ HTTP); e2e dùng tệp tổng hợp.
