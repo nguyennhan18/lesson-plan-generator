@@ -239,7 +239,7 @@ def test_real_worker_error_keeps_envelope_and_same_token_can_retry_a_valid_viewp
 
 
 def test_a_graph_scene_carrying_a_migrated_user_image_renders_without_becoming_evidence():
-    from tests.test_self_study_scenes import user_image
+    from test_self_study_scenes import user_image
     client, body = browser(), request()
     body["scene"]["blocks"].append(user_image())
     reseal(body)
@@ -250,7 +250,7 @@ def test_a_graph_scene_carrying_a_migrated_user_image_renders_without_becoming_e
 
 
 def test_a_damaged_user_image_or_a_source_figure_still_stops_the_render():
-    from tests.test_self_study_scenes import user_image
+    from test_self_study_scenes import user_image
     client = browser()
     for extra in ({**user_image(), "image": {**user_image()["image"], "sha256": "0" * 64}}, {"kind": "source_figure"}):
         body = request()
