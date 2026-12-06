@@ -8,7 +8,7 @@ Kế hoạch đầy đủ, bằng chứng từng finding, Acceptance Criteria t�
 
 - Final Code Review đã xong (tuần tự, không subagent, không worktree, không gọi LLM thật). Tái hiện được B1, B2, B5 và R1 bằng probe cục bộ; B3, B4, B6, B8, R5 xác định bằng đọc mã và giới hạn đã ghi của #82/#86/#84.
 - Chủ dự án đã duyệt Q1–Q8 và bốn điều chỉnh ngày 2026-12-06 (trần sao lưu, chặn câu khi nhiễu được chứng minh đúng, kiểm thử UUID cũ sang owner mới, W12 phải sửa nếu có mất dữ liệu thật).
-- **S1 (W1–W3) đã triển khai ngày 2026-12-06** trên `feature/self-study-mvp`: `90c98ae` (W2), `4a9dafd` (W1), `a193dda` (W3), chưa push. Bằng chứng và đột biến ở Update Log của PROGRESS. S2–S8 chưa làm.
+- **S1 (W1–W3) đã triển khai ngày 2026-12-06** trên `feature/self-study-mvp`: `90c98ae` (W2), `4a9dafd` (W1), `a193dda` (W3). **S2 (W4–W7) đã triển khai ngày 2026-12-07**: `e29d571` (W4), `f902f6d` (W5), `ff43f2a` (W6), `8575fa8` (W7). Chưa push. P0 (W1–W7) đã xong. Bằng chứng và đột biến ở Update Log của PROGRESS. **S3–S8 chưa làm; phiên kế tiếp là S3 (W8).**
 - Phiên ghi kế hoạch (trước S1) chỉ ghi quyết định và cập nhật tài liệu: `project-management/decisions/DECISIONS.md`, `project-management/decisions/self-study-review-fixes-2026-12-06.md`, `docs/architecture/self-study-mvp-acceptance.md`, `project-management/PROGRESS.md` và tệp bàn giao này. Không chạy lại test (không đổi mã), không tạo vé, không push.
 - **#76 không được ký khi P0–P2 chưa xong.** M1–M5, AC03 của #77, AC05 của #72/#75 và ngưỡng #94 trên PDF thật thứ hai vẫn `MISSING`; không phiên nào trong kế hoạch này được nâng chúng lên.
 
@@ -19,7 +19,7 @@ Kế hoạch đầy đủ, bằng chứng từng finding, Acceptance Criteria t�
 | Phiên | Gói | Nội dung | Phụ thuộc |
 |---|---|---|---|
 | S1 ✅ | W1, W2, W3 | B2 giữ `blocked` khi sửa tay; R1 phương án nhiễu không khai mệnh đề; B4 lọc `kind` khi áp dụng kết quả | — |
-| S2 | W4, W5, W6, W7 | B5 `resolve` trong khoá + tên tạm riêng; B8 `rememberSource` một giao dịch; R5 khoá `get_service`; B6 Learn gắn phiên bản | độc lập S1 |
+| S2 ✅ | W4, W5, W6, W7 | B5 `resolve` trong khoá + tên tạm riêng; B8 `rememberSource` một giao dịch; R5 khoá `get_service`; B6 Learn gắn phiên bản | độc lập S1 |
 | S3 | W8 | B3 backend: `source_id`/`fact_id` theo tài liệu, `fact_aliases`, tra cứu dẫn xuất theo owner, từ chối theo Mục | S1, S2 |
 | S4 | W9 | B3 frontend: cập nhật dữ kiện từ nguồn, gỡ nguồn khỏi Mục, cùng giao dịch với dấu vân tay | S3 |
 | S5 | W10 | B1 số mũ/chỉ số dưới ở `office_math`, PDF `unclear`, `EXTRACTION_VERSION = 2`, regression nhập Office | S3, S4 |
@@ -47,6 +47,17 @@ Kết quả S1: xem mục "Ghi chú từ S1" bên dưới. TDD: test đỏ trư�
 - W2: câu có phương án nhiễu hiển thị công thức máy không đọc được nay xuống Luyện tập (không còn bằng chứng máy). Có thể làm số câu "đã kiểm bằng máy" giảm trên đề thật; chưa đo, thuộc nghiệm thu #76.
 - **Dùng cổng E2E sạch** (ví dụ `LESSONAI_TEST_PORT=18083`). Ca `self-study-render.spec.js:140` đỏ 3 lượt ở cổng 18080 mà xanh ở ba cổng khác trên cùng mã; nguyên nhân chưa rõ (xem Update Log). Kiểm `lsof -i :<cổng>` trước khi chạy.
 - Chạy backend ở worktree này: `GEMINI_API_KEY= GROQ_API_KEY= OPENROUTER_API_KEY= LESSONAI_CONFIG_DIR="$(mktemp -d)" PYTHONPATH=app/backend/src /Users/nguyennhan18/Documents/Lesson-Plan-Generator/app/backend/venv/bin/python -m pytest -c app/backend/pyproject.toml ...`; `make lint LINT_IMPORTS=<venv>/bin/lint-imports PYTHON=<venv>/bin/python`. Một lượt backend đầy đủ ~2,5 phút, E2E ~4,5 phút.
+
+## Ghi chú từ S2 (cho S3 trở đi)
+
+- **Phiên kế tiếp là S3 (W8, B3 backend).** HEAD sau S2: `8575fa8` (cộng commit tài liệu của S2). W8 phụ thuộc S1, S2: cả hai đã xong.
+- W4: `resolve` nay gọi `_lock_for(source_id)`; `_reextract` vẫn chạy dưới khoá của `import_source`. **Khoá là `threading.Lock` không tái nhập**: W8 không được gọi `resolve` (hoặc hàm nào lấy `_lock_for` cùng `source_id`) từ trong một vùng đã giữ khoá đó. Mọi ghi `meta.json` mới (ví dụ `fact_aliases` trong `_reextract`) phải đi qua `_write_meta`, đã có tên tạm riêng và `fsync`.
+- W8 sắp đổi `source_id` thành `uuid5(digest)` (độc lập owner): `_lock_for` khoá theo `source_id`, nên hai owner nhập cùng tệp sẽ **dùng chung một khoá**. Đúng hơn trước (cùng thư mục cùng digest không còn), nhưng thư mục nguồn vẫn theo owner (`_root(owner)`), cần chốt lại khi viết AC1/AC4.
+- W5: `rememberSource` giữ bản ghi nguồn lưu **lần đầu** (`existing?.source ?? source`) và chỉ thêm học liệu; đã có test. `updateRow` chạy `change` đồng bộ trong `onsuccess`: **không `await` trong đó** (giao dịch IndexedDB tự kết thúc khi không còn yêu cầu chờ).
+- W6: `get_service` khoá toàn cục `_services_lock` (không theo từng store); `reconcile(startup=True)` chạy trong khoá nên các yêu cầu đầu tiên chờ nhau. Còn một cuộc đua riêng ở `core/recovery.get_store()` (xem Known Issues của PROGRESS): chưa sửa vì ngoài phạm vi W6.
+- W7: `learnVersion(record, versionId?)` và `confirmedVersions(record)` thay cho cách chọn theo `active_version_id`; mọi đường mở Learn mới phải truyền `versionId` của bản đang chọn. `SelfStudyOutline` giữ `persistedVersionIds` (đặt lại sau mỗi `saveSelfStudyLesson`): nút "Học" dựa vào đó chứ không dựa vào `saveState`.
+- **Bất thường ca Bảng biến thiên không tái hiện trên môi trường sạch** (cổng 18080 kiểm `lsof` trống: ca đó 8/8, cả `self-study-render.spec.js` 30/30; toàn bộ E2E ở 18086 74/74). Nguyên nhân chưa được xác minh; giữ ghi nhận cho S7. Vẫn kiểm `lsof -nP -iTCP:<cổng>` và tiến trình `uvicorn`/`playwright` sót lại trước mỗi lượt E2E.
+- Cách chạy đa luồng và đột biến trong S2 (để S3 dùng lại): test dùng `ThreadPoolExecutor` + `threading.Barrier`; cửa sổ đọc–ghi được kéo dài bằng cách bọc `_write_meta` (W4) hoặc `TaskService.__init__`/`reconcile` (W6) với `time.sleep`. Đột biến áp từng cái một lên tệp thật rồi khôi phục (không dùng `git stash`).
 
 ## Lệnh xác minh mỗi phiên
 
