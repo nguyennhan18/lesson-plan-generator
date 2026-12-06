@@ -1,0 +1,68 @@
+# Bàn giao — Khắc phục sau Final Code Review của MVP tự học (2026-12-06)
+
+Làm việc trên `feature/self-study-mvp`. HEAD khi bàn giao: `fad9220`, cây sạch trước phiên tài liệu này. Spec cha [#62](https://github.com/nguyennhan18/lesson-plan-generator/issues/62) không đóng và không sửa.
+
+Kế hoạch đầy đủ, bằng chứng từng finding, Acceptance Criteria từng gói và chiến lược kiểm thử: [quyết định 2026-12-06](../decisions/self-study-review-fixes-2026-12-06.md). Phần ảnh hưởng nghiệm thu: mục 5 của [hồ sơ T14](../../docs/architecture/self-study-mvp-acceptance.md).
+
+## Trạng thái
+
+- Final Code Review đã xong (tuần tự, không subagent, không worktree, không gọi LLM thật). Tái hiện được B1, B2, B5 và R1 bằng probe cục bộ; B3, B4, B6, B8, R5 xác định bằng đọc mã và giới hạn đã ghi của #82/#86/#84.
+- Chủ dự án đã duyệt Q1–Q8 và bốn điều chỉnh ngày 2026-12-06 (trần sao lưu, chặn câu khi nhiễu được chứng minh đúng, kiểm thử UUID cũ sang owner mới, W12 phải sửa nếu có mất dữ liệu thật).
+- **Chưa triển khai mã.** Phiên 2026-12-06 chỉ ghi quyết định và cập nhật tài liệu: `project-management/decisions/DECISIONS.md`, `project-management/decisions/self-study-review-fixes-2026-12-06.md`, `docs/architecture/self-study-mvp-acceptance.md`, `project-management/PROGRESS.md` và tệp bàn giao này. Không chạy lại test (không đổi mã), không tạo vé, không push.
+- **#76 không được ký khi P0–P2 chưa xong.** M1–M5, AC03 của #77, AC05 của #72/#75 và ngưỡng #94 trên PDF thật thứ hai vẫn `MISSING`; không phiên nào trong kế hoạch này được nâng chúng lên.
+
+## Thứ tự và chia phiên đã duyệt
+
+`P0 (W1–W7) → P1 (W8, W9) → P2 (W10) → P3 (W11), P4 (W12), P5 (W13)`. P1 phải xong **trước** P2: W10 tăng `EXTRACTION_VERSION` nên mọi nguồn bị trích xuất lại và chữ dữ kiện đổi; thiếu `fact_aliases`, căn cước theo tài liệu và UI cập nhật/gỡ nguồn thì mọi Mục trích dẫn dữ kiện chữ bị từ chối `422` và người dùng không có cách sửa.
+
+| Phiên | Gói | Nội dung | Phụ thuộc |
+|---|---|---|---|
+| S1 | W1, W2, W3 | B2 giữ `blocked` khi sửa tay; R1 phương án nhiễu không khai mệnh đề; B4 lọc `kind` khi áp dụng kết quả | — |
+| S2 | W4, W5, W6, W7 | B5 `resolve` trong khoá + tên tạm riêng; B8 `rememberSource` một giao dịch; R5 khoá `get_service`; B6 Learn gắn phiên bản | độc lập S1 |
+| S3 | W8 | B3 backend: `source_id`/`fact_id` theo tài liệu, `fact_aliases`, tra cứu dẫn xuất theo owner, từ chối theo Mục | S1, S2 |
+| S4 | W9 | B3 frontend: cập nhật dữ kiện từ nguồn, gỡ nguồn khỏi Mục, cùng giao dịch với dấu vân tay | S3 |
+| S5 | W10 | B1 số mũ/chỉ số dưới ở `office_math`, PDF `unclear`, `EXTRACTION_VERSION = 2`, regression nhập Office | S3, S4 |
+| S6 | W11 | R2 trần 24 MiB/nguồn và 48 MiB/gói, `too_large` qua kênh `missing`, xác nhận trước khi ghi gói thiếu | S5 |
+| S7 | W12 | Điều tra #87 và sửa nếu có mất dữ liệu thật | S1–S6 |
+| S8 | W13 | T03, hồ sơ T14, PROGRESS, AGENTS | S1–S7 |
+
+Mỗi phiên tối đa 15 tệp. Một phiên = một gói. Một commit cho mỗi chủ đề; chỉ `git add` tệp có tên.
+
+## Phiên tiếp theo (S1) — việc cần làm
+
+Gói W1, W2, W3 theo đúng AC ở mục 3 của tài liệu quyết định. Tóm tắt điều phải đạt:
+
+- **W1 (B2):** `updateQuestion` trong `app/frontend/src/shared/storage/selfStudy.js` giữ `blocked`, `problems` và dòng lý do cấp Cảnh; `approveQuestion`, `confirmScene`, `submitAttempt` vẫn từ chối; `SelfStudyScenes.jsx` hiện lý do và chỉ dẫn "Tạo lại Cảnh này"; không có đường gỡ chặn ở client; không đổi `api_contract.json`.
+- **W2 (R1):** trong `app/backend/src/lessonai/services/self_study/assessment.py`, tổng hợp mệnh đề thử cho từng phương án nhiễu từ `(function, kind)` của đáp án cộng biểu thức hiển thị của phương án, kiểm bằng `check_claim` đang có. `verified` ⇒ **chặn câu hỏi** (nhiều hơn một đáp án đúng), không cấp bằng chứng, không hạ xuống Luyện tập. `failed` ⇒ không đổi gì. Phương án **không chứa công thức** ⇒ bỏ qua. Có công thức nhưng **không kiểm chứng được** (mọi `cause`) ⇒ **không cấp bằng chứng máy**, câu xuống Luyện tập, không chặn. Không thêm route, không gọi LLM.
+- **W3 (B4):** `findTask` trong `app/frontend/src/features/self-study/SelfStudyTasks.jsx` lọc theo `kind`; `applyCompletedStep` trong `app/frontend/src/shared/api/selfStudyApi.js` nhận `expectedKind` và từ chối kết quả khác loại mà không ghi gì.
+
+TDD: test đỏ trước cho từng AC, rồi chỉ viết đủ mã để xanh; mỗi kiểm tra mới phải có một đột biến làm nó đỏ.
+
+## Lệnh xác minh mỗi phiên
+
+```bash
+GEMINI_API_KEY= GROQ_API_KEY= OPENROUTER_API_KEY= LESSONAI_CONFIG_DIR="$(mktemp -d)" PYTHONPATH=app/backend/src \
+  app/backend/venv/bin/python -m pytest -c app/backend/pyproject.toml app/backend/tests -m 'not corpus_integration'
+make lint
+npm --prefix app/frontend test
+npm --prefix app/frontend run build
+LESSONAI_CONFIG_DIR="$(mktemp -d)" LESSONAI_TEST_PORT=18080 LESSONAI_SELF_STUDY_PROVIDER=fake \
+  npm --prefix app/frontend run test:e2e
+```
+
+Worktree này không có `app/backend/venv`: dùng trình thông dịch của checkout chính và truyền `LESSONAI_TEST_PYTHON` cho Playwright.
+
+## Ràng buộc giữ nguyên cho mọi phiên
+
+- Không subagent, không worktree mới, không gọi LLM thật, không push, không merge.
+- Không tạo vé GitHub trừ khi chủ dự án yêu cầu riêng.
+- Không xoá, bỏ qua hay nới test để lấy màu xanh; không thêm retry cho ca chập chờn.
+- Không tự đánh PASS các AC còn `MISSING` và không đóng M1–M5.
+- Không đổi `api_contract.json`, `schema_version`, giới hạn upload/worker hay dependency mà không xin duyệt riêng (AGENTS §9).
+- Bốn ca `corpus_integration` và mọi ca cần tài liệu giáo viên thật không chạy được ở các phiên này: ghi lại là không chạy, không coi là đạt.
+
+## Việc còn chờ chủ dự án hoặc đầu vào bên ngoài
+
+- Tài liệu giáo viên thật đã ẩn danh: DOCX Toán có ảnh nổi/neo, PDF có lớp chữ kèm hình, Bài giảng v2/v3 — cần cho AC03 của #77, AC05 của #72/#75 và ngưỡng #94.
+- Chữ ký chuyên môn Toán 12, biên bản thiết bị thật, người duyệt nguồn RAG: M1–M5.
+- Phương án "byte giống hệt thì cùng ảnh" cho EMF/WMF (#95) vẫn chờ quyết định, ngoài phạm vi W1–W13.

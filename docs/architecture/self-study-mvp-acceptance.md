@@ -31,6 +31,8 @@ Số lượt là số thật đếm qua bộ đếm của tác vụ. Mọi số 
 
 Trạng thái: **Đạt** = có tính năng và bằng chứng tự động; **Một phần** = làm một phần, phần còn lại nêu rõ; **MISSING** = chưa làm hoặc chưa có bằng chứng người thật.
 
+Final Code Review ngày 2026-12-06 tìm được lỗi đã tái hiện làm một số dòng dưới đây **không còn đúng**: các dòng đó đang bị treo cho tới khi gói khắc phục tương ứng xong, xem mục 5. Bảng này chỉ được sửa lại khi gói W13 chạy, và không dòng `MISSING` nào được nâng lên.
+
 | US | Ticket / AC | Trạng thái | Ghi chú |
 | --- | --- | --- | --- |
 | 1 Tạo Bài học từ chủ đề hoặc tài liệu | T04, T05.2 (#67), T10.1 (#77), T10.2 (#72) | Một phần | Từ chủ đề: có (Dàn ý nhập tay hoặc do AI). Từ tài liệu: nhập nguồn rồi gắn hình/chữ vào Cảnh; chưa có luồng tự dựng Dàn ý từ tài liệu. |
@@ -67,3 +69,21 @@ Trạng thái: **Đạt** = có tính năng và bằng chứng tự động; **M
 - Nguồn tài liệu lưu ở `config_dir()/self_study_sources` và lịch sử học (`lessonai-self-study-history`) chưa nằm trong gói sao lưu JSON; mất thư mục nguồn thì ảnh nguồn của Cảnh cũ không mở được (UI báo lỗi, không dựng ảnh giả).
 - Bộ đếm bền riêng cho lượt sinh ảnh AI (hiện chỉ chặn và log).
 - Cấu hình khóa công khai giáo viên và thu hồi thủ công (T09).
+
+## 5. Findings chặn nghiệm thu (Final Code Review 2026-12-06)
+
+Review toàn bộ MVP tự học trên `feature/self-study-mvp` tại `fad9220`. Danh sách đầy đủ, nguyên nhân, bằng chứng và kế hoạch khắc phục W1–W13 nằm ở [quyết định 2026-12-06](../../project-management/decisions/self-study-review-fixes-2026-12-06.md). Mục này chỉ ghi phần ảnh hưởng tới nghiệm thu. Không dòng nào ở mục 3 được nâng trạng thái vì mục này.
+
+**Nghiệm thu tích hợp (#76) không được ký khi các gói P0–P2 chưa xong.** Lý do: các lỗi dưới đây làm nội dung sai được trình bày như đã kiểm chứng, nên "đạt" của kịch bản tự động hiện không phản ánh hành vi thật.
+
+| Dòng US bị treo | Finding | Điều đã quan sát được |
+| --- | --- | --- |
+| US12, US13, US14 (đang ghi "Đạt") | R1 (W2) | `assess_question` bỏ qua phương án nhiễu **không khai mệnh đề**, nên câu có hai đáp án đúng vẫn được cấp bằng chứng máy và vào Đánh giá. Cùng lỗi đó bị chặn khi phương án có khai mệnh đề. |
+| US12, US15, US19, US23 (đang ghi "Đạt" hoặc "Đạt, có giới hạn") | B2 (W1) | `updateQuestion` xoá `blocked`/`problems` khi sửa tay, mở lại đường nộp đáp án và Xác nhận chuyên môn cho câu đã bị chứng minh sai. |
+| US16, US17 (đang ghi "Một phần") | B1 (W10) | Số mũ và chỉ số dưới của DOCX/PPTX bị san phẳng nhưng đoạn vẫn `clear`, nên dữ kiện sai về mặt toán vào prompt và vào Learn như chữ gốc. |
+| US4, US9, US10 (đang ghi "Đạt") | B6 (W7) | "Sửa tiếp" làm mất đường vào Learn của bản đã xác nhận; lịch sử học của bản cũ không mở lại được. |
+| US1, US16, US17 (đang ghi "Một phần") | B3 (W8/W9) | Căn cước nguồn gắn owner và căn cước dữ kiện sinh mới mỗi lần trích xuất: khôi phục sang owner khác hoặc trích xuất lại làm cả yêu cầu bị từ chối `422`, chưa có nút gỡ nguồn khỏi Mục. |
+| US20, US21, US22 (đang ghi "Đạt") | B4, B5, R5 (W3–W6) | Áp dụng kết quả không lọc theo loại bước (ghi sai chỗ, mất payload); `resolve` đọc–sửa–ghi ngoài khoá (`FileNotFoundError` thật); `get_service` không khoá nên có thể tốn thêm lượt gọi sau restart. |
+| Mục 4 (sao lưu) | R2 (W11) | Gói sao lưu không có trần dung lượng và ghi tệp trước khi báo nguồn thiếu. Trần đã duyệt: 24 MiB mỗi nguồn, 48 MiB toàn gói, kèm xác nhận của người dùng trước khi ghi gói không đầy đủ. |
+
+**Không đổi bởi review này:** mọi cổng do người thật ký (M1–M5, chữ ký giáo viên Toán/sư phạm, nghiệm thu thiết bị, người duyệt nguồn RAG) vẫn `MISSING`; AC03 của #77, AC05 của #72/#75 và ngưỡng #94 trên PDF thật thứ hai vẫn `MISSING` vì chưa có tài liệu giáo viên thật. Ca E2E nhiều tab của #87 còn chập chờn và phải điều tra trước nghiệm thu (W12).
