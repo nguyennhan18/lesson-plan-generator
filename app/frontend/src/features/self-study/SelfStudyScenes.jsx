@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  createConfirmation, createTask, estimate, getResult, listTasks, refreshTask, revokeConfirmation, scenesTarget, sendReceipt,
+  createConfirmation, createTask, estimate, findLessonTask, getResult, listTasks, refreshTask, revokeConfirmation, scenesTarget, sendReceipt,
   taskAction, verifyConfirmations,
 } from '../../shared/api/selfStudyApi.js';
 import {
@@ -170,7 +170,7 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
 
   const findTask = useCallback(async () => {
     const { items } = await listTasks(10);
-    const mine = items.find(candidate => candidate.targets.some(entry => entry.kind === 'scenes' && entry.lesson_id === lessonId));
+    const mine = findLessonTask(items, 'scenes', lessonId);
     const done = [];
     const written = [];
     for (const step of (mine?.steps ?? []).filter(entry => entry.lesson_id === lessonId)) {
@@ -247,7 +247,7 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
 
   // replace: the normal path; copy: a held regenerated scene the person chose to keep beside the current one (#78)
   const deliverOne = (step, mode) => onDeliver(task, step, (scenes, current) => applyGeneratedScenes(current, step.item_id, scenes,
-    mode === 'replace' ? { replaceSceneId: replaceId, force: confirmManual } : { asCopy: mode === 'copy' }));
+    mode === 'replace' ? { replaceSceneId: replaceId, force: confirmManual } : { asCopy: mode === 'copy' }), 'scenes');
 
   // Steps whose Mục changed since the request are held as "Cần xem lại"; the others apply (#78).
   const applyAll = () => guard(async () => {

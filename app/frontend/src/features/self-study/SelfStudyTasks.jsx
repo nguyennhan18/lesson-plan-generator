@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  createTask, estimate, factsFromImport, fetchSourceAsset, importSource, listTasks, getResult, outlineTarget, refreshTask, sendReceipt, taskAction, withinFactLimits,
+  createTask, estimate, factsFromImport, fetchSourceAsset, findLessonTask, importSource, listTasks, getResult, outlineTarget, refreshTask, sendReceipt, taskAction, withinFactLimits,
 } from '../../shared/api/selfStudyApi.js';
 import { OwnerSessionNotice, useOwnerSession } from './OwnerSession.jsx';
 import { setOutlineItems } from '../../shared/storage/selfStudy.js';
@@ -63,7 +63,7 @@ export default function SelfStudyTasks({ record, locked, onDeliver }) {
   // Find this lesson's newest task instead of creating another one (a closed tab never stopped it).
   const findTask = useCallback(async () => {
     const { items } = await listTasks(10);
-    const mine = items.find(candidate => candidate.targets.some(entry => entry.lesson_id === lessonId));
+    const mine = findLessonTask(items, 'outline', lessonId);
     if (!mine) return setTask(null);
     if (mine.state === 'completed' && mine.steps[0]?.result_id) {
       try { await getResult(mine.task_id, mine.steps[0].result_id); } catch (failure) {
@@ -149,7 +149,7 @@ export default function SelfStudyTasks({ record, locked, onDeliver }) {
   // mode 'replace': the AI Mục replace the draft's; 'merge': keep every Mục already there, add only the new ones.
   const apply = mode => guard(async () => {
     const step = task.steps.find(entry => entry.state === 'completed' && entry.result_id);
-    await onDeliver(task, step, (items, current) => (mode === 'merge' ? mergeOutlineItems(current, items) : setOutlineItems(current, items)));
+    await onDeliver(task, step, (items, current) => (mode === 'merge' ? mergeOutlineItems(current, items) : setOutlineItems(current, items)), 'outline');
     setTask(null);
     setReviewing(false);
     setMessage('Đã áp dụng Dàn ý do AI tạo. Đây là bản nháp: hãy đọc, sửa rồi bấm Xác nhận Dàn ý.');

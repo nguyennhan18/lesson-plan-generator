@@ -202,12 +202,21 @@ export const getResult = (taskId, resultId) => call('GET', `${BASE}/tasks/${task
 export const sendReceipt = (taskId, resultId, disposition, inputFingerprint) =>
   call('POST', `${BASE}/tasks/${taskId}/results/${resultId}/receipt`, { disposition, input_fingerprint: inputFingerprint });
 
+/** The newest task (the list is newest first) that carries a `kind` target for this lesson; other kinds are never taken (B4). */
+export const findLessonTask = (tasks, kind, lessonId) => tasks.find(candidate => candidate.targets.some(entry => entry.kind === kind && entry.lesson_id === lessonId));
+
+/** A result of one kind is applied only by the screen of that kind (B4). Nothing is read, written or sent otherwise. */
+export function assertStepKind(step, expectedKind) {
+  if (step.kind !== expectedKind) throw new SelfStudyApiError(0, 'wrong_kind', 'Kết quả này thuộc loại bước khác nên không áp dụng được ở đây.');
+}
+
 /**
  * Fetch a finished step's result, check it belongs to the input the task recorded, let the caller store
  * it in the browser, and only then tell the server it was applied. If storing fails nothing is sent and
  * the result stays on the server.
  */
-export async function applyCompletedStep(task, step, saveResult) {
+export async function applyCompletedStep(task, step, saveResult, expectedKind) {
+  assertStepKind(step, expectedKind);
   const result = await getResult(task.task_id, step.result_id);
   const target = task.targets.find(candidate => candidate.kind === step.kind && candidate.lesson_id === step.lesson_id);
   const stale = !target || result.input_fingerprint !== step.input_fingerprint

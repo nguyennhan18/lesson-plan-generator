@@ -10,7 +10,7 @@
  * only the receipt: no second insert, no second provider call.
  */
 import { SelfStudyDataError, activeVersion, appendOutlineItems } from './selfStudy.js';
-import { applyCompletedStep, sendReceipt } from '../api/selfStudyApi.js';
+import { applyCompletedStep, assertStepKind, sendReceipt } from '../api/selfStudyApi.js';
 
 const APPLIED_KEEP = 500;
 
@@ -72,9 +72,10 @@ export function mergeOutlineItems(record, items) {
  * Delivers one finished step into a record: 'receipt_only' when the record already carries its mark,
  * else build(payload, record) -> next record (throw to refuse), saved together with the mark, then the receipt.
  * `record` may be a function returning the latest record: the result is fetched first, and edits made meanwhile
- * must not be overwritten by an older copy.
+ * must not be overwritten by an older copy. `expectedKind` ('outline' | 'scenes') must be the step's own kind.
  */
-export async function deliverStep(task, step, record, build, save) {
+export async function deliverStep(task, step, record, build, save, expectedKind) {
+  assertStepKind(step, expectedKind);
   const latest = typeof record === 'function' ? record : () => record;
   if (appliedResult(latest(), step.result_id)) {
     await sendReceipt(task.task_id, step.result_id, 'applied', step.input_fingerprint);
@@ -85,7 +86,7 @@ export async function deliverStep(task, step, record, build, save) {
     const current = latest();
     if (appliedResult(current, step.result_id)) return; // another path wrote it while the result was in flight
     await save(markApplied(build(payload, current), meta));
-  });
+  }, expectedKind);
   return 'applied';
 }
 

@@ -4,7 +4,7 @@ import {
   activeVersion, addOutlineItem, confirmOutline, newSelfStudyLesson, setOutlineItems, updateLessonInfo,
 } from '../src/shared/storage/selfStudy.js';
 import {
-  applyCompletedStep, connectOnce, createTask, factsFromImport, fingerprintOf, MAX_FACTS, MAX_FACT_CHARS, outlineTarget, refreshTask, SelfStudyApiError, startSession, withinFactLimits,
+  applyCompletedStep, connectOnce, createTask, factsFromImport, findLessonTask, fingerprintOf, MAX_FACTS, MAX_FACT_CHARS, outlineTarget, refreshTask, SelfStudyApiError, startSession, withinFactLimits,
 } from '../src/shared/api/selfStudyApi.js';
 
 const realFetch = globalThis.fetch;
@@ -139,7 +139,7 @@ test('kết quả chỉ được xác nhận với máy chủ sau khi nội dung
     'GET /api/v1/self-study/tasks/t1/results/res1': () => ({ body: { result_id: 'res1', input_fingerprint: step.input_fingerprint, payload: items } }),
     'POST /api/v1/self-study/tasks/t1/results/res1/receipt': body => { order.push(`receipt:${body.disposition}`); return { body: { disposition: body.disposition } }; },
   });
-  await applyCompletedStep(task, step, async payload => { order.push(`save:${payload[0].title}`); });
+  await applyCompletedStep(task, step, async payload => { order.push(`save:${payload[0].title}`); }, 'outline');
   assert.deepEqual(order, ['save:Mục AI', 'receipt:applied']);
   assert.equal(calls.length, 2);
 });
@@ -150,7 +150,7 @@ test('ghi vào trình duyệt lỗi thì không gửi biên nhận, kết quả 
   const calls = fakeServer({
     'GET /api/v1/self-study/tasks/t1/results/res1': () => ({ body: { result_id: 'res1', input_fingerprint: step.input_fingerprint, payload: items } }),
   });
-  await assert.rejects(applyCompletedStep({ task_id: 't1', targets: [target], steps: [step] }, step, async () => { throw new Error('đầy bộ nhớ'); }), /đầy bộ nhớ/);
+  await assert.rejects(applyCompletedStep({ task_id: 't1', targets: [target], steps: [step] }, step, async () => { throw new Error('đầy bộ nhớ'); }, 'outline'), /đầy bộ nhớ/);
   assert.deepEqual(calls, ['GET /api/v1/self-study/tasks/t1/results/res1']);
 });
 
@@ -161,7 +161,7 @@ test('kết quả lệch đầu vào bị bỏ qua: không ghi, không áp dụn
     'GET /api/v1/self-study/tasks/t1/results/res1': () => ({ body: { result_id: 'res1', input_fingerprint: 'f'.repeat(64), payload: items } }),
   });
   let saved = false;
-  await assert.rejects(applyCompletedStep({ task_id: 't1', targets: [target], steps: [step] }, step, async () => { saved = true; }), /không khớp/);
+  await assert.rejects(applyCompletedStep({ task_id: 't1', targets: [target], steps: [step] }, step, async () => { saved = true; }, 'outline'), /không khớp/);
   assert.equal(saved, false);
   assert.equal(calls.length, 1);
 });
@@ -216,4 +216,40 @@ test('dữ kiện: outlineTarget chỉ mang source_facts khi có; giới hạn s
   assert.deepEqual(withinFactLimits(Array.from({ length: 61 }, () => fact)), { ok: false, reason: 'Tối đa 60 dữ kiện mỗi lần.' });
   assert.equal(withinFactLimits([{ ...fact, text: 'x'.repeat(30001) }]).ok, false);
   assert.deepEqual(withinFactLimits([fact]), { ok: true });
+});
+
+// W3 (B4): a result is applied only on the screen of its own kind; a refused result writes nothing and tells nobody.
+const scenesStep = { step_id: 's1', lesson_id: 'L', item_id: 'i1', kind: 'scenes', state: 'completed', result_id: 'res1', input_fingerprint: 'f'.repeat(64) };
+const scenesTargetFor = { kind: 'scenes', lesson_id: 'L', item_ids: ['i1'] };
+
+test('kết quả bước Cảnh không áp dụng được ở màn Dàn ý: không đọc, không ghi, không biên nhận', async () => {
+  const calls = fakeServer({});
+  let saved = false;
+  await assert.rejects(applyCompletedStep({ task_id: 't1', targets: [scenesTargetFor], steps: [scenesStep] }, scenesStep, async () => { saved = true; }, 'outline'), error => error.code === 'wrong_kind');
+  assert.equal(saved, false);
+  assert.deepEqual(calls, []);
+});
+
+test('kết quả bước Dàn ý không áp dụng được ở màn Cảnh', async () => {
+  const target = { kind: 'outline', lesson_id: 'L', goals: ['A'], learner_context: '', foundation_check: false };
+  const step = await stepFor(target);
+  const calls = fakeServer({});
+  let saved = false;
+  await assert.rejects(applyCompletedStep({ task_id: 't1', targets: [target], steps: [step] }, step, async () => { saved = true; }, 'scenes'), error => error.code === 'wrong_kind');
+  assert.equal(saved, false);
+  assert.deepEqual(calls, []);
+});
+
+test('thiếu loại bước mong đợi thì từ chối, không đoán', async () => {
+  fakeServer({});
+  await assert.rejects(applyCompletedStep({ task_id: 't1', targets: [scenesTargetFor], steps: [scenesStep] }, scenesStep, async () => {}), error => error.code === 'wrong_kind');
+});
+
+test('màn Dàn ý chỉ lấy tác vụ có mục tiêu `outline` của chính bài, không lấy tác vụ Cảnh mới hơn', () => {
+  const scenesTask = { task_id: 'new', targets: [{ kind: 'scenes', lesson_id: 'L', item_ids: ['i1'] }] };
+  const outlineTask = { task_id: 'old', targets: [{ kind: 'outline', lesson_id: 'L' }] };
+  assert.equal(findLessonTask([scenesTask, outlineTask], 'outline', 'L').task_id, 'old');
+  assert.equal(findLessonTask([scenesTask, outlineTask], 'scenes', 'L').task_id, 'new');
+  assert.equal(findLessonTask([scenesTask], 'outline', 'L'), undefined);
+  assert.equal(findLessonTask([outlineTask], 'outline', 'khác'), undefined);
 });

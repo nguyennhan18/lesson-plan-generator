@@ -62,9 +62,9 @@ test('áp dụng kết quả chọn đúng mục tiêu của bài chứ không p
     ? { ok: true, json: async () => ({}) } : { ok: true, json: async () => ({ payload: [], input_fingerprint: 'fp' }) });
   try {
     let stored = false;
-    await applyCompletedStep({ task_id: 't', targets, steps: [step] }, step, async () => { stored = true; });
+    await applyCompletedStep({ task_id: 't', targets, steps: [step] }, step, async () => { stored = true; }, 'scenes');
     assert.equal(stored, true);
-    await assert.rejects(applyCompletedStep({ task_id: 't', targets: [targets[0]], steps: [step] }, step, async () => {}), /không khớp/); // bài của bước không có trong tác vụ
+    await assert.rejects(applyCompletedStep({ task_id: 't', targets: [targets[0]], steps: [step] }, step, async () => {}, 'scenes'), /không khớp/); // bài của bước không có trong tác vụ
   } finally { globalThis.fetch = realFetch; }
 });
 

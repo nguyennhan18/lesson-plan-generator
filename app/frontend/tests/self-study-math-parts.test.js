@@ -84,16 +84,17 @@ test('#70/#71: lượt chấm theo duyệt của giáo viên giữ căn cứ cũ
   assert.deepEqual([history.attempts[0].assessment_at_submission, history.attempts[0].evidence_ids], ['correct', ['gv-1']], 'lịch sử giữ căn cứ chấm lúc nộp');
 });
 
-test('review #68: sửa đáp án của câu bị chặn thì câu hết bị chặn, thành chưa xác minh (luyện tập) và lý do chặn cũ được gỡ', async () => {
+test('review #68 + W1 (B2, Q4): sửa tay đáp án của câu bị chặn không gỡ chặn, lý do chặn cũ còn, vẫn không có bằng chứng', async () => {
   const version = await version_();
   const mixed = version.scenes[3];
   const wrong = byPrompt(mixed, 'Câu có đáp án sai');
   const record = { lesson: { lesson_id: 'L', active_version_id: 'v1' }, versions: [{ ...version, outline_status: 'confirmed' }] };
+  const before = activeVersion(record).scenes[3].problems.filter(text => text.includes('«Câu có đáp án sai»'));
   const fixed = updateQuestion(record, mixed.scene_id, wrong.question_id, { answer_option_id: wrong.options[0].option_id });
   const scene = activeVersion(fixed).scenes[3];
   const question = byPrompt(scene, 'Câu có đáp án sai');
-  assert.deepEqual([question.blocked ?? false, question.problems ?? [], question.evidence], [false, [], []]);
-  assert.ok(!scene.problems.some(text => text.includes('«Câu có đáp án sai»')), 'lý do chặn của câu đã sửa không còn');
+  assert.deepEqual([question.blocked, question.problems, question.evidence], [true, wrong.problems, []]);
+  assert.ok(before.length > 0 && before.every(text => scene.problems.includes(text)), 'lý do chặn cấp Cảnh còn nguyên');
   assert.equal(scene.status, 'needs_review');
 });
 

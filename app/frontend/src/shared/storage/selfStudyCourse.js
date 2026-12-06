@@ -68,5 +68,5 @@ export function applyStepToRecord(record, step, target, scenes) {
 export async function applyCourseStep(task, step) {
   const record = await loadSelfStudyLesson(step.lesson_id);
   const target = task.targets.find(entry => entry.kind === 'scenes' && entry.lesson_id === step.lesson_id);
-  return deliverStep(task, step, record, scenes => applyStepToRecord(record, step, target, scenes), saveSelfStudyLesson);
+  return deliverStep(task, step, record, scenes => applyStepToRecord(record, step, target, scenes), saveSelfStudyLesson, 'scenes');
 }

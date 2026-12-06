@@ -180,7 +180,29 @@ test('áp dụng dựng từ bản ghi mới nhất: phần sửa lúc đang t�
   const realFetchNow = globalThis.fetch;
   globalThis.fetch = async (...args) => { current = updateScene(current, existing, { title: 'Sửa lúc đang tải' }); return realFetchNow(...args); };
   let saved = null;
-  await deliverStep(task, step, () => current, (scenes, latest) => applyGeneratedScenes(latest, step.item_id, scenes), async next => { saved = next; });
+  await deliverStep(task, step, () => current, (scenes, latest) => applyGeneratedScenes(latest, step.item_id, scenes), async next => { saved = next; }, 'scenes');
   assert.deepEqual(activeVersion(saved).scenes.map(scene => scene.title), ['Sửa lúc đang tải', 'Cảnh AI']);
 });
 
+
+test('deliverStep từ chối kết quả khác loại trước khi dựng, ghi hay gửi biên nhận', async () => {
+  const step = task.steps[0];
+  const calls = [];
+  const realFetchNow = globalThis.fetch;
+  globalThis.fetch = async (...args) => { calls.push(args[0]); return realFetchNow(...args); };
+  let touched = false;
+  await assert.rejects(deliverStep(task, step, a, () => { touched = true; return a; }, async () => { touched = true; }, 'outline'), error => error.code === 'wrong_kind');
+  assert.equal(touched, false);
+  assert.deepEqual(calls, []);
+});
+
+test('bản ghi đã có dấu áp dụng của kết quả thì khác loại vẫn không được gửi biên nhận', async () => {
+  const net = server({ [task.steps[0].result_id]: [sceneFor(task.steps[0].item_id)] }, { receiptDown: true });
+  await assert.rejects(applyCourseStep(task, task.steps[0])); // written with its mark, receipt lost
+  net.state.receiptDown = false;
+  net.log.length = 0;
+  const stored = await loadSelfStudyLesson(a.lesson.lesson_id);
+  await assert.rejects(deliverStep(task, task.steps[0], stored, () => stored, async () => {}, 'outline'), error => error.code === 'wrong_kind');
+  assert.deepEqual(net.log, []);
+  assert.equal(await deliverStep(task, task.steps[0], stored, () => stored, async () => {}, 'scenes'), 'receipt_only');
+});
