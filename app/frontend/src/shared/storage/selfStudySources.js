@@ -47,14 +47,23 @@ async function readRow(sourceId) {
   });
 }
 
-async function writeRow(row) {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
+/**
+ * Read the row, let `change(existingRow)` return the row to keep, and write it, all in ONE read-write transaction. A refusal thrown by
+ * `change` (a SelfStudyDataError) aborts the transaction and is rethrown as it is. `change` must be synchronous: the transaction
+ * commits as soon as no request is pending, so nothing may be awaited between the read and the write.
+ */
+function updateRow(sourceId, change) {
+  return openDatabase().then(db => new Promise((resolve, reject) => {
+    let refusal = null;
     const tx = db.transaction(SOURCE_ASSETS, 'readwrite');
-    tx.objectStore(SOURCE_ASSETS).put(row);
+    const store = tx.objectStore(SOURCE_ASSETS);
+    const read = store.get(sourceId);
+    read.onsuccess = () => {
+      try { store.put(change(read.result)); } catch (error) { refusal = error; tx.abort(); }
+    };
     tx.oncomplete = () => { db.close(); resolve(); };
-    tx.onerror = tx.onabort = () => { db.close(); reject(tx.error || new Error('Không ghi được kho nguồn tài liệu.')); };
-  });
+    tx.onerror = tx.onabort = () => { db.close(); reject(refusal || tx.error || new Error('Không ghi được kho nguồn tài liệu.')); };
+  }));
 }
 
 const storeFailure = (cause, what, after = '') => (isQuota(cause)
@@ -100,19 +109,20 @@ export async function rememberSource({ source, assets }) {
     fresh.push({ asset_id: asset.asset_id, media_type: asset.media_type, sha256: await sha256Bytes(asset.bytes), bytes: asset.bytes });
   }
   await checkHashes(source, fresh);
-  const existing = await readRow(source.source_id);
-  if (existing && existing.source.content_sha256 !== source.content_sha256) throw new SelfStudyDataError('Nguồn này đã có trên máy với nội dung khác nên không ghi đè.');
-  const merged = [...(existing?.assets ?? [])];
-  for (const asset of fresh) {
-    const at = merged.findIndex(entry => entry.asset_id === asset.asset_id);
-    if (at < 0) merged.push(asset);
-    else if (merged[at].sha256 !== asset.sha256) throw new SelfStudyDataError(`Học liệu "${asset.asset_id}" đã có trên máy với nội dung khác nên không ghi đè.`);
-  }
-  if (!merged.some(asset => asset.asset_id === source.original_asset_id)) throw new SelfStudyDataError('Thiếu tệp gốc của nguồn nên chưa lưu bản sao.');
   try {
-    await writeRow({ source_id: source.source_id, source: existing?.source ?? source, assets: merged });
+    await updateRow(source.source_id, existing => {
+      if (existing && existing.source.content_sha256 !== source.content_sha256) throw new SelfStudyDataError('Nguồn này đã có trên máy với nội dung khác nên không ghi đè.');
+      const merged = [...(existing?.assets ?? [])];
+      for (const asset of fresh) {
+        const at = merged.findIndex(entry => entry.asset_id === asset.asset_id);
+        if (at < 0) merged.push(asset);
+        else if (merged[at].sha256 !== asset.sha256) throw new SelfStudyDataError(`Học liệu "${asset.asset_id}" đã có trên máy với nội dung khác nên không ghi đè.`);
+      }
+      if (!merged.some(asset => asset.asset_id === source.original_asset_id)) throw new SelfStudyDataError('Thiếu tệp gốc của nguồn nên chưa lưu bản sao.');
+      return { source_id: source.source_id, source: existing?.source ?? source, assets: merged };
+    });
   } catch (cause) {
-    throw storeFailure(cause, 'bản sao nguồn tài liệu');
+    throw cause instanceof SelfStudyDataError ? cause : storeFailure(cause, 'bản sao nguồn tài liệu');
   }
 }
 

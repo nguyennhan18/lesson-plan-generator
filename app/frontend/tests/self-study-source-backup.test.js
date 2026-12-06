@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { installFakeIndexedDB } from './helpers/fakeIndexedDB.js';
 import { bytesOf, citedLesson, profile, sha256, syntheticSource, versionOf } from './helpers/selfStudyProfile.js';
 import { SelfStudyDataError } from '../src/shared/storage/selfStudy.js';
-import { cacheSourceFromServer, loadSourceAsset, rememberSource } from '../src/shared/storage/selfStudySources.js';
+import { buildSourcePack, cacheSourceFromServer, loadSourceAsset, rememberSource } from '../src/shared/storage/selfStudySources.js';
 import { buildBackup, buildBackupText, importSelfStudyBackup, listCourses, listSelfStudyLessons, loadCourse, SelfStudySaveError } from '../src/shared/storage/selfStudyStore.js';
 import { loadHistory } from '../src/shared/storage/selfStudyHistory.js';
 
@@ -240,4 +240,69 @@ test('hết dung lượng khi nhập: báo lỗi quota, chưa có Bài học hay
   assert.equal((await listCourses()).length, 0);
   const retry = await importSelfStudyBackup(text);
   assert.deepEqual([retry.imported, retry.sources.imported], [1, 1]);
+});
+
+// W5 (B8): reading the row and writing it back are one transaction, so two overlapping saves never undo each other.
+const extraAsset = (fixture, name) => ({ asset_id: `extra${name}`, media_type: 'image/png', bytes: bytesOf(`PNG-extra-${name}`) });
+
+test('hai lần lưu chồng nhau của cùng một nguồn giữ đủ học liệu của cả hai, không mất lặng lẽ', async () => {
+  fakeDb.reset();
+  const fixture = syntheticSource();
+  const base = fixture.assets.filter(asset => asset.asset_id === fixture.ids.original || asset.asset_id === fixture.ids.snapshot);
+  const first = [...base, extraAsset(fixture, 'one')], second = [...base, extraAsset(fixture, 'two')];
+  await Promise.all([rememberSource({ source: fixture.source, assets: first }), rememberSource({ source: fixture.source, assets: second })]);
+  same(await loadSourceAsset('source-a', 'extraone'), bytesOf('PNG-extra-one'), 'image/png');
+  same(await loadSourceAsset('source-a', 'extratwo'), bytesOf('PNG-extra-two'), 'image/png');
+  same(await loadSourceAsset('source-a', 'origa'), fixture.bytes.original, fixture.assets[0].media_type);
+});
+
+test('tám lần lưu chồng nhau: mọi học liệu đều còn, mỗi nguồn chỉ một dòng', async () => {
+  fakeDb.reset();
+  const fixture = syntheticSource();
+  const base = fixture.assets.filter(asset => asset.asset_id === fixture.ids.original);
+  const names = Array.from({ length: 8 }, (_, at) => `n${at}`);
+  await Promise.all(names.map(name => rememberSource({ source: fixture.source, assets: [...base, extraAsset(fixture, name)] })));
+  for (const name of names) same(await loadSourceAsset('source-a', `extra${name}`), bytesOf(`PNG-extra-${name}`), 'image/png');
+});
+
+test('hai lần lưu chồng nhau cùng source_id nhưng khác nội dung: một bên thắng, bên kia bị từ chối rõ và không trộn', async () => {
+  fakeDb.reset();
+  const one = syntheticSource('a');
+  const other = syntheticSource('a');
+  const rewritten = { ...other.source, content_sha256: sha256(bytesOf('khác')) };
+  const rewrittenAssets = other.assets.map(asset => (asset.asset_id === other.ids.original ? { ...asset, bytes: bytesOf('khác') } : { ...asset, bytes: bytesOf(`bản khác ${asset.asset_id}`), sha256: undefined }));
+  rewritten.render_snapshot = { ...rewritten.render_snapshot, sha256: sha256(bytesOf(`bản khác ${other.ids.snapshot}`)) };
+  const settled = await Promise.allSettled([
+    rememberSource({ source: one.source, assets: one.assets }),
+    rememberSource({ source: rewritten, assets: rewrittenAssets }),
+  ]);
+  assert.deepEqual(settled.map(entry => entry.status).sort(), ['fulfilled', 'rejected']);
+  const refusal = settled.find(entry => entry.status === 'rejected').reason;
+  assert.ok(refusal instanceof SelfStudyDataError && /nội dung khác/.test(refusal.message), String(refusal));
+  const winnerWasFirst = settled[0].status === 'fulfilled';
+  const [winner, expectedBytes] = winnerWasFirst ? [one, (name) => one.bytes[name]] : [other, name => (name === 'original' ? bytesOf('khác') : bytesOf(`bản khác ${other.ids[name]}`))];
+  for (const name of ['original', 'snapshot', 'page', 'crop']) {
+    same(await loadSourceAsset('source-a', winner.ids[name]), expectedBytes(name), winner.assets.find(asset => asset.asset_id === winner.ids[name]).media_type);
+  }
+});
+
+test('lưu một nguồn không ghi gì khi lỗi kiểm tra nằm trong giao dịch: tệp gốc khác, byte khác cùng asset_id, thiếu tệp gốc', async () => {
+  fakeDb.reset();
+  const fixture = syntheticSource();
+  await rememberSource({ source: fixture.source, assets: fixture.assets });
+  const before = JSON.stringify(await loadSourceAsset('source-a', 'cropa') && [...(await loadSourceAsset('source-a', 'cropa')).bytes]);
+  await assert.rejects(rememberSource({ source: { ...fixture.source, content_sha256: sha256(bytesOf('khác')) }, assets: [{ ...fixture.assets[0], bytes: bytesOf('khác') }] }), /nội dung khác/);
+  await assert.rejects(rememberSource({ source: fixture.source, assets: [fixture.assets[0], { ...fixture.assets[3], bytes: bytesOf('vùng cắt khác') }] }), /nội dung khác nên không ghi đè/);
+  assert.equal(JSON.stringify([...(await loadSourceAsset('source-a', 'cropa')).bytes]), before, 'học liệu đã có không bị đổi');
+});
+
+test('lưu thêm học liệu cho một nguồn đã có giữ nguyên bản ghi nguồn đã lưu lần đầu, chỉ thêm học liệu', async () => {
+  fakeDb.reset();
+  const fixture = syntheticSource();
+  await rememberSource({ source: fixture.source, assets: fixture.assets.filter(asset => asset.asset_id !== fixture.ids.crop) });
+  await rememberSource({ source: { ...fixture.source, display_name: 'đổi tên.pptx' }, assets: [fixture.assets[0], fixture.assets.find(asset => asset.asset_id === fixture.ids.crop)] });
+  const record = await citedLesson(fixture);
+  const pack = await buildSourcePack([record]);
+  assert.deepEqual(pack.sources.map(source => source.display_name), ['nguon-a.pptx']);
+  assert.ok(pack.assets.some(asset => asset.asset_id === fixture.ids.crop), 'học liệu thêm sau vẫn được thêm vào');
 });
