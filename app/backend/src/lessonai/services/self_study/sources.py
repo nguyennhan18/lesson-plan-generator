@@ -63,9 +63,17 @@ def stored_response(owner, source_id):
 
 
 def _write_meta(folder, meta):
-    temporary = folder / "meta.json.tmp"
-    temporary.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
-    os.replace(temporary, folder / "meta.json")
+    """Replace meta.json whole. The temporary name is this write's own, and the bytes reach the disk before the replace."""
+    temporary = folder / f"meta.json.{uuid.uuid4().hex}.tmp"
+    try:
+        with open(temporary, "w", encoding="utf-8") as stream:
+            stream.write(json.dumps(meta, ensure_ascii=False))
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, folder / "meta.json")
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 class _Assets:
@@ -370,7 +378,14 @@ def _choose_candidate(owner, source_id, meta, stored, candidate_id):
 
 
 def resolve(owner, source_id, request):
-    """Validate the person's choice; `resolved` only with a known identity, a valid position and conditions confirmed or linked."""
+    """Validate the person's choice; `resolved` only with a known identity, a valid position and conditions confirmed or linked.
+    Read, change and write meta.json under the source's lock: two answers at once never overwrite each other."""
+    uuid.UUID(source_id)
+    with _lock_for(source_id):
+        return _resolve_locked(owner, source_id, request)
+
+
+def _resolve_locked(owner, source_id, request):
     meta = _meta(owner, source_id)
     source = meta["response"]["source"]
     if request.original_sha256 != source["content_sha256"] or request.reference.source_id != source_id:

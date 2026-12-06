@@ -758,3 +758,99 @@ def test_other_read_errors_of_an_asset_are_not_hidden_as_not_found():
     path.unlink()
     path.mkdir()  # the file cannot be read, yet it is not "missing": that is a fault of the server, not an answer to hide
     assert client.get(url + crop).status_code == 500
+
+
+# ---------------------------------------------------------------- W4 (B5): resolve and meta.json under real concurrency
+
+def many_pictures_source(client, count):
+    def build(presentation):
+        for at in range(count):
+            slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+            slide.shapes.add_picture(io.BytesIO(picture(f"#{40 + at * 9:02x}8844")), PInches(1), PInches(1), PInches(2), PInches(1.2))
+
+    return upload(client, "nhieu-hinh.pptx", pptx_bytes(build)).json()
+
+
+def widen_the_write_window(monkeypatch, seconds=0.15):
+    """Real threads, real files: only the time between reading meta.json and replacing it is made longer, so a missing lock shows every time."""
+    import time
+    original = sources_service._write_meta
+
+    def slow(folder, meta):
+        time.sleep(seconds)
+        return original(folder, meta)
+
+    monkeypatch.setattr(sources_service, "_write_meta", slow)
+
+
+def test_concurrent_resolves_of_one_source_lose_no_answer_and_leave_valid_meta(monkeypatch):
+    client = enrolled()
+    body = many_pictures_source(client, 6)
+    refs = body["references"]
+    assert len(refs) == 6
+    widen_the_write_window(monkeypatch)
+    barrier = threading.Barrier(len(refs))
+
+    def answer(ref):
+        barrier.wait()  # all six arrive together
+        return resolve_with_plain(client, body, ref, conditions_confirmed=True)
+
+    with ThreadPoolExecutor(max_workers=len(refs)) as pool:
+        replies = list(pool.map(answer, refs))
+    assert [reply.status_code for reply in replies] == [200] * len(refs), [reply.text for reply in replies if reply.status_code != 200]
+    stored = load_meta()  # valid JSON, whatever the order was
+    assert sorted(ref["status"] for ref in stored["response"]["references"]) == ["resolved"] * len(refs)  # no answer was overwritten by another
+    assert not list(meta_path().parent.glob("meta.json.*")), "no temporary file is left behind"
+
+
+def test_writing_meta_uses_a_temporary_name_of_its_own_and_syncs_before_replacing(tmp_path, monkeypatch):
+    events = []
+    real_fsync, real_replace = sources_service.os.fsync, sources_service.os.replace
+
+    def fsync(descriptor):
+        events.append("fsync")
+        return real_fsync(descriptor)
+
+    def replace(source, destination):
+        events.append(("replace", os_path_name(source)))
+        return real_replace(source, destination)
+
+    def os_path_name(path):
+        return getattr(path, "name", str(path).rsplit("/", 1)[-1])
+
+    monkeypatch.setattr(sources_service.os, "fsync", fsync)
+    monkeypatch.setattr(sources_service.os, "replace", replace)
+    sources_service._write_meta(tmp_path, {"a": 1})
+    sources_service._write_meta(tmp_path, {"a": 2})
+    assert json.loads((tmp_path / "meta.json").read_text(encoding="utf-8")) == {"a": 2}
+    assert events[0] == "fsync" and events[1][0] == "replace" and events[2] == "fsync" and events[3][0] == "replace"  # synced before every replace
+    assert events[1][1] != "meta.json.tmp" and events[1][1] != events[3][1], "each write has a temporary name of its own"
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["meta.json"]
+
+
+def test_unlocked_writers_of_meta_do_not_trip_over_each_others_temporary_file(tmp_path):
+    barrier = threading.Barrier(8)
+
+    def write(number):
+        barrier.wait()
+        for round_ in range(20):
+            sources_service._write_meta(tmp_path, {"writer": number, "round": round_})
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for future in [pool.submit(write, number) for number in range(8)]:
+            future.result()  # a FileNotFoundError from a shared temporary name would surface here
+    assert "writer" in json.loads((tmp_path / "meta.json").read_text(encoding="utf-8"))
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["meta.json"]
+
+
+def test_a_failed_meta_write_leaves_the_old_meta_and_no_temporary_file(tmp_path, monkeypatch):
+    sources_service._write_meta(tmp_path, {"before": True})
+
+    def broken(source, destination):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(sources_service.os, "replace", broken)
+    with pytest.raises(OSError, match="disk full"):
+        sources_service._write_meta(tmp_path, {"after": True})
+    assert json.loads((tmp_path / "meta.json").read_text(encoding="utf-8")) == {"before": True}
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["meta.json"]
