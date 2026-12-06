@@ -7,7 +7,7 @@ import SelfStudyVisual from './SelfStudyVisual.jsx';
 import { displayableImage, LEGACY_IMAGE_LABEL } from '../../shared/storage/userImage.js';
 import MathText from '../../shared/math/MathText.jsx';
 import {
-  assessmentSummary, emptyHistory, historyWriter, leaveGuard, learnScenes, learnVersion, loadHistory, moveTo, needsLeaveWarning, openHint, openSolution, proofBindsQuestion, questionHistory, resolvePosition, saveNotice, submitAttempt, visibleBlocks,
+  assessmentSummary, confirmedVersionLabel, emptyHistory, historyWriter, leaveGuard, learnScenes, learnVersion, loadHistory, moveTo, needsLeaveWarning, openHint, openSolution, proofBindsQuestion, questionHistory, resolvePosition, saveNotice, submitAttempt, visibleBlocks,
 } from '../../shared/storage/selfStudyHistory.js';
 import '../workbench/workbench.css';
 import './selfStudy.css';
@@ -175,8 +175,8 @@ function Summary({ summary, approvedCount, total }) {
 }
 
 /** Full-screen Learn. The lesson content is a snapshot taken on open; only the history store is written. */
-export default function SelfStudyLearn({ record, onClose }) {
-  const [version] = useState(() => structuredClone(learnVersion(record)));
+export default function SelfStudyLearn({ record, versionId = null, onClose }) {
+  const [version] = useState(() => structuredClone(learnVersion(record, versionId)));
   const scenes = version ? learnScenes(version) : [];
   const lessonId = record.lesson.lesson_id;
   const [history, setHistory] = useState(null);
@@ -265,6 +265,7 @@ export default function SelfStudyLearn({ record, onClose }) {
       <header className="ss-bar">
         <button type="button" className="wb-btn" onClick={onClose}>Về workspace</button>
         <h1>{record.lesson.title || 'Bài học tự học'}</h1>
+        <span className="ss-status" aria-label="Bản đang học">{confirmedVersionLabel(record, version)}</span>
         {scene && <span className="ss-status">{`Phần ${pos.sceneIndex + 1}/${scenes.length}`}</span>}
         <span className={`ss-status ${saveStatus.error ? 'ss-status--bad' : ''}`} role="status" aria-label="Lưu lịch sử học" title={saveNotice(saveStatus).consequence || undefined}>
           {saveNotice(saveStatus).text}

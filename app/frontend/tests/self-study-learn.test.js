@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  assessmentSummary, emptyHistory, HistorySaveError, learnScenes, loadHistory, moveTo, openHint, openSolution, questionHistory, resolvePosition, saveHistory, submitAttempt, visibleBlocks,
+  assessmentSummary, confirmedVersionLabel, confirmedVersions, emptyHistory, HistorySaveError, learnScenes, learnVersion, loadHistory, moveTo, openHint, openSolution, questionHistory, resolvePosition, saveHistory, submitAttempt, visibleBlocks,
 } from '../src/shared/storage/selfStudyHistory.js';
+import { activeVersion, addOutlineItem, confirmOutline, newSelfStudyLesson, reopenOutline } from '../src/shared/storage/selfStudy.js';
 import { installFakeIndexedDB } from './helpers/fakeIndexedDB.js';
 
 const fakeDb = installFakeIndexedDB();
@@ -137,4 +138,75 @@ test('lượt làm lúc chưa xác minh không bị chấm lại sau này; lư�
   history = openSolution(history, 's1', sure);
   history = submitAttempt(history, 's1', sure, { option_id: 'b' }, { verified: true }); // after the solution: not a first unaided try
   assert.equal(assessmentSummary(history, scenes, keys).answered, 0);
+});
+
+// W7 (B6): Learn is tied to a confirmed version, not to whichever version is being edited.
+const confirmedLesson = title => confirmOutline(addOutlineItem(newSelfStudyLesson(), { title }));
+const withNewConfirmedVersion = (record, title) => {
+  const reopened = reopenOutline(record);
+  activeVersion(reopened).items[0].title = title;
+  return confirmOutline(reopened);
+};
+
+test('"Sửa tiếp" tạo bản nháp nhưng Learn vẫn vào được bản đã xác nhận gần nhất', () => {
+  const confirmed = confirmedLesson('Mục 1');
+  const [first] = confirmedVersions(confirmed);
+  assert.equal(learnVersion(confirmed), first);
+  const editing = reopenOutline(confirmed);
+  assert.equal(activeVersion(editing).outline_status, 'draft');
+  assert.equal(learnVersion(editing)?.version_id, first.version_id, 'bản đang hoạt động là nháp, Learn vẫn có bản đã xác nhận');
+  assert.equal(learnVersion(newSelfStudyLesson()), null, 'chưa từng xác nhận thì không có gì để học');
+});
+
+test('nhiều bản đã xác nhận: mặc định bản mới nhất, chọn được bản cũ, bản nháp và bản lạ không học được', () => {
+  const one = confirmedLesson('Mục bản 1');
+  const two = withNewConfirmedVersion(one, 'Mục bản 2');
+  const three = reopenOutline(two); // a draft on top of two confirmed versions
+  const [newest, oldest] = confirmedVersions(three);
+  assert.deepEqual([oldest.items[0].title, newest.items[0].title], ['Mục bản 1', 'Mục bản 2']);
+  assert.equal(confirmedVersions(three).length, 2);
+  assert.equal(learnVersion(three), newest);
+  assert.equal(learnVersion(three, oldest.version_id), oldest);
+  assert.equal(learnVersion(three, newest.version_id), newest);
+  assert.equal(learnVersion(three, three.lesson.active_version_id), null, 'a draft is never learnt');
+  assert.equal(learnVersion(three, 'khong-co'), null);
+});
+
+test('thứ tự bản đã xác nhận theo thời điểm tạo rồi theo thứ tự trong danh sách khi trùng thời điểm', () => {
+  const record = withNewConfirmedVersion(confirmedLesson('a'), 'b');
+  const [older, newer] = record.versions;
+  older.created_at = newer.created_at = '2026-12-07T00:00:00.000Z';
+  assert.deepEqual(confirmedVersions(record).map(version => version.version_id), [newer.version_id, older.version_id]);
+  newer.created_at = '2026-12-06T00:00:00.000Z'; // an earlier clock reading wins over list order
+  assert.deepEqual(confirmedVersions(record).map(version => version.version_id), [older.version_id, newer.version_id]);
+});
+
+test('lịch sử học của bản cũ nằm riêng theo bản: học bản mới không ghi đè, không chuyển lịch sử sang bản khác', async () => {
+  fakeDb.reset();
+  const one = confirmedLesson('Mục bản 1');
+  const two = withNewConfirmedVersion(one, 'Mục bản 2');
+  const [newest, oldest] = confirmedVersions(two);
+  const lessonId = two.lesson.lesson_id;
+  const q = question('q1');
+  await saveHistory(openHint(emptyHistory(lessonId, oldest.version_id), 's1', q, 0));
+  assert.deepEqual((await loadHistory(lessonId, newest.version_id)).events, [], 'bản mới chưa có lịch sử của bản cũ');
+  await saveHistory(openHint(openHint(emptyHistory(lessonId, newest.version_id), 's1', q, 0), 's1', q, 1));
+  const older = await loadHistory(lessonId, oldest.version_id);
+  assert.deepEqual(older.events.map(event => event.hint_index), [0], 'lịch sử bản cũ giữ nguyên');
+  assert.equal(older.version_id, oldest.version_id);
+  assert.deepEqual((await loadHistory(lessonId, newest.version_id)).events.map(event => event.hint_index), [0, 1]);
+});
+
+test('nhãn bản đã xác nhận đánh số từ bản cũ nhất, kèm thời điểm tạo và dấu "mới nhất"', () => {
+  const two = withNewConfirmedVersion(confirmedLesson('a'), 'b');
+  const [newest, oldest] = confirmedVersions(two);
+  oldest.created_at = '2026-12-05T08:30:00.000Z';
+  newest.created_at = '2026-12-07T09:45:00.000Z';
+  const oldLabel = confirmedVersionLabel(two, oldest), newLabel = confirmedVersionLabel(two, newest);
+  assert.match(oldLabel, /^Bản 1 · /);
+  assert.doesNotMatch(oldLabel, /mới nhất/);
+  assert.match(newLabel, /^Bản 2 \(mới nhất\) · /);
+  assert.match(oldLabel, /12\/26/); // December 2026 in the short vi-VN date
+  assert.match(newLabel, /12\/26/);
+  assert.notEqual(oldLabel.split(' · ')[1], newLabel.split(' · ')[1], 'mỗi bản có thời điểm riêng');
 });

@@ -7,6 +7,7 @@ import { buildBackup, importSelfStudyBackup, listCourses, listSelfStudyLessons, 
 import { buildBackupBundle } from '../../shared/storage/selfStudyBackup.js';
 import { buildSourcePack } from '../../shared/storage/selfStudySources.js';
 import { deliverStep } from '../../shared/storage/selfStudyResults.js';
+import { confirmedVersionLabel, confirmedVersions } from '../../shared/storage/selfStudyHistory.js';
 import SelfStudyLearn from './SelfStudyLearn.jsx';
 import SelfStudyScenes from './SelfStudyScenes.jsx';
 import SelfStudySources from './SelfStudySources.jsx';
@@ -75,6 +76,9 @@ function Editor({ initial, onBack }) {
   const [saveState, setSaveState] = useState(initial.lesson.revision === 0 ? 'unsaved' : 'saved'); // saved | saving | unsaved
   const [error, setError] = useState('');
   const [learning, setLearning] = useState(false);
+  const [chosenVersionId, setChosenVersionId] = useState(null); // null: the newest confirmed version
+  // Versions already written to this browser. A confirmed version never changes, so one of them can be learnt while the draft on top of it is unsaved.
+  const persistedVersionIds = useRef(new Set(initial.lesson.revision === 0 ? [] : initial.versions.map(entry => entry.version_id)));
   const recordRef = useRef(record);
   recordRef.current = record;
 
@@ -104,6 +108,7 @@ function Editor({ initial, onBack }) {
     setSaveState('saving');
     try {
       const saved = await saveSelfStudyLesson(candidate);
+      persistedVersionIds.current = new Set(saved.versions.map(entry => entry.version_id));
       setRecord(saved);
       setSaveState('saved');
       setError('');
@@ -138,7 +143,10 @@ function Editor({ initial, onBack }) {
     }
   };
 
-  if (learning) return <SelfStudyLearn record={record} onClose={() => setLearning(false)} />;
+  const learnable = confirmedVersions(record);
+  const learnId = learnable.some(entry => entry.version_id === chosenVersionId) ? chosenVersionId : learnable[0]?.version_id;
+  const learnReady = Boolean(learnId) && persistedVersionIds.current.has(learnId) && saveState !== 'saving';
+  if (learning) return <SelfStudyLearn record={record} versionId={learnId} onClose={() => setLearning(false)} />;
 
   const statusText = saveState === 'saving' ? 'Đang lưu…' : saveState === 'saved' ? 'Đã lưu' : 'Chưa lưu';
 
@@ -150,7 +158,12 @@ function Editor({ initial, onBack }) {
         <span className={`ss-status ${saveState === 'unsaved' ? 'ss-status--bad' : ''}`} role="status">{statusText}</span>
         <span className="ss-status">{locked ? 'Dàn ý đã xác nhận' : 'Dàn ý nháp'}</span>
         <button type="button" className="wb-btn" onClick={() => download(record, setError)}>Tải bản sao lưu</button>
-        {locked && <button type="button" className="wb-btn wb-btn--primary" disabled={saveState !== 'saved'} title={saveState === 'saved' ? undefined : 'Lưu Bài học trước khi học'} onClick={() => setLearning(true)}>Học</button>}
+        {learnable.length > 1 && (
+          <select aria-label="Bản để học" value={learnId} onChange={event => setChosenVersionId(event.target.value)}>
+            {learnable.map(entry => <option key={entry.version_id} value={entry.version_id}>{confirmedVersionLabel(record, entry)}</option>)}
+          </select>
+        )}
+        {learnable.length > 0 && <button type="button" className="wb-btn wb-btn--primary" disabled={!learnReady} title={learnReady ? undefined : 'Lưu Bài học trước khi học'} onClick={() => setLearning(true)}>Học</button>}
         <button type="button" className="wb-btn" disabled={saveState !== 'unsaved'} onClick={() => save(recordRef.current)}>Lưu</button>
         {locked
           ? <button type="button" className="wb-btn wb-btn--primary" onClick={() => apply(reopenOutline)}>Sửa tiếp</button>

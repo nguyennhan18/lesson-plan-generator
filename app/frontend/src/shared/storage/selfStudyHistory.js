@@ -5,8 +5,6 @@
  * never mixed with the current one. Events and attempts are append-only and merged by id on save, so two
  * tabs add to the log instead of one overwriting the other.
  */
-import { activeVersion } from './selfStudy.js';
-
 // What the prompt must say for a claim of this kind to be the question's own claim; same table as backend assessment.KIND_WORDS.
 const KIND_WORDS = {
   derivative: ['đạo hàm'], real_roots: ['nghiệm'], stationary_points: ['điểm dừng'],
@@ -163,7 +161,26 @@ export function resolvePosition(scenes, history) {
   return at < 0 ? { sceneIndex: 0, stepIndex: 0, lost: Boolean(history.position) } : { sceneIndex: at, stepIndex: history.position.step_index, lost: false };
 }
 
-export const learnVersion = record => { const version = activeVersion(record); return version.outline_status === 'confirmed' ? version : null; };
+/** The confirmed versions of a lesson, newest first (creation time, then position in the list). A draft is never among them. */
+export const confirmedVersions = record => record.versions
+  .map((version, at) => ({ version, at }))
+  .filter(({ version }) => version.outline_status === 'confirmed')
+  .sort((a, b) => String(b.version.created_at).localeCompare(String(a.version.created_at)) || b.at - a.at)
+  .map(({ version }) => version);
+
+/** "Bản 2 (mới nhất) · 07/12/2026 09:45": numbered from the oldest confirmed version; the time is when that version was started. */
+export function confirmedVersionLabel(record, version) {
+  const confirmed = confirmedVersions(record);
+  const at = confirmed.findIndex(entry => entry.version_id === version.version_id);
+  const when = new Date(version.created_at).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
+  return `Bản ${confirmed.length - at}${at === 0 ? ' (mới nhất)' : ''} · ${when}`;
+}
+
+/** The version to learn: `versionId` when it names a confirmed version, otherwise the newest confirmed one; null when there is none. */
+export const learnVersion = (record, versionId = null) => {
+  const confirmed = confirmedVersions(record);
+  return versionId ? confirmed.find(version => version.version_id === versionId) ?? null : confirmed[0] ?? null;
+};
 
 // ---- storage ----
 

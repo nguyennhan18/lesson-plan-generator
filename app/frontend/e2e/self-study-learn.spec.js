@@ -396,3 +396,45 @@ test('#70: giáo viên duyệt đáp án cấp câu qua giao diện; Learn ghi r
   await expect(card.getByText('Câu trắc nghiệm · giáo viên đã duyệt đáp án')).toHaveCount(0);
 });
 
+
+// W7 (B6): "Sửa tiếp" must not cost the way into Learn, and each confirmed version keeps the learning history of its own.
+test('Sửa tiếp không mất đường vào Learn; nhiều bản đã xác nhận chọn được bản và lịch sử học của từng bản nằm riêng (W7)', async ({ page }) => {
+  await lessonWithScenes(page);
+  const learn = page.getByLabel('Học', { exact: true });
+  const quiz = learn.getByRole('region', { name: 'Câu hỏi' });
+  const openLearn = () => page.getByRole('button', { name: 'Học', exact: true }).click();
+  const hint = quiz.getByText('Gợi ý 1: nhớ lại định nghĩa');
+
+  await openLearn();
+  await learn.getByRole('button', { name: 'Tiếp' }).click();
+  await quiz.getByRole('button', { name: 'Mở gợi ý 1' }).click();
+  await expect(hint).toBeVisible();
+  await expect(learn.getByLabel('Bản đang học')).toContainText('Bản 1');
+  await learn.getByRole('button', { name: 'Về workspace' }).click();
+
+  await page.getByRole('button', { name: 'Sửa tiếp' }).click(); // a draft on top of the confirmed version, nothing saved yet
+  await expect(page.getByText('Dàn ý nháp', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Bản để học')).toHaveCount(0); // one confirmed version: nothing to choose
+  await openLearn();
+  await expect(learn.getByLabel('Bản đang học')).toContainText('Bản 1');
+  await expect(learn.getByText('Bước 2/2')).toBeVisible();
+  await expect(hint).toBeVisible(); // the history of the confirmed version is the one that opens
+  await learn.getByRole('button', { name: 'Về workspace' }).click();
+
+  await page.getByLabel('Tiêu đề Mục 1').fill('Sự biến thiên (bản hai)');
+  await page.getByRole('button', { name: 'Xác nhận Dàn ý' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
+  const choice = page.getByLabel('Bản để học');
+  await expect(choice.locator('option')).toHaveCount(2);
+
+  await openLearn(); // the newest by default, with no history yet
+  await expect(learn.getByLabel('Bản đang học')).toContainText('Bản 2 (mới nhất)');
+  await expect(learn.getByText('Bước 1/2')).toBeVisible();
+  await learn.getByRole('button', { name: 'Về workspace' }).click();
+
+  await choice.selectOption({ index: 1 }); // the older version, by the person's choice
+  await openLearn();
+  await expect(learn.getByLabel('Bản đang học')).toContainText('Bản 1 ·');
+  await expect(learn.getByText('Bước 2/2')).toBeVisible();
+  await expect(hint).toBeVisible(); // its history was neither overwritten nor moved to the other version
+});
