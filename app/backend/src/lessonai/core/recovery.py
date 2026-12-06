@@ -6,6 +6,7 @@ durable owner for 180 days after the last successful use. No transfer between pr
 """
 import hashlib
 import secrets
+import threading
 import time
 
 from fastapi import Depends, HTTPException, Request, Response
@@ -19,13 +20,17 @@ COOKIE_PATH = "/api/v1/self-study"
 TTL_SECONDS = 180 * 86400
 
 _stores = {}
+_stores_lock = threading.Lock()  # opening a store migrates its file: one caller does it, the others wait for that store
 
 
 def get_store():
+    """The one store of this configuration directory. Requests run on separate threads: the first ones at once still create
+    (and migrate) the file exactly once, and a store that failed to open is never cached, so the next caller tries again."""
     path = (config_dir() / "self_study.sqlite3").resolve()
-    if path not in _stores:
-        _stores[path] = TaskStore(path)
-    return _stores[path]
+    with _stores_lock:
+        if path not in _stores:
+            _stores[path] = TaskStore(path)
+        return _stores[path]
 
 
 def digest(secret):

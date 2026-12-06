@@ -646,6 +646,21 @@ def test_two_workers_racing_a_step_keep_the_winner_and_the_ledger(store):
 
 # ---------------------------------------------------------------- W6 (R5): one TaskService per store, however many requests arrive first
 
+def slow_migration(monkeypatch, seconds=0.1):
+    """A new store file migrates slowly (slow disk): the window in which a second request could start migrating it too is widened.
+    Returns the list of migrations that actually started."""
+    started, guard, original = [], threading.Lock(), TaskStore._migrate
+
+    def slow(self):
+        with guard:
+            started.append(str(self.path))
+        time.sleep(seconds)
+        return original(self)
+
+    monkeypatch.setattr(TaskStore, "_migrate", slow)
+    return started
+
+
 @pytest.fixture
 def counted_services(tmp_path, monkeypatch):
     """The route module's service cache over a real store file, with every construction and startup reconcile counted.
@@ -671,8 +686,7 @@ def counted_services(tmp_path, monkeypatch):
             return super().reconcile(startup=startup)
 
     monkeypatch.setattr(routes, "TaskService", Counted)
-    from lessonai.core import recovery
-    recovery.get_store()  # the store itself exists before the requests do; this test is about the service
+    slow_migration(monkeypatch)  # no store is created beforehand: the first requests also race to create it
     return routes, counts
 
 
@@ -695,8 +709,6 @@ def test_a_second_store_path_gets_its_own_service_and_its_own_single_reconcile(c
     routes, counts = counted_services
     first = routes.get_service()
     monkeypatch.setenv("LESSONAI_CONFIG_DIR", str(tmp_path / "another-config"))
-    from lessonai.core import recovery
-    recovery.get_store()  # as above: only the services race here (get_store has its own, separate race, noted in PROGRESS)
     barrier = threading.Barrier(6)
 
     def request():
@@ -725,3 +737,84 @@ def test_a_failed_startup_reconcile_caches_no_service_so_the_next_request_tries_
         routes.get_service()
     assert routes._services == {}, "a service that never reconciled must not be cached"
     assert routes.get_service() is routes.get_service()
+
+
+# ---------------------------------------------------------------- S2.1: the shared store is created once, however many first requests arrive
+
+@pytest.fixture
+def fresh_config(tmp_path, monkeypatch):
+    """A configuration directory that has never seen the app: no store file, no cached store."""
+    from lessonai.core import recovery
+    monkeypatch.setenv("LESSONAI_CONFIG_DIR", str(tmp_path / "never-used-config"))
+    monkeypatch.setattr(recovery, "_stores", {})
+    return recovery
+
+
+def test_concurrent_first_callers_of_get_store_migrate_a_new_store_once_and_share_it(fresh_config, tmp_path, monkeypatch):
+    tmp_config = tmp_path / "never-used-config"
+    from lessonai.core.task_store import MIGRATIONS
+    started = slow_migration(monkeypatch)
+    barrier = threading.Barrier(12)
+
+    def first_caller():
+        barrier.wait()
+        return fresh_config.get_store()
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        stores = [future.result() for future in [pool.submit(first_caller) for _ in range(12)]]  # a migration error would surface here
+    assert len({id(store) for store in stores}) == 1
+    assert len(started) == 1, "the new store file is migrated by exactly one caller"
+    assert stores[0].schema_version() == len(MIGRATIONS)
+    assert stores[0].path == (tmp_config / "self_study.sqlite3").resolve(), "the store file lives in the configuration directory"
+    assert not [path for path in stores[0].path.parent.iterdir() if ".bak-" in path.name], "a first migration makes no backup (nothing to back up)"
+    assert fresh_config.get_store() is stores[0] and len(started) == 1
+
+
+def test_first_requests_over_http_on_a_new_config_dir_all_succeed_and_migrate_once(fresh_config, monkeypatch):
+    from fastapi.testclient import TestClient
+    from lessonai.main import create_app
+    started = slow_migration(monkeypatch)
+    app = create_app()
+    barrier = threading.Barrier(8)
+
+    def first_request():
+        client = TestClient(app)
+        assert client.post("/api/v1/session").status_code == 200
+        barrier.wait()  # every browser reaches the self-study API for the first time together
+        return client.post("/api/v1/self-study/recovery", json={"action": "enroll"}).status_code
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        codes = [future.result() for future in [pool.submit(first_request) for _ in range(8)]]
+    assert codes == [200] * 8
+    assert len(started) == 1
+
+
+def test_a_store_that_failed_to_open_is_not_cached_and_the_next_caller_tries_again(fresh_config, monkeypatch):
+    real = TaskStore._migrate
+    failures = iter([StoreMigrationError("kho đang bận"), None])
+
+    def flaky(self):
+        failure = next(failures)
+        if failure:
+            raise failure
+        return real(self)
+
+    monkeypatch.setattr(TaskStore, "_migrate", flaky)
+    with pytest.raises(StoreMigrationError):
+        fresh_config.get_store()
+    assert fresh_config._stores == {}, "a store that never opened must not be cached"
+    store = fresh_config.get_store()
+    assert fresh_config.get_store() is store and store.schema_version() >= 1
+
+
+def test_two_config_dirs_get_two_stores_even_when_asked_at_once(fresh_config, tmp_path, monkeypatch):
+    started = slow_migration(monkeypatch)
+    # the directory is process-wide state (an environment variable), so each directory is asked for in turn, concurrently within itself
+    stores = []
+    for name in ("dir-a", "dir-b"):
+        monkeypatch.setenv("LESSONAI_CONFIG_DIR", str(tmp_path / name))
+        barrier = threading.Barrier(6)
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            stores.append({id(future.result()) for future in [pool.submit(lambda: (barrier.wait(), fresh_config.get_store())[1]) for _ in range(6)]})
+    assert [len(group) for group in stores] == [1, 1] and stores[0] != stores[1]
+    assert len(started) == 2
