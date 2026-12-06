@@ -4,6 +4,7 @@ import sqlite3
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -641,3 +642,86 @@ def test_two_workers_racing_a_step_keep_the_winner_and_the_ledger(store):
     assert [a["kind"] for a in first.list_attempts(task["task_id"])] == ["initial", "recovery"]
     with store.read() as conn:
         assert conn.execute("SELECT count(*) FROM results").fetchone()[0] == 1
+
+
+# ---------------------------------------------------------------- W6 (R5): one TaskService per store, however many requests arrive first
+
+@pytest.fixture
+def counted_services(tmp_path, monkeypatch):
+    """The route module's service cache over a real store file, with every construction and startup reconcile counted.
+    The window between 'no service yet' and 'service cached' is widened so a missing lock shows every time."""
+    from lessonai.api.routes import self_study as routes
+    monkeypatch.setenv("LESSONAI_CONFIG_DIR", str(tmp_path / "config"))
+    monkeypatch.setattr(routes, "_services", {})
+    counts = {"init": 0, "startup_reconcile": 0}
+    counting = threading.Lock()
+
+    class Counted(TaskService):
+        def __init__(self, store, *args, **kwargs):
+            with counting:
+                counts["init"] += 1
+            time.sleep(0.05)
+            super().__init__(store, *args, **kwargs)
+
+        def reconcile(self, startup=False):
+            if startup:
+                with counting:
+                    counts["startup_reconcile"] += 1
+                time.sleep(0.05)
+            return super().reconcile(startup=startup)
+
+    monkeypatch.setattr(routes, "TaskService", Counted)
+    from lessonai.core import recovery
+    recovery.get_store()  # the store itself exists before the requests do; this test is about the service
+    return routes, counts
+
+
+def test_many_first_requests_at_once_share_one_service_and_reconcile_once(counted_services):
+    routes, counts = counted_services
+    barrier = threading.Barrier(12)
+
+    def first_request():
+        barrier.wait()
+        return routes.get_service()
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        services = [future.result() for future in [pool.submit(first_request) for _ in range(12)]]
+    assert len({id(service) for service in services}) == 1
+    assert counts == {"init": 1, "startup_reconcile": 1}
+    assert routes.get_service() is services[0] and counts == {"init": 1, "startup_reconcile": 1}  # later requests only reuse it
+
+
+def test_a_second_store_path_gets_its_own_service_and_its_own_single_reconcile(counted_services, tmp_path, monkeypatch):
+    routes, counts = counted_services
+    first = routes.get_service()
+    monkeypatch.setenv("LESSONAI_CONFIG_DIR", str(tmp_path / "another-config"))
+    from lessonai.core import recovery
+    recovery.get_store()  # as above: only the services race here (get_store has its own, separate race, noted in PROGRESS)
+    barrier = threading.Barrier(6)
+
+    def request():
+        barrier.wait()
+        return routes.get_service()
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        others = [future.result() for future in [pool.submit(request) for _ in range(6)]]
+    assert len({id(service) for service in others}) == 1 and others[0] is not first
+    assert counts == {"init": 2, "startup_reconcile": 2}
+
+
+def test_a_failed_startup_reconcile_caches_no_service_so_the_next_request_tries_again(counted_services, monkeypatch):
+    routes, counts = counted_services
+    real = routes.TaskService.reconcile
+    outcomes = iter([RuntimeError("store busy"), None])
+
+    def flaky(self, startup=False):
+        failure = next(outcomes)
+        if failure:
+            raise failure
+        return real(self, startup=startup)
+
+    monkeypatch.setattr(routes.TaskService, "reconcile", flaky)
+    with pytest.raises(RuntimeError, match="store busy"):
+        routes.get_service()
+    assert routes._services == {}, "a service that never reconciled must not be cached"
+    assert routes.get_service() is routes.get_service()

@@ -1,4 +1,6 @@
 """Self-study tasks: recovery credential and owner-scoped task API (T05.1 #67)."""
+import threading
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from lessonai.core import recovery
@@ -27,6 +29,7 @@ from lessonai.services.jobs import JobError
 
 router = APIRouter(prefix="/api/v1/self-study", tags=["Self-study"])
 _services = {}
+_services_lock = threading.Lock()  # building a service and reconciling its store is done once per store, by one request
 STATUS = {"task_conflict": 409, "cap_reached": 409, "result_payload_removed": 410, "invalid_request": 422}
 
 
@@ -55,13 +58,16 @@ def render_visual(body: RenderRequest, owner: str = Depends(recovery.require_dur
 
 
 def get_service():
-    """One service per store file; the first use after a restart reconciles leases the dead process held."""
+    """One service per store file; the first use after a restart reconciles leases the dead process held.
+    Requests arrive on separate threads: the first ones at once still build and reconcile exactly once, and a service whose
+    startup reconcile failed is never cached, so the next request tries again."""
     store = recovery.get_store()
-    if store.path not in _services:
-        service = TaskService(store)
-        service.reconcile(startup=True)
-        _services[store.path] = service
-    return _services[store.path]
+    with _services_lock:
+        if store.path not in _services:
+            service = TaskService(store)
+            service.reconcile(startup=True)
+            _services[store.path] = service
+        return _services[store.path]
 
 
 def _http(error):
