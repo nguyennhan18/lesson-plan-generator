@@ -37,6 +37,7 @@ Phân loại theo mức rủi ro nghiệp vụ. "Tái hiện" nghĩa là đã c�
 - **Điều chỉnh R2 (2026-12-06).** Duyệt trần **24 MiB mỗi nguồn** và **48 MiB toàn gói**, tính theo byte thật trước base64. Không âm thầm loại nguồn: nguồn vượt trần được báo qua kênh `missing` hiện có với lý do `too_large`, và người dùng **phải xác nhận** trước khi tệp sao lưu không đầy đủ được ghi ra.
 - **Điều chỉnh W8/W9 (2026-12-06).** Bổ sung kiểm thử khôi phục gói sao lưu **dùng UUID cũ** sang owner mới. Không đánh đổi tính toàn vẹn và cách ly owner để đổi lấy khả năng khôi phục.
 - **Điều chỉnh W10 (2026-12-06).** Kiểm chứng cả ba khâu: chuỗi trích xuất, bản dựng/hiển thị thật, và dữ kiện truyền vào prompt.
+- **Điều chỉnh S2.1 và khoá nguồn của W8 (2026-12-07, sau S2).** (1) Thêm **S2.1** trước S3: `core/recovery.get_store()` phải tạo và migrate kho tác vụ đúng một lần khi nhiều yêu cầu đầu tiên đến cùng lúc trên thư mục cấu hình mới (phát hiện khi làm W6; hai `TaskStore` cùng migrate cho `table owners already exists` và `database is locked`). Khoá toàn cục quanh kiểm tra–tạo trong `get_store`; store mở lỗi không được lưu. Test W6 không còn tạo store trước. (2) W8 phải kiểm chứng và **điều chỉnh khoá nguồn**: khi `source_id = uuid5(digest)` không còn owner, `_lock_for(source_id)` sẽ là khoá chung giữa các owner. Khoá phải theo cặp (owner, `source_id`) hay theo thư mục nguồn của owner. `resolve` (và mọi đường khác) chỉ lấy khoá **sau khi** xác nhận nguồn có thật và thuộc owner đang gọi; nguồn không tồn tại hoặc không có quyền trả `SourceNotFound` mà không tạo khoá nào. Chỉ đường nhập tệp mới (một lần tải lên hợp lệ tạo dữ liệu thật) được tạo khoá cho nguồn chưa có. Thu hồi khoá: **backlog**, trừ khi đo được ảnh hưởng đáng kể. (3) Bất thường E2E Bảng biến thiên (`self-study-render.spec.js:140`) vẫn giữ cho S7.
 - **Điều chỉnh W12 (2026-12-06).** Nếu điều tra #87 phát hiện lỗi mất dữ liệu thật thì **bắt buộc sửa**. Không thêm retry, không skip, không nới assertion để che lỗi.
 
 ## 3. Kế hoạch W1–W13 và Acceptance Criteria
@@ -103,6 +104,7 @@ Lý do **P1 trước P2**: W10 tăng `EXTRACTION_VERSION`, nên mọi nguồn đ
 - AC4: tra cứu nguồn **dẫn xuất theo owner hiện tại**: owner khác không đọc được nguồn của owner này dù biết `source_id` — kiểm ở tầng HTTP, không chỉ ở hàm.
 - AC5: `verify_facts` từ chối **theo từng Mục** (`item_id`) thay vì cả yêu cầu; Mục hợp lệ vẫn chạy, Mục bị từ chối có lý do máy đọc được.
 - AC6: dữ kiện có chữ đổi sau trích xuất lại **không** tự được chấp nhận; trạng thái quay về cần đối chiếu.
+- AC8 (điều chỉnh 2026-12-07, khoá nguồn): khoá của `resolve`, `import_source` và `_reextract` theo **(owner, `source_id`)**, không theo `source_id` một mình; hai owner nhập cùng tệp không chờ nhau (test đa luồng hai owner chứng minh). `resolve` với `source_id` không tồn tại, của owner khác hoặc không hợp lệ **không tạo mục khoá nào** (test khẳng định bảng khoá không đổi kích thước, kiểm cả ở tầng HTTP). Thu hồi khoá: backlog.
 - AC7 (điều chỉnh): khôi phục gói sao lưu **chứa `source_id`/`fact_id` kiểu cũ** sang **owner mới** thì nguồn và dữ kiện dùng lại được mà không phá cách ly owner; test chứng minh cả hai nửa (dùng được **và** owner khác vẫn bị từ chối).
 
 **W9 · B3 frontend.**
@@ -159,6 +161,7 @@ Một phiên = một gói = một nhóm commit theo chủ đề. Mỗi phiên b�
 |---|---|---|---|
 | S1 | W1, W2, W3 | ≤ 9 | — |
 | S2 | W4, W5, W6, W7 | ≤ 11 | — (độc lập S1) |
+| S2.1 | `get_store` tạo một lần (phát hiện ở S2) | ≤ 5 | S2 |
 | S3 | W8 | ≤ 8 | S1, S2 |
 | S4 | W9 | ≤ 10 | S3 |
 | S5 | W10 | ≤ 10 | S3, S4 |
