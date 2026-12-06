@@ -117,6 +117,69 @@ def test_a_distractor_the_gate_proves_true_means_two_right_answers_and_blocks():
     assert "nhiều hơn một" in question["problems"][0]
 
 
+def with_shown(distractors, **claims):
+    """The usual quiz (answer b proven: derivative of x^2 is 2x) whose other options show a formula but declare no claim."""
+    block = quiz(claim("2*x"), claims)
+    for option in block["question"]["options"]:
+        if option["option_id"] in distractors:
+            option["text"] = f"Đáp án {option['option_id']}: ${distractors[option['option_id']]}$"
+    return block
+
+
+def test_an_unclaimed_distractor_the_gate_proves_true_also_blocks_the_question():  # R1 / W2.AC2
+    question = blocked_question(built(with_shown({"a": "2*x"})))
+    assert "nhiều hơn một" in question["problems"][0]
+
+
+def test_an_unclaimed_distractor_proven_equivalent_in_other_notation_blocks_too():
+    blocked_question(built(with_shown({"a": "2x"})))
+
+
+def test_an_unclaimed_distractor_the_gate_proves_false_changes_nothing():  # W2.AC3
+    scene = built(with_shown({"a": "3*x", "c": "x"}))
+    assert scene["status"] == "ready" and len(evidence_of(scene)) == 1
+
+
+def test_an_option_showing_no_formula_is_skipped_and_the_question_keeps_its_proof():  # W2.AC4
+    scene = built(with_shown({"a": "3*x"}))  # c and d show plain words only
+    assert len(evidence_of(scene)) == 1
+
+
+@pytest.mark.parametrize("shown", ["2*x+", "\\sin x", "(("], ids=["thieu-so-hang", "ngoai-pham-vi", "ngoac-le"])
+def test_an_unclaimed_formula_the_gate_cannot_read_leaves_no_machine_proof_but_does_not_block(shown):  # W2.AC5
+    scene = built(with_shown({"a": shown}))
+    question = scene["blocks"][0]["question"]
+    assert scene["status"] == "ready" and not question.get("blocked") and question["evidence"] == []
+
+
+@pytest.mark.parametrize("cause", ["invalid_input", "out_of_scope", "no_check", "gate_unavailable"])
+def test_every_unverified_cause_on_an_unclaimed_formula_withholds_proof(monkeypatch, cause):
+    from lessonai.services.self_study import assessment
+    real = assessment.check_claim
+    def gate(function, kind, expression):
+        if expression in ("3*x", "3x"):  # the gate is asked in the server's normal form of the shown formula
+            return {"status": "unverified", "reason": "x", "cause": cause}
+        return real(function, kind, expression)
+    monkeypatch.setattr(assessment, "check_claim", gate)
+    scene = built(with_shown({"a": "3*x"}))
+    question = scene["blocks"][0]["question"]
+    assert scene["status"] == "ready" and not question.get("blocked") and question["evidence"] == []
+
+
+def test_a_distractor_is_only_checked_once_the_answer_would_get_proof():  # W2.AC1: no answer claim -> nothing to compare
+    block = quiz()
+    block["question"]["options"][0]["text"] = "Đáp án a: $2*x$"
+    question = built(block)["blocks"][0]["question"]
+    assert not question.get("blocked") and question["evidence"] == []
+
+
+def test_an_unclaimed_distractor_is_not_tried_when_the_answer_gets_no_proof():  # W2.AC1: only a question about to get proof
+    block = with_shown({"a": "2*x"})
+    block["question"]["prompt"] = "Đạo hàm của $x^3$ là"  # the answer's true claim is not this question's own
+    question = built(block)["blocks"][0]["question"]
+    assert not question.get("blocked") and question["evidence"] == []
+
+
 def test_a_bad_question_does_not_block_an_independent_scene():
     good, bad = {"title": "A", "stage": "practice", "blocks": [quiz(claim("2*x"))]}, {"title": "B", "stage": "practice", "blocks": [quiz(claim("3*x"))]}
     scenes = build_scenes(STEP, [good, bad])
