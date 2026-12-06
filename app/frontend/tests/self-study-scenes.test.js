@@ -186,3 +186,24 @@ test('nội dung bị đổi ngoài ứng dụng: khi lưu, xác nhận cũ tự
   assert.equal(reviewState(editedDraft.versions[1].scenes[0]).state, 'revoked');
   assert.equal(reviewState(editedDraft.versions[0].scenes[0]).state, 'confirmed'); // the confirmed version keeps its own approval
 });
+
+// #86: a Mục that rests on facts of the person's documents sends exactly those facts, attached to it; a Mục without any sends none.
+const FACT = { fact_id: 'u-1', source_id: 's-1', original_sha256: 'a'.repeat(64), display_name: 'bai.pptx', kind: 'paragraph', text: 'Hàm số có hai điểm cực trị', locator: { kind: 'slide', index: 1 }, status: 'clear' };
+
+test('scenesTarget gắn dữ kiện của từng Mục vào đúng Mục đó; Mục không có nguồn không gửi dữ kiện nào', () => {
+  const items = [{ item_id: 'a', title: 'A', points: [], source_refs: [FACT, { note: 'không phải dữ kiện' }] }, { item_id: 'b', title: 'B', points: [], source_refs: [] }, { item_id: 'c', title: 'C', points: [] }];
+  const target = scenesTarget({ lessonId: 'L', outlineVersionId: 'V', items });
+  assert.deepEqual(target.source_facts, [{ ...FACT, item_id: 'a' }]);
+  assert.deepEqual(target.items.map(item => Object.keys(item).sort()), [['item_id', 'points', 'title'], ['item_id', 'points', 'title'], ['item_id', 'points', 'title']], 'nội dung Mục không mang theo nguồn');
+});
+
+test('scenesTarget không có trường source_facts khi không Mục nào có dữ kiện (hợp đồng cũ giữ nguyên)', () => {
+  const target = scenesTarget({ lessonId: 'L', outlineVersionId: 'V', items: [{ item_id: 'a', title: 'A', points: [], source_refs: [] }] });
+  assert.equal('source_facts' in target, false);
+});
+
+test('scenesTarget chỉ nhận mục giống dữ kiện (đủ fact_id, source_id, trạng thái clear hoặc resolved); mục lạ bị bỏ, không đoán', () => {
+  const odd = [{ ...FACT, status: 'needs_condition_review' }, { ...FACT, fact_id: 7 }, null, 'x'];
+  const target = scenesTarget({ lessonId: 'L', outlineVersionId: 'V', items: [{ item_id: 'a', title: 'A', points: [], source_refs: odd }] });
+  assert.equal('source_facts' in target, false);
+});

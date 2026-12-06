@@ -33,7 +33,7 @@ class ScenesTarget(Strict):
     outline_version_id: UUID
     item_ids: list[str] = Field(min_length=1)
     items: list[ItemRef] = Field(default_factory=list)  # T06: content of the selected Mục
-    source_facts: list[dict] = Field(default_factory=list)
+    source_facts: list[dict] = Field(default_factory=list)  # #86: mỗi dữ kiện gắn một Mục bằng `item_id`; máy chủ kiểm lại như ở OutlineTarget
 
 
 TaskTarget = Annotated[OutlineTarget | ScenesTarget, Field(discriminator="kind")]

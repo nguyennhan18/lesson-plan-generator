@@ -164,6 +164,27 @@ def test_too_many_or_too_long_facts_are_refused_before_any_source_is_read():
         source_facts.verify_facts(OWNER, [{**fact, "text": "x" * (source_facts.MAX_FACT_CHARS + 1)}])
 
 
+def test_attached_facts_name_the_muc_they_belong_to_and_only_that_muc():
+    facts = source_facts.facts_of_response(imported())
+    attached = [{**facts[0], "item_id": "a"}, {**facts[1], "item_id": "b"}]
+    assert source_facts.verify_facts(OWNER, attached, item_ids=["a", "b"]) == attached
+    with pytest.raises(source_facts.FactRejected):  # a Mục that is not in this request
+        source_facts.verify_facts(OWNER, [{**facts[0], "item_id": "zzz"}], item_ids=["a", "b"])
+    with pytest.raises(source_facts.FactRejected):  # a fact for a scenes request must say which Mục
+        source_facts.verify_facts(OWNER, [facts[0]], item_ids=["a"])
+    with pytest.raises(source_facts.FactRejected):  # an outline request has no Mục yet
+        source_facts.verify_facts(OWNER, attached)
+
+
+def test_plan_steps_give_each_muc_only_the_facts_attached_to_it():
+    from lessonai.services.self_study.tasks import plan_steps
+    a, b = source_facts.facts_of_response(imported())
+    target = {"kind": "scenes", "lesson_id": "L", "outline_version_id": "V", "item_ids": ["a", "b", "c"], "items": [],
+              "source_facts": [{**a, "item_id": "a"}, {**b, "item_id": "a"}, {**b, "item_id": "b"}]}
+    by_item = {step["item_id"]: step["input"]["source_facts"] for step in plan_steps([target])}
+    assert by_item == {"a": [a, b], "b": [b], "c": []}  # a Mục with no source gets none; the attachment key is not part of the fact
+
+
 # ---------------------------------------------------------------- #82: the same path for DOCX, PPTX and a PDF with a text layer
 
 def docx_with_pending():
@@ -236,6 +257,20 @@ def test_an_outline_fact_cannot_carry_anything_beyond_a_fact():
     facts = facts_for(client)
     reply = client.post(f"{BASE}/tasks", json=outline_body([{**facts[0], "item_id": "a"}]))
     assert reply.status_code == 422 and reply.json()["detail"]["code"] == "invalid_request"
+
+
+def test_a_scenes_task_needs_each_fact_attached_to_a_selected_muc_and_checks_it_like_an_outline_fact():
+    client = enrolled()
+    facts = facts_for(client)
+    body = {"targets": [{"kind": "scenes", "lesson_id": LESSON, "outline_version_id": str(uuid.uuid4()), "item_ids": ["a"],
+                         "items": [{"item_id": "a", "title": "A", "points": []}], "source_facts": [{**facts[0], "item_id": "a"}]}],
+            "initial_cap": 4, "request_id": str(uuid.uuid4())}
+    assert client.post(f"{BASE}/tasks", json=body).status_code == 202
+    for bad in ([facts[0]], [{**facts[0], "item_id": "other"}], [{**facts[0], "text": "khác", "item_id": "a"}]):
+        body["targets"][0]["source_facts"], body["request_id"] = bad, str(uuid.uuid4())
+        reply = client.post(f"{BASE}/tasks", json=body)
+        assert reply.status_code == 422 and reply.json()["detail"]["code"] == "invalid_request"
+    assert len(client.get(f"{BASE}/tasks").json()["items"]) == 1  # the refused requests created nothing
 
 
 def test_estimate_takes_an_outline_target_that_carries_facts_and_still_counts_one_call():

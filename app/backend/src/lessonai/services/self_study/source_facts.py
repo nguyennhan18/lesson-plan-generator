@@ -50,14 +50,20 @@ def _check_size(facts):
         raise FactRejected(f"Dữ kiện nguồn vượt tối đa {MAX_FACT_CHARS} ký tự mỗi yêu cầu. Hãy chọn ít dữ kiện hơn.")
 
 
-def verify_facts(owner, facts):
-    """Canonical facts, or FactRejected. A fact is accepted only when identical to what the owner's stored source gives."""
+def verify_facts(owner, facts, item_ids=None):
+    """Canonical facts, or FactRejected. `item_ids=None` is an outline request (facts name no Mục); otherwise each fact
+    is attached to exactly one of those Mục through `item_id`, which is the only key a fact may carry beyond its own."""
     _check_size(facts)
     stored, verified = {}, []
     for fact in facts:
         if not isinstance(fact, dict):
             raise FactRejected("Dữ kiện nguồn không hợp lệ.")
-        claimed = fact
+        claimed = dict(fact)
+        item = claimed.pop("item_id", None)
+        if item_ids is None and item is not None:
+            raise FactRejected("Dữ kiện của Dàn ý không gắn với Mục nào.")
+        if item_ids is not None and item not in item_ids:
+            raise FactRejected("Dữ kiện phải gắn với một Mục đang được dựng.")
         source_id = claimed.get("source_id")
         if source_id not in stored:
             try:
@@ -67,5 +73,5 @@ def verify_facts(owner, facts):
         canonical = stored[source_id].get(claimed.get("fact_id"))
         if canonical is None or canonical != claimed:
             raise FactRejected("Dữ kiện không khớp nguồn đã lưu hoặc chưa được đối chiếu. Nhập lại nguồn và chọn lại dữ kiện.")
-        verified.append(canonical)
+        verified.append(canonical if item_ids is None else {**canonical, "item_id": item})
     return verified

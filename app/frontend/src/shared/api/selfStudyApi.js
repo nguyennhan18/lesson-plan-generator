@@ -98,11 +98,21 @@ export function withinFactLimits(facts) {
   return { ok: true };
 }
 
-/** `scenes` target: the content of the chosen Mục travels with it (the server never reads the browser's lesson). */
-export const scenesTarget = ({ lessonId, outlineVersionId, items, sceneId = null }) => ({
-  kind: 'scenes', lesson_id: lessonId, outline_version_id: outlineVersionId, item_ids: items.map(item => item.item_id),
-  items: items.map(item => ({ item_id: item.item_id, title: item.title, points: item.points, ...(sceneId ? { scene_id: sceneId } : {}) })),
-});
+/** Only what a stored Mục can carry as a fact: the server still rebuilds each one from its own source and refuses anything else (#86). */
+const isFact = ref => Boolean(ref) && typeof ref.fact_id === 'string' && typeof ref.source_id === 'string' && (ref.status === 'clear' || ref.status === 'resolved');
+
+/**
+ * `scenes` target: the content of the chosen Mục travels with it (the server never reads the browser's lesson), and so do the
+ * facts each Mục rests on, attached to that Mục by `item_id` (#86). A Mục without sources sends none.
+ */
+export function scenesTarget({ lessonId, outlineVersionId, items, sceneId = null }) {
+  const facts = items.flatMap(item => (item.source_refs ?? []).filter(isFact).map(fact => ({ ...fact, item_id: item.item_id })));
+  return {
+    kind: 'scenes', lesson_id: lessonId, outline_version_id: outlineVersionId, item_ids: items.map(item => item.item_id),
+    items: items.map(item => ({ item_id: item.item_id, title: item.title, points: item.points, ...(sceneId ? { scene_id: sceneId } : {}) })),
+    ...(facts.length ? { source_facts: facts } : {}),
+  };
+}
 
 /**
  * Render permission and drawing data for one visual block of a Cảnh (#89/#90). A permission only lets the server draw THIS

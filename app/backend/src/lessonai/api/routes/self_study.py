@@ -86,12 +86,12 @@ def _targets(targets):
 
 
 def _with_verified_facts(owner, targets):
-    """#82: the client's facts are claims. Each is rebuilt from the caller's own stored source and must be identical;
+    """#82/#86: the client's facts are claims. Each is rebuilt from the caller's own stored source and must be identical;
     anything else refuses the whole request (the error code already in use), so nothing unchecked reaches a prompt."""
     try:
         for target in targets:
-            if target["kind"] == "outline" and target["source_facts"]:
-                target["source_facts"] = source_facts.verify_facts(owner, target["source_facts"])
+            if target["source_facts"]:
+                target["source_facts"] = source_facts.verify_facts(owner, target["source_facts"], target["item_ids"] if target["kind"] == "scenes" else None)
     except source_facts.FactRejected as error:
         raise TransitionError("invalid_request", str(error)) from None
     return targets

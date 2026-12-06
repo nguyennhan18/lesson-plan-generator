@@ -95,6 +95,9 @@ function SceneCard({ scene, check, index, count, disabled, canConfirm, onConfirm
         <strong>{STAGE_TEXT[scene.stage] ?? 'Cảnh'}</strong>
         <span className="ss-status">{STATUS_TEXT[scene.status]}</span>
         <span className="ss-status">{scene.origin === 'manual' ? 'Đã sửa tay' : 'Nguồn: AI tạo'}</span>
+        {scene.source_refs?.some(ref => ref?.display_name) && (
+          <span className="ss-status" aria-label="Tài liệu nguồn của Cảnh">{`Dựa trên tài liệu: ${scene.source_refs.filter(ref => ref?.display_name).map(ref => `${ref.display_name} (${ref.locator ? `${ref.locator.kind === 'slide' ? 'Slide' : 'Trang'} ${ref.locator.index}` : 'toàn tài liệu'})`).join('; ')}`}</span>
+        )}
         <button type="button" className="wb-btn wb-btn--quiet" disabled={index === 0} aria-label={`Đưa Cảnh ${scene.title} lên`} onClick={() => onMove(-1)}>Lên</button>
         <button type="button" className="wb-btn wb-btn--quiet" disabled={index === count - 1} aria-label={`Đưa Cảnh ${scene.title} xuống`} onClick={() => onMove(1)}>Xuống</button>
         <button type="button" className="wb-btn wb-btn--quiet" disabled={disabled} aria-label={`Tạo lại Cảnh ${scene.title}`} onClick={onRegenerate}>Tạo lại</button>

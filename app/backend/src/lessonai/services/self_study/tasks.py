@@ -90,8 +90,9 @@ def plan_steps(targets):
             contents = {item["item_id"]: item for item in target.get("items", [])}
             for item_id in target["item_ids"]:
                 step_input = {
-                    "lesson_id": target["lesson_id"], "outline_version_id": target["outline_version_id"],
-                    "item_id": item_id, "source_facts": target.get("source_facts", []),
+                    "lesson_id": target["lesson_id"], "outline_version_id": target["outline_version_id"], "item_id": item_id,
+                    # #86: a Mục gets only the facts attached to it; `item_id` is the attachment, not part of the fact
+                    "source_facts": [{key: value for key, value in fact.items() if key != "item_id"} for fact in target.get("source_facts", []) if fact.get("item_id") == item_id],
                 }
                 if item_id in contents:  # the server never reads the browser's lesson: the Mục travels with the task
                     content = contents[item_id]

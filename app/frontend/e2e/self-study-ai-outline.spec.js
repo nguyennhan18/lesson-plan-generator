@@ -141,3 +141,41 @@ for (const format of FORMATS) {
     await expect(page.getByRole('button', { name: 'Xác nhận Dàn ý' })).toBeEnabled();
   });
 }
+
+
+// #86: from a sourced outline to scenes. Each Mục sends only the facts attached to it; a Mục with no source sends none. Test provider, synthetic file.
+test('Cảnh từ Dàn ý có nguồn: dữ kiện đi kèm đúng Mục, Mục không nguồn không gửi dữ kiện, Cảnh giữ tham chiếu nguồn', async ({ page }) => {
+  const tasks = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/self-study/tasks') tasks.push(JSON.parse(request.postData()));
+  });
+  await openScreen(page);
+  await page.getByRole('button', { name: 'Bài học mới' }).click();
+  await page.getByLabel('Tên Bài học').fill('Cảnh từ nguồn');
+  await page.getByLabel('Mục tiêu (mỗi dòng một mục tiêu)').fill('Đọc đồ thị');
+  await page.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
+  const panel = page.getByRole('region', { name: 'Tạo Dàn ý bằng AI' });
+  await allowRecovery(page);
+  await panel.getByLabel('Chọn tài liệu nguồn cho Dàn ý').setInputFiles(pptxWithChart());
+  await expect(panel.getByLabel('Dữ kiện từ nguon-do-thi.pptx')).toBeVisible();
+  await panel.getByRole('button', { name: 'Xem số lượt dự kiến' }).click();
+  await panel.getByRole('button', { name: 'Xác nhận và tạo Dàn ý' }).click();
+  await panel.getByRole('button', { name: 'Áp dụng Dàn ý AI' }).click({ timeout: 15000 });
+  await expect(page.getByLabel('Nguồn của Mục 2')).toContainText('nguon-do-thi.pptx (Slide 2)');
+  await expect(page.getByLabel('Nguồn của Mục 1')).toHaveCount(0); // the Mục the model wrote on its own has no source
+  await page.getByRole('button', { name: 'Xác nhận Dàn ý' }).click();
+  await expect(page.getByText('Dàn ý đã xác nhận', { exact: true })).toBeVisible();
+
+  const scenes = page.getByRole('region', { name: 'Cảnh học' });
+  await scenes.getByRole('button', { name: 'Xem số lượt dự kiến cho Cảnh' }).click();
+  await scenes.getByRole('button', { name: 'Xác nhận và tạo Cảnh' }).click();
+  await expect(scenes.getByRole('button', { name: 'Áp dụng Cảnh AI' })).toBeVisible({ timeout: 15000 });
+  const request = tasks.find(task => task.targets[0].kind === 'scenes').targets[0];
+  expect(request.item_ids).toHaveLength(2);
+  expect(request.source_facts).toHaveLength(1);
+  expect(request.source_facts[0]).toMatchObject({ display_name: 'nguon-do-thi.pptx', status: 'clear', item_id: request.item_ids[1] });
+  await scenes.getByRole('button', { name: 'Áp dụng Cảnh AI' }).click();
+  await expect(scenes.getByLabel('Tài liệu nguồn của Cảnh')).toHaveCount(1);
+  await expect(scenes.getByLabel('Tài liệu nguồn của Cảnh')).toContainText('nguon-do-thi.pptx (Slide 2)');
+});
