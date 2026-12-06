@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  createTask, estimate, factsFromImport, importSource, listTasks, getResult, outlineTarget, refreshTask, sendReceipt, taskAction, withinFactLimits,
+  createTask, estimate, factsFromImport, fetchSourceAsset, importSource, listTasks, getResult, outlineTarget, refreshTask, sendReceipt, taskAction, withinFactLimits,
 } from '../../shared/api/selfStudyApi.js';
 import { OwnerSessionNotice, useOwnerSession } from './OwnerSession.jsx';
 import { setOutlineItems } from '../../shared/storage/selfStudy.js';
+import { cacheSourceFromServer } from '../../shared/storage/selfStudySources.js';
 import { appliedResult, mergeOutlineItems, outlineDrift, resendReceipts } from '../../shared/storage/selfStudyResults.js';
 
 export const POLL_MS = 1500;
@@ -128,6 +129,7 @@ export default function SelfStudyTasks({ record, locked, onDeliver }) {
   const addDocument = file => file && guard(async () => {
     const imported = await importSource(file);
     const { facts, pending } = factsFromImport(imported);
+    cacheSourceFromServer({ source: imported.source }, fetchSourceAsset).catch(() => {}); // best effort: the backup reports a source that was not kept
     setDocuments(current => [...current.filter(entry => entry.source.source_id !== imported.source.source_id), { source: imported.source, facts, pending }]);
     setPicked(current => {
       const next = { ...current };

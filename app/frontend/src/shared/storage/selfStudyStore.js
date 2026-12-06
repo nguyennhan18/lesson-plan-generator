@@ -4,39 +4,17 @@
  * A write never reports success unless the transaction committed (zero-fallback, ADR 0001).
  */
 import { normalizeCourse } from './courseModel.js';
+import { COURSES, isQuota, LESSONS, openDatabase, SelfStudySaveError } from './selfStudyDb.js';
 import { buildBackupBundle, parseBackupBundle } from './selfStudyBackup.js';
 import { importHistory, loadHistory } from './selfStudyHistory.js';
+import { buildSourcePack, importSources, missingSources, verifySourcePack } from './selfStudySources.js';
 import {
   assertFingerprints, assertUserImages, normalizeSelfStudyLesson, sameContent, sealFingerprints, SelfStudyDataError,
 } from './selfStudy.js';
 
-const DB_NAME = 'lessonai-self-study';
-const STORE = 'lessons';
-const COURSES = 'courses'; // added in database version 2 (#81); `lessons` is never touched by the upgrade
+const STORE = LESSONS;
 
-/** reason: 'quota' | 'conflict' | 'invalid' | 'unavailable'. The caller keeps its in-memory record. */
-export class SelfStudySaveError extends Error {
-  constructor(reason, message) {
-    super(message);
-    this.name = 'SelfStudySaveError';
-    this.reason = reason;
-  }
-}
-
-function openDatabase() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 2);
-    request.onupgradeneeded = () => { // additive: an existing `lessons` store and its rows stay as they are
-      const db = request.result;
-      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'lesson_id' });
-      if (!db.objectStoreNames.contains(COURSES)) db.createObjectStore(COURSES, { keyPath: 'course_id' });
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error || new Error('Không mở được kho lưu trữ của trình duyệt.'));
-  });
-}
-
-const isQuota = error => error?.name === 'QuotaExceededError' || /quota/i.test(error?.message ?? '');
+export { SelfStudySaveError };
 
 const toStored = record => ({ lesson_id: record.lesson.lesson_id, lesson: record.lesson, versions: record.versions });
 const fromStored = ({ lesson, versions }) => ({ lesson, versions });
@@ -140,14 +118,17 @@ export async function listSelfStudyLessons() {
  * later step fails, nothing is lost and importing the same file again completes it (#83).
  */
 export async function importSelfStudyBackup(text) {
-  const { records, courses, histories } = parseBackupBundle(text);
+  const { records, courses, histories, sources } = parseBackupBundle(text);
   for (const record of records) await assertFingerprints(record);
+  await verifySourcePack(sources);
   const known = new Set([...(await readAll()).map(row => row.lesson_id), ...records.map(record => record.lesson.lesson_id)]);
   for (const course of courses) {
     if (course.lesson_ids.some(id => !known.has(id))) {
       throw new SelfStudyDataError(`Dữ liệu sao lưu không hợp lệ: liên kết hỏng, Khóa học "${course.title || course.course_id}" trỏ tới Bài học không có trong tệp và không có trên máy này.`);
     }
   }
+  // Sources first, in one transaction: if the browser is full nothing else is written, and a later failure leaves only copies that importing again completes.
+  const sourceResult = await importSources(sources);
   const result = await importLessons(records); // a pack from before #83 has no courses or history: its result keeps the old shape
   if (courses.length) {
     try {
@@ -156,6 +137,8 @@ export async function importSelfStudyBackup(text) {
       throw new SelfStudySaveError('unavailable', 'Bài học đã nhập nhưng chưa ghi được Khóa học vào trình duyệt. Nhập lại cùng tệp để hoàn tất.');
     }
   }
+  const lacking = await missingSources(records);
+  if (sources.length || lacking.length) result.sources = { ...sourceResult, missing: lacking };
   const versionsOf = new Map((await readAll()).map(row => [row.lesson_id, new Set((row.versions ?? []).map(version => version.version_id))]));
   if (histories.length) result.history = { imported: 0, same: 0, skipped: 0 };
   for (const history of histories) {
@@ -216,10 +199,11 @@ async function importCourses(courses) {
 }
 
 /**
- * The text of a backup of these lessons: the lessons, the learning history of every version, and the Khóa học whose
- * lessons are all in the file (`withCourses: false` for a single-lesson file).
+ * A backup of these lessons: the lessons, the learning history of every version, the Khóa học whose lessons are all in the
+ * file (`withCourses: false` for a single-lesson file) and the sources they cite that this browser keeps (#84).
+ * `missingSources` lists cited sources the file does not carry wholly, so the caller can say so.
  */
-export async function buildBackupText(lessonIds, { withCourses = true } = {}) {
+export async function buildBackup(lessonIds, { withCourses = true } = {}) {
   const records = [];
   for (const id of lessonIds) records.push(await loadSelfStudyLesson(id));
   const histories = [];
@@ -233,8 +217,11 @@ export async function buildBackupText(lessonIds, { withCourses = true } = {}) {
   const courses = withCourses
     ? (await readAll(COURSES)).map(normalizeCourse).filter(course => course.lesson_ids.length && course.lesson_ids.every(id => inFile.has(id)))
     : [];
-  return JSON.stringify(buildBackupBundle(records, courses, histories), null, 2);
+  const { missing, ...pack } = await buildSourcePack(records);
+  return { text: JSON.stringify(buildBackupBundle(records, courses, histories, pack), null, 2), missingSources: missing };
 }
+
+export const buildBackupText = async (lessonIds, options) => (await buildBackup(lessonIds, options)).text;
 
 // ---- Khóa học (#81) -----------------------------------------------------------------------------------------------
 

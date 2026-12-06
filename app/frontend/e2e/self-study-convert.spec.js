@@ -128,7 +128,7 @@ test('ảnh bị sửa ngoài ứng dụng (sai SHA-256): Bài học không mở
   await panel.getByLabel('Báo cáo chuyển đổi').getByRole('button', { name: 'Tạo Bài học tự học từ bản sao' }).click();
   await expect(panel.getByRole('status')).toContainText('Bài giảng gốc không đổi');
   await page.evaluate(sha => new Promise((resolve, reject) => {
-    const open = indexedDB.open('lessonai-self-study', 2);
+    const open = indexedDB.open('lessonai-self-study'); // the database's current version (3 since #84); this test only touches `lessons`
     open.onsuccess = () => {
       const tx = open.result.transaction('lessons', 'readwrite');
       const store = tx.objectStore('lessons');

@@ -3,38 +3,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { installFakeIndexedDB } from './helpers/fakeIndexedDB.js';
-import { addLessonToCourse, addPrerequisite, newCourse } from '../src/shared/storage/courseModel.js';
-import { buildSelfStudyBackup, newSelfStudyLesson, SelfStudyDataError } from '../src/shared/storage/selfStudy.js';
-import { buildBackupText, importSelfStudyBackup, listCourses, listSelfStudyLessons, loadCourse, saveCourse, saveSelfStudyLesson } from '../src/shared/storage/selfStudyStore.js';
-import { emptyHistory, loadHistory, moveTo, openHint, saveHistory, submitAttempt } from '../src/shared/storage/selfStudyHistory.js';
+import { buildSelfStudyBackup, SelfStudyDataError } from '../src/shared/storage/selfStudy.js';
+import { buildBackupText, importSelfStudyBackup, listCourses, listSelfStudyLessons, loadCourse, saveCourse } from '../src/shared/storage/selfStudyStore.js';
+import { loadHistory, saveHistory } from '../src/shared/storage/selfStudyHistory.js';
+import { lesson, profile, versionOf } from './helpers/selfStudyProfile.js'; // the profile every backup slice starts from
 
 const fakeDb = installFakeIndexedDB();
-const question = {
-  question_id: 'q1', question_fingerprint: 'fp-q1', kind: 'single_choice', prompt: 'p', conditions: [], hints: ['h1', 'h2'],
-  solution_steps: ['s1'], options: ['a', 'b', 'c', 'd'].map(id => ({ option_id: id, text: id })), answer_option_id: 'b', evidence: [],
-};
-
-async function lesson(title) {
-  const record = newSelfStudyLesson();
-  record.lesson.title = title;
-  return saveSelfStudyLesson(record);
-}
-const versionOf = record => record.lesson.active_version_id;
-
-async function studied(record) {
-  let history = emptyHistory(record.lesson.lesson_id, versionOf(record));
-  history = openHint(history, 'scene-1', question, 0);
-  history = submitAttempt(history, 'scene-1', question, { option_id: 'c' });
-  return saveHistory(moveTo(history, 'scene-1', 3));
-}
-
-async function profile() {
-  const [one, two] = [await lesson('Bài một'), await lesson('Bài hai')];
-  const [x, y] = [one.lesson.lesson_id, two.lesson.lesson_id];
-  const course = await saveCourse(addPrerequisite([y, x].reduce(addLessonToCourse, newCourse({ title: 'Khóa A', goals: ['G'] })), x, y));
-  const history = await studied(one);
-  return { one, two, x, y, course, history };
-}
 
 test('xuất rồi nhập ở hồ sơ mới: Khóa học, thứ tự, tiên quyết, vị trí học, sự kiện và lượt trả lời về đúng phiên bản', async () => {
   const before = await profile();

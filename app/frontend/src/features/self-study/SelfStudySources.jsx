@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { importSource, resolveSource, sourceAssetUrl } from '../../shared/api/selfStudyApi.js';
+import React, { useEffect, useState } from 'react';
+import { fetchSourceAsset, importSource, resolveSource, sourceAssetUrl } from '../../shared/api/selfStudyApi.js';
+import { cacheSourceFromServer, loadSourceAsset } from '../../shared/storage/selfStudySources.js';
 import { OwnerSessionNotice, useOwnerSession } from './OwnerSession.jsx';
 import { activeVersion } from '../../shared/storage/selfStudy.js';
 import { addSourceText, attachSourceFigure, figureProblem, unitProblem } from '../../shared/storage/sourceFigures.js';
@@ -14,10 +15,35 @@ const percent = value => `${Math.round(value * 100)}%`;
 const candidateName = (entry, at, all) => `${where(entry)}${entry.box ? `, vùng ${all.filter(other => other.index === entry.index).indexOf(entry) + 1} (cách mép trên ${percent(entry.box.y)}, mép trái ${percent(entry.box.x)})` : ''}`;
 const candidateKey = entry => entry.candidate_id ?? String(entry.index);
 
+/**
+ * Where to open an asset of a source from (#84): the copy kept on this browser when there is one, else the server's file. An
+ * asset id never changes its bytes, so a kept copy is always right. `null` until the lookup is done.
+ */
+function useAssetUrl(sourceId, assetId) {
+  const [found, setFound] = useState(null);
+  useEffect(() => {
+    let alive = true, made = null;
+    setFound(null);
+    if (!assetId) return undefined;
+    loadSourceAsset(sourceId, assetId).catch(() => null).then(asset => {
+      if (!alive) return;
+      made = asset ? URL.createObjectURL(new Blob([asset.bytes], { type: asset.media_type })) : null;
+      setFound({ href: made ?? sourceAssetUrl(sourceId, assetId), local: Boolean(made) });
+    });
+    return () => { alive = false; if (made) URL.revokeObjectURL(made); };
+  }, [sourceId, assetId]);
+  return found;
+}
+
+const GONE = 'Không mở được: máy chủ không còn tệp này và trình duyệt chưa có bản sao. Nhập lại đúng tệp nguồn ở mục "Nguồn tài liệu" để lưu bản sao, hoặc nhập tệp sao lưu có kèm nguồn.';
+
 /** The original place of a figure: the page or slide as displayed with the crop outlined, so the person can check axes, labels and conditions. */
 export function SourceViewer({ figure, onClose }) {
   const pageAsset = figure.page_asset_id;
   const crop = figure.crop;
+  const page = useAssetUrl(figure.source_id, pageAsset);
+  const original = useAssetUrl(figure.source_id, figure.original_asset_id);
+  const [pageFailed, setPageFailed] = useState(false);
   return (
     <div className="ss-viewer" role="dialog" aria-label={`Nguồn gốc của hình ${figure.display_name ?? ''}`.trim()}>
       <p><strong>{figure.display_name}</strong> · {where(figure.locator)}</p>
@@ -25,12 +51,13 @@ export function SourceViewer({ figure, onClose }) {
       {pageAsset
         ? (
           <div style={{ position: 'relative', display: 'inline-block', maxWidth: '100%' }}>
-            <img alt={`${where(figure.locator)} của ${figure.display_name}`} src={sourceAssetUrl(figure.source_id, pageAsset)} style={{ maxWidth: '100%' }} />
-            {crop && <div aria-hidden="true" style={{ position: 'absolute', border: '2px solid #d33', left: `${crop.x * 100}%`, top: `${crop.y * 100}%`, width: `${crop.width * 100}%`, height: `${crop.height * 100}%` }} />}
+            {page && !pageFailed && <img alt={`${where(figure.locator)} của ${figure.display_name}`} src={page.href} style={{ maxWidth: '100%' }} onError={() => setPageFailed(true)} />}
+            {pageFailed && <p className="ss-error" role="alert">{GONE}</p>}
+            {crop && !pageFailed && <div aria-hidden="true" style={{ position: 'absolute', border: '2px solid #d33', left: `${crop.x * 100}%`, top: `${crop.y * 100}%`, width: `${crop.width * 100}%`, height: `${crop.height * 100}%` }} />}
           </div>
         )
         : <p className="ss-note">Không có bản dựng trang. Mở tệp gốc để đối chiếu.</p>}
-      <p><a href={sourceAssetUrl(figure.source_id, figure.original_asset_id)} target="_blank" rel="noreferrer">Tải tệp gốc</a></p>
+      {original && <p><a href={original.href} {...(original.local ? { download: figure.display_name } : { target: '_blank', rel: 'noreferrer' })}>Tải tệp gốc</a>{original.local && <span className="ss-note"> (bản sao lưu trên máy này)</span>}</p>}
       {onClose && <button type="button" className="wb-btn" onClick={onClose}>Đóng nguồn</button>}
     </div>
   );
@@ -40,11 +67,12 @@ export function SourceViewer({ figure, onClose }) {
 export function SourceFigure({ block }) {
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
+  const crop = useAssetUrl(block.source_id, block.crop.asset_id);
   return (
     <figure aria-label={`Hình từ nguồn ${block.display_name}`}>
       {failed
-        ? <p className="ss-error" role="alert">Không mở được ảnh nguồn (cần kết nối máy chủ và đúng phiên làm việc).</p>
-        : <img alt={`Hình từ ${block.display_name}, ${where(block.locator)}`} src={sourceAssetUrl(block.source_id, block.crop.asset_id)} style={{ maxWidth: '100%' }} onError={() => setFailed(true)} />}
+        ? <p className="ss-error" role="alert">{`Không mở được ảnh nguồn. ${GONE}`}</p>
+        : crop && <img alt={`Hình từ ${block.display_name}, ${where(block.locator)}`} src={crop.href} style={{ maxWidth: '100%' }} onError={() => setFailed(true)} />}
       <figcaption className="ss-note">{`Hình từ nguồn: ${block.display_name}, ${where(block.locator)}. Chưa được kiểm chứng Toán và chưa có giáo viên duyệt.`}</figcaption>
       <button type="button" className="wb-btn wb-btn--quiet" onClick={() => setOpen(!open)}>{open ? 'Đóng nguồn gốc' : 'Mở nguồn gốc'}</button>
       {open && <SourceViewer figure={block} />}
@@ -159,9 +187,20 @@ export default function SelfStudySources({ record, onEdit }) {
   const version = activeVersion(record);
   const [imported, setImported] = useState(null); // { source, references, units, warnings }
   const [error, setError] = useState('');
+  const [warning, setWarning] = useState('');
   const [busy, setBusy] = useState(false);
   const { session, connect } = useOwnerSession(setError);
   const scenes = version.scenes;
+
+  // A copy of what a lesson cites, kept on this browser while the server still has it, so the backup can carry it (#84).
+  const keepCopy = async (source, assetIds) => {
+    try {
+      const { failed } = await cacheSourceFromServer({ source, assetIds }, fetchSourceAsset);
+      setWarning(failed.length ? `Chưa lưu được ${failed.length} tệp của nguồn "${source.display_name}" trên máy này nên bản sao lưu sẽ báo nguồn này chưa đủ. Nhập lại tệp nguồn để thử lại.` : '');
+    } catch (failure) {
+      setWarning(`Chưa lưu được bản sao nguồn "${source.display_name}" trên máy này (${messageOf(failure)}). Bản sao lưu sẽ báo nguồn này chưa đủ.`);
+    }
+  };
 
   const run = async work => {
     setBusy(true); setError('');
@@ -169,9 +208,11 @@ export default function SelfStudySources({ record, onEdit }) {
   };
   const choose = file => file && run(async () => {
     if (!(await connect())) return; // no recovery right yet: the notice below asks first; the person picks the file again
-    setImported(await importSource(file));
+    const result = await importSource(file);
+    setImported(result);
+    await keepCopy(result.source, result.references.flatMap(reference => (reference.status === 'resolved' && reference.crop ? [reference.crop.asset_id, reference.page_asset_id] : [])));
   });
-  const edit = change => { try { onEdit(change); setError(''); } catch (failure) { setError(messageOf(failure)); } };
+  const edit = change => { try { onEdit(change); setError(''); return true; } catch (failure) { setError(messageOf(failure)); return false; } };
 
   return (
     <section className="ss-form" aria-label="Nguồn tài liệu">
@@ -181,6 +222,7 @@ export default function SelfStudySources({ record, onEdit }) {
         <input type="file" accept=".docx,.pptx,.pdf" disabled={busy} onChange={event => { choose(event.target.files?.[0]); event.target.value = ''; }} />
       </label>
       {session !== 'starting' && session !== 'ready' ? <OwnerSessionNotice session={session} error={error} connect={connect} /> : error && <div className="ss-error" role="alert"><p>{error}</p></div>}
+      {warning && <p className="ss-note" role="status">{warning}</p>}
       {imported && (
         <div aria-label={`Nguồn ${imported.source.display_name}`}>
           <h3>{imported.source.display_name}</h3>
@@ -191,13 +233,13 @@ export default function SelfStudySources({ record, onEdit }) {
             {imported.references.map(reference => (
               <RefCard key={reference.ref_id} source={imported.source} reference={reference} scenes={scenes} disabled={busy}
                 onResolved={updated => setImported(current => ({ ...current, references: current.references.map(entry => (entry.ref_id === updated.ref_id ? updated : entry)) }))}
-                onAttach={(sceneId, ref, options) => edit(current => attachSourceFigure(current, sceneId, ref, imported.source, options))} />
+                onAttach={(sceneId, ref, options) => edit(current => attachSourceFigure(current, sceneId, ref, imported.source, options)) && keepCopy(imported.source, [ref.crop?.asset_id, ref.page_asset_id])} />
             ))}
           </ol>
           <h4>Chữ, công thức và bảng</h4>
           <ol className="ss-items">
             {imported.units.map(unit => (
-              <UnitCard key={unit.unit_id} unit={unit} scenes={scenes} onAdd={(sceneId, entry, text) => edit(current => addSourceText(current, sceneId, imported.source, entry, text))} />
+              <UnitCard key={unit.unit_id} unit={unit} scenes={scenes} onAdd={(sceneId, entry, text) => edit(current => addSourceText(current, sceneId, imported.source, entry, text)) && keepCopy(imported.source, [])} />
             ))}
           </ol>
         </div>

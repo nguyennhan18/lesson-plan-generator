@@ -166,6 +166,17 @@ export async function importSource(file) {
 export const resolveSource = ({ sourceId, originalSha256, reference, conditionsConfirmed, candidateId }) =>
   call('POST', `${BASE}/sources/${sourceId}/resolve`, { request_id: crypto.randomUUID(), original_sha256: originalSha256, reference, conditions_confirmed: Boolean(conditionsConfirmed), ...(candidateId ? { candidate_id: candidateId } : {}) });
 export const sourceAssetUrl = (sourceId, assetId) => `${BASE}/sources/${sourceId}/assets/${assetId}`;
+/** The bytes of one asset of the caller's own source, to keep a copy on this browser (#84). Failure keeps the server's status. */
+export async function fetchSourceAsset(sourceId, assetId) {
+  let response;
+  try {
+    response = await fetch(sourceAssetUrl(sourceId, assetId));
+  } catch {
+    throw new SelfStudyApiError(0, 'network_error', 'Mất kết nối tới máy chủ nên chưa lấy được tệp nguồn.');
+  }
+  if (!response.ok) throw new SelfStudyApiError(response.status, `http_${response.status}`, `Máy chủ không trả được tệp nguồn (${response.status}).`);
+  return { bytes: new Uint8Array(await response.arrayBuffer()), media_type: (response.headers.get('content-type') ?? '').split(';')[0].trim() };
+}
 
 export const estimate = targets => call('POST', `${BASE}/tasks/estimate`, { targets });
 export const createTask = input => call('POST', `${BASE}/tasks`, input);

@@ -168,6 +168,27 @@ const sha256Of = async (page, url) => {
   return createHash('sha256').update(await response.body()).digest('hex');
 };
 
+// Since #84 the viewer opens the copy this browser kept (a blob: URL), so the ids the Bài học points at are read from what it stored,
+// and the server's file for each id is fetched directly: that is what this test is about (the server keeps the old assets).
+const storedFigure = page => page.evaluate(() => new Promise((resolve, reject) => {
+  const open = indexedDB.open('lessonai-self-study');
+  open.onsuccess = () => {
+    const all = open.result.transaction('lessons').objectStore('lessons').getAll();
+    all.onsuccess = () => {
+      const [block] = all.result.flatMap(row => row.versions.flatMap(version => version.scenes.flatMap(scene => scene.blocks))).filter(entry => entry.kind === 'source_figure');
+      open.result.close();
+      resolve({ crop: `/api/v1/self-study/sources/${block.source_id}/assets/${block.crop.asset_id}`, page: `/api/v1/self-study/sources/${block.source_id}/assets/${block.page_asset_id}` });
+    };
+  };
+  open.onerror = () => reject(open.error);
+}));
+
+// The bytes the picture on screen really has, whatever its URL (server or blob:).
+const shownSha256 = (image) => image.evaluate(async element => {
+  const bytes = await (await fetch(element.src)).arrayBuffer();
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+});
+
 async function openFigureInLearn(page) {
   await page.getByRole('button', { name: 'Học', exact: true }).click();
   const learn = page.getByLabel('Học', { exact: true });
@@ -181,8 +202,11 @@ async function openFigureInLearn(page) {
   await expect(dialog).toContainText('Trang 1');
   const pageImage = dialog.getByRole('img', { name: /^Trang 1 của / });
   await expect.poll(() => pageImage.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
-  const urls = { crop: await figure.getByRole('img', { name: /^Hình từ / }).getAttribute('src'), page: await pageImage.getAttribute('src') };
-  return { learn, urls, hashes: { crop: await sha256Of(page, urls.crop), page: await sha256Of(page, urls.page) } };
+  const urls = await storedFigure(page);
+  const hashes = { crop: await sha256Of(page, urls.crop), page: await sha256Of(page, urls.page) };
+  const shown = { crop: await shownSha256(figure.getByRole('img', { name: /^Hình từ / })), page: await shownSha256(pageImage) };
+  expect(shown).toEqual(hashes); // the picture on screen is exactly what the server serves for the ids the Bài học points at
+  return { learn, urls, hashes };
 }
 
 test('nguồn được trích xuất lại: Bài học đã gắn hình vẫn mở đúng tài liệu, trang và hình cũ trong Learn (#95)', async ({ page }) => {

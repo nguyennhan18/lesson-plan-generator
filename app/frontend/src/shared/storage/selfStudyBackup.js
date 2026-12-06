@@ -7,13 +7,16 @@
 import { normalizeCourse } from './courseModel.js';
 import { buildSelfStudyBackup, parseSelfStudyBackup, SelfStudyDataError } from './selfStudy.js';
 import { emptyHistory } from './selfStudyHistory.js';
+import { parseSourcePack } from './selfStudySources.js';
 
 const clone = value => structuredClone(value);
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const fail = message => { throw new SelfStudyDataError(`Dữ liệu sao lưu không hợp lệ: ${message}`); };
 
-export function buildBackupBundle(records, courses = [], histories = []) {
+export function buildBackupBundle(records, courses = [], histories = [], sourcePack = { sources: [], assets: [] }) {
   const bundle = buildSelfStudyBackup(records);
+  bundle.sources = sourcePack.sources.map(clone);
+  bundle.assets = sourcePack.assets.map(clone);
   bundle.courses = courses.map(clone);
   bundle.progress = histories.map(history => ({
     lesson_id: history.lesson_id, version_id: history.version_id, scene_id: history.position?.scene_id ?? null,
@@ -23,7 +26,7 @@ export function buildBackupBundle(records, courses = [], histories = []) {
   return bundle;
 }
 
-/** Text → { records, courses, histories }. Histories are in the shape of the history store, keyed by lesson and version. */
+/** Text → { records, courses, histories, sources }, `sources` being [{ source, assets }] (#84). Histories are in the shape of the history store, keyed by lesson and version. */
 export function parseBackupBundle(text) {
   const records = parseSelfStudyBackup(text);
   const data = JSON.parse(text);
@@ -71,5 +74,6 @@ export function parseBackupBundle(text) {
     once('lượt trả lời', attempt.attempt_id);
     history.attempts.push(clone(attempt));
   }
-  return { records, courses, histories: [...histories.values()].map(({ imported, ...history }) => history) };
+  const sources = parseSourcePack(data, records); // an older pack has none; the lessons it cites are reported as missing, not refused
+  return { records, courses, histories: [...histories.values()].map(({ imported, ...history }) => history), sources };
 }

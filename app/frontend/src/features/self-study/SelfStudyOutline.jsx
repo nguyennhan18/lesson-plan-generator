@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  activeVersion, addOutlineItem, buildSelfStudyBackup, confirmOutline, confirmScene, moveOutlineItem, newSelfStudyLesson,
+  activeVersion, addOutlineItem, confirmOutline, confirmScene, moveOutlineItem, newSelfStudyLesson,
   outlineProblem, removeOutlineItem, reopenOutline, updateLessonInfo, updateOutlineItem,
 } from '../../shared/storage/selfStudy.js';
-import { buildBackupText, importSelfStudyBackup, listCourses, listSelfStudyLessons, loadCourse, loadSelfStudyLesson, saveSelfStudyLesson } from '../../shared/storage/selfStudyStore.js';
+import { buildBackup, importSelfStudyBackup, listCourses, listSelfStudyLessons, loadCourse, loadSelfStudyLesson, saveSelfStudyLesson } from '../../shared/storage/selfStudyStore.js';
+import { buildBackupBundle } from '../../shared/storage/selfStudyBackup.js';
+import { buildSourcePack } from '../../shared/storage/selfStudySources.js';
 import { deliverStep } from '../../shared/storage/selfStudyResults.js';
 import SelfStudyLearn from './SelfStudyLearn.jsx';
 import SelfStudyScenes from './SelfStudyScenes.jsx';
@@ -51,8 +53,12 @@ function ItemEditor({ item, index, count, disabled, onChange, onMove, onRemove }
   );
 }
 
-function download(record) {
-  saveText(JSON.stringify(buildSelfStudyBackup([record]), null, 2), `dan-y-tu-hoc-${record.lesson.lesson_id.slice(0, 8)}.json`);
+/** One lesson as it is on screen (it may not be saved yet). The sources it cites go along when this browser keeps them (#84); a failure there never blocks the download. */
+async function download(record, report = () => {}) {
+  let pack = { sources: [], assets: [], missing: [] };
+  try { pack = await buildSourcePack([record]); } catch (failure) { report(`Đã tải bản sao lưu nhưng không kèm nguồn tài liệu: ${messageOf(failure)}`); }
+  saveText(JSON.stringify(buildBackupBundle([record], [], [], pack), null, 2), `dan-y-tu-hoc-${record.lesson.lesson_id.slice(0, 8)}.json`);
+  if (pack.missing.length) report(`Đã tải bản sao lưu. ${pack.missing.length} nguồn tài liệu của Bài học này chưa có (đủ) bản sao trên máy nên không nằm (đủ) trong tệp: ${pack.missing.map(entry => entry.display_name).join(', ')}.`);
 }
 
 function saveText(text, filename) {
@@ -143,7 +149,7 @@ function Editor({ initial, onBack }) {
         <h1>Dàn ý tự học</h1>
         <span className={`ss-status ${saveState === 'unsaved' ? 'ss-status--bad' : ''}`} role="status">{statusText}</span>
         <span className="ss-status">{locked ? 'Dàn ý đã xác nhận' : 'Dàn ý nháp'}</span>
-        <button type="button" className="wb-btn" onClick={() => download(record)}>Tải bản sao lưu</button>
+        <button type="button" className="wb-btn" onClick={() => download(record, setError)}>Tải bản sao lưu</button>
         {locked && <button type="button" className="wb-btn wb-btn--primary" disabled={saveState !== 'saved'} title={saveState === 'saved' ? undefined : 'Lưu Bài học trước khi học'} onClick={() => setLearning(true)}>Học</button>}
         <button type="button" className="wb-btn" disabled={saveState !== 'unsaved'} onClick={() => save(recordRef.current)}>Lưu</button>
         {locked
@@ -154,7 +160,7 @@ function Editor({ initial, onBack }) {
         {error && (
           <div className="ss-error" role="alert">
             <p>{error}</p>
-            <button type="button" className="wb-btn" onClick={() => download(record)}>Tải bản sao lưu</button>
+            <button type="button" className="wb-btn" onClick={() => download(record, setError)}>Tải bản sao lưu</button>
             <button type="button" className="wb-btn wb-btn--quiet" onClick={() => setError('')}>Đóng</button>
           </div>
         )}
@@ -241,7 +247,9 @@ export default function SelfStudyOutline({ onClose }) {
 
   const downloadFull = async () => {
     try {
-      saveText(await buildBackupText((lessons ?? []).map(entry => entry.lesson_id)), 'tu-hoc-day-du.json');
+      const { text, missingSources } = await buildBackup((lessons ?? []).map(entry => entry.lesson_id));
+      saveText(text, 'tu-hoc-day-du.json');
+      setNotice(missingSources.length ? `Đã tải bản sao lưu. ${missingSources.length} nguồn tài liệu được Bài học trích dẫn chưa có (đủ) bản sao trên máy nên không nằm (đủ) trong tệp: ${missingSources.map(entry => `${entry.display_name}${entry.reason === 'incomplete' ? ' (thiếu một phần)' : ''}`).join(', ')}. Nhập lại tệp nguồn ở mục "Nguồn tài liệu" rồi tải lại bản sao lưu để kèm nguồn.` : '');
       setError('');
     } catch (failure) {
       setError(messageOf(failure));
@@ -259,6 +267,11 @@ export default function SelfStudyOutline({ onClose }) {
       if (result.conflicts.length) parts.push(`${result.conflicts.length} trùng ID nhưng khác nội dung nên giữ bản trên máy: ${result.conflicts.map(entry => entry.title || entry.lesson_id).join(', ')}`);
       if (result.courses) parts.push(`Khóa học: ${result.courses.imported} mới, ${result.courses.same} đã có sẵn${result.courses.conflicts.length ? `, ${result.courses.conflicts.length} khác nội dung nên giữ bản trên máy` : ''}`);
       if (result.history) parts.push(`lịch sử học: ${result.history.imported} phiên bản được gộp thêm, ${result.history.same} không đổi${result.history.skipped ? `, ${result.history.skipped} bỏ qua vì phiên bản Bài học không khớp` : ''}`);
+      if (result.sources) {
+        const { imported, same, conflicts, missing } = result.sources;
+        parts.push(`nguồn tài liệu: ${imported} được thêm, ${same} không đổi${conflicts.length ? `, ${conflicts.length} khác với bản trên máy nên giữ bản trên máy: ${conflicts.map(entry => entry.display_name).join(', ')}` : ''}`);
+        if (missing.length) parts.push(`${missing.length} nguồn được trích dẫn mà tệp sao lưu và máy này chưa có (đủ), nên chưa mở được bản gốc/trang/vùng cắt của: ${missing.map(entry => entry.display_name).join(', ')}`);
+      }
       setNotice(`${parts.join('; ')}.`);
       setError('');
       await refresh();
