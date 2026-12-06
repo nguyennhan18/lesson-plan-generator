@@ -462,7 +462,7 @@ export function removeScene(record, sceneId) {
 }
 
 /**
- * Edits the prompt and/or the answer key of one question. Its machine proof is withdrawn at once and is not
+ * Edits the prompt and/or the answer key of one question; a question the math gate blocked stays blocked. Its machine proof is withdrawn at once and is not
  * restored by editing back: the question has to be verified again as a new version (the fingerprint is
  * recomputed when the record is saved, so history and evidence of the old text stay with the old text).
  */
@@ -472,7 +472,6 @@ export function updateQuestion(record, sceneId, questionId, { prompt, answer_opt
   const block = scene.blocks.find(entry => entry.kind === 'question' && entry.question.question_id === questionId);
   if (!block) throw new SelfStudyDataError('Không tìm thấy câu hỏi.');
   const question = block.question;
-  const blockedAs = question.blocked ? `«${String(question.prompt).slice(0, 80)}» bị chặn` : null;
   if (prompt !== undefined) {
     if (!isFilled(prompt)) throw new SelfStudyDataError('Đề câu hỏi không được để trống.');
     question.prompt = String(prompt);
@@ -483,16 +482,17 @@ export function updateQuestion(record, sceneId, questionId, { prompt, answer_opt
   }
   withdrawQuestionApproval(question, 'content_edited');
   question.evidence = [];
-  // a hand fix of a blocked question makes it an unchecked draft again (practice), never a verified one
-  delete question.blocked;
-  delete question.problems;
-  if (blockedAs) scene.problems = (scene.problems ?? []).filter(text => !text.includes(blockedAs));
+  // B2: a hand edit never lifts the block, nor drops its reasons (question or Cảnh level). Only the server's gate can
+  // clear it, on a new question the gate has proven (regenerate the Cảnh); the client has no path that removes it.
   scene.origin = 'manual';
   withdrawConfirmation(scene, 'content_edited');
   if (scene.status !== 'blocked') scene.status = 'needs_review';
   scene.problems = [...(scene.problems ?? []).filter(text => text !== 'Đã sửa tay, chưa kiểm lại.'), 'Đã sửa tay, chưa kiểm lại.'];
   return next;
 }
+
+/** True while any question of the Cảnh is blocked by the math gate. */
+export const hasBlockedQuestion = scene => (scene.blocks ?? []).some(block => block.kind === 'question' && block.question?.blocked);
 
 const MANUAL_NOTE = 'Đã sửa tay, chưa kiểm lại.';
 
@@ -546,6 +546,7 @@ export function confirmScene(record, sceneId, signed) {
   const next = clone(record);
   const scene = findScene(sceneVersion(next), sceneId);
   if (scene.status === 'blocked') throw new SelfStudyDataError('Cảnh bị chặn vì lỗi đã phát hiện nên chưa thể xác nhận chuyên môn.');
+  if (hasBlockedQuestion(scene)) throw new SelfStudyDataError('Cảnh còn câu bị chặn vì lỗi Toán đã phát hiện nên chưa thể xác nhận chuyên môn; hãy tạo lại Cảnh này.');
   if (!isFilled(scene.content_fingerprint)) throw new SelfStudyDataError('Hãy lưu Bài học trước khi xác nhận chuyên môn.');
   if (signed.content_fingerprint !== scene.content_fingerprint) throw new SelfStudyDataError('Nội dung Cảnh đã đổi sau khi gửi xác nhận; hãy lưu rồi xác nhận lại.');
   withdrawConfirmation(scene, 'superseded'); // one that no longer counts (revoked, key removed) stays in history

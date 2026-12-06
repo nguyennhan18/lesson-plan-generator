@@ -4,7 +4,7 @@ import {
   taskAction, verifyConfirmations,
 } from '../../shared/api/selfStudyApi.js';
 import {
-  activeVersion, applyGeneratedScenes, approveQuestion, revokeQuestionApproval, moveScene, removeScene, revokeSceneConfirmation, reviewState, updateQuestion, updateScene, WITHDRAWAL_TEXT,
+  activeVersion, applyGeneratedScenes, approveQuestion, hasBlockedQuestion, revokeQuestionApproval, moveScene, removeScene, revokeSceneConfirmation, reviewState, updateQuestion, updateScene, WITHDRAWAL_TEXT,
 } from '../../shared/storage/selfStudy.js';
 import { appliedResult, resendReceipts, scenesStepDrift } from '../../shared/storage/selfStudyResults.js';
 import { SourceFigure } from './SelfStudySources.jsx';
@@ -106,7 +106,8 @@ function SceneCard({ scene, check, index, count, disabled, canConfirm, onConfirm
       <ReviewLine scene={scene} line={line} />
       {scene.status === 'blocked' && <p className="ss-error" role="alert">Cảnh này bị chặn vì lỗi đã phát hiện; các Cảnh khác vẫn dùng được. {scene.problems.join(' ')}</p>}
       {scene.status === 'needs_review' && scene.problems?.length > 0 && <p className="ss-note">{scene.problems.join(' ')}</p>}
-      {scene.status !== 'blocked' && (!scene.confirmation || line.stale) && (
+      {scene.status === 'needs_review' && hasBlockedQuestion(scene) && <p className="ss-error" role="alert">Cảnh còn câu bị chặn vì lỗi Toán; sửa tay không gỡ chặn và không thể xác nhận chuyên môn. Hãy bấm «Tạo lại» ở Cảnh này để Cổng toán kiểm lại.</p>}
+      {scene.status !== 'blocked' && !hasBlockedQuestion(scene) && (!scene.confirmation || line.stale) && (
         <button type="button" className="wb-btn" disabled={!canConfirm} title={canConfirm ? undefined : 'Lưu Bài học trước khi xác nhận chuyên môn'} aria-label={`Xác nhận chuyên môn Cảnh ${scene.title}`} onClick={onConfirm}>Xác nhận chuyên môn</button>
       )}
       {scene.confirmation && !line.stale && (
@@ -122,7 +123,7 @@ function SceneCard({ scene, check, index, count, disabled, canConfirm, onConfirm
       ))}
       {scene.blocks.map((block, at) => (block.kind === 'question'
         ? (
-          <fieldset className="ss-field" key={at}><legend>{block.question.blocked ? `Câu bị chặn vì lỗi Toán, không dùng trong Learn: ${(block.question.problems ?? []).join(' ')}` : block.question.kind === 'single_choice' ? (block.question.evidence?.some(entry => entry.kind === 'machine_proof') ? 'Câu trắc nghiệm · đã kiểm bằng máy' : block.question.evidence?.length ? 'Câu trắc nghiệm · giáo viên đã duyệt đáp án' : 'Câu trắc nghiệm · đáp án chưa xác minh') : 'Câu tự luận'}</legend>
+          <fieldset className="ss-field" key={at}><legend>{block.question.blocked ? `Câu bị chặn vì lỗi Toán, không dùng trong Learn (sửa tay không gỡ chặn; dùng «Tạo lại» Cảnh này): ${(block.question.problems ?? []).join(' ')}` : block.question.kind === 'single_choice' ? (block.question.evidence?.some(entry => entry.kind === 'machine_proof') ? 'Câu trắc nghiệm · đã kiểm bằng máy' : block.question.evidence?.length ? 'Câu trắc nghiệm · giáo viên đã duyệt đáp án' : 'Câu trắc nghiệm · đáp án chưa xác minh') : 'Câu tự luận'}</legend>
             <AnswerBasis question={block.question} canConfirm={canConfirm} onApprove={() => onApproveQuestion(block.question)} onRevoke={approval => onRevokeQuestion(block.question, approval)} />
             <label className="ss-field">Đề câu hỏi
               <textarea rows={2} value={block.question.prompt} onChange={event => onEditQuestion(block.question.question_id, { prompt: event.target.value })} />

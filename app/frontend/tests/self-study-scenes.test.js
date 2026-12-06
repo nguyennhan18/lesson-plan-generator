@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  activeVersion, addOutlineItem, applyGeneratedScenes, confirmOutline, moveScene, newSelfStudyLesson, confirmScene, questionFingerprint, removeScene, reopenOutline, reviewState, sealFingerprints, updateQuestion, updateScene,
+  activeVersion, addOutlineItem, applyGeneratedScenes, confirmOutline, moveScene, newSelfStudyLesson, confirmScene, questionFingerprint, removeScene, reopenOutline, reviewState, sealFingerprints, updateQuestion, updateScene, approveQuestion,
 } from '../src/shared/storage/selfStudy.js';
+import { submitAttempt, emptyHistory } from '../src/shared/storage/selfStudyHistory.js';
 import { scenesTarget } from '../src/shared/api/selfStudyApi.js';
 
 const scene = (id, itemId, stage, extra = {}) => ({
@@ -206,4 +207,43 @@ test('scenesTarget chỉ nhận mục giống dữ kiện (đủ fact_id, source
   const odd = [{ ...FACT, status: 'needs_condition_review' }, { ...FACT, fact_id: 7 }, null, 'x'];
   const target = scenesTarget({ lessonId: 'L', outlineVersionId: 'V', items: [{ item_id: 'a', title: 'A', points: [], source_refs: odd }] });
   assert.equal('source_facts' in target, false);
+});
+
+// W1 (B2): a hand edit never lifts the Cổng toán's block; only a new, re-proved question can (by regenerating the Cảnh).
+async function blockedQuestionLesson() {
+  const { record, a } = confirmedLesson();
+  const question = { question_id: 'q', kind: 'single_choice', prompt: 'Đề', conditions: [], hints: [], solution_steps: ['b'], evidence: [],
+    options: ['a', 'b', 'c', 'd'].map(option_id => ({ option_id, text: option_id })), answer_option_id: 'a', question_fingerprint: '',
+    blocked: true, problems: ['Đáp án: Cổng toán chứng minh là sai'] };
+  const reason = '«Đề» bị chặn: Đáp án: Cổng toán chứng minh là sai';
+  const next = await sealFingerprints(applyGeneratedScenes(record, a, [scene('s1', a, 'practice', { status: 'needs_review', problems: [reason], blocks: [{ kind: 'question', question }] })]));
+  return { next, reason };
+}
+
+for (const changes of [{ prompt: 'Đề sửa một ký tự' }, { answer_option_id: 'b' }]) {
+  test(`sửa tay ${Object.keys(changes)[0]} không gỡ chặn, không xóa lý do của câu và của Cảnh`, async () => {
+    const { next, reason } = await blockedQuestionLesson();
+    const edited = activeVersion(updateQuestion(next, 's1', 'q', changes)).scenes[0];
+    const question = edited.blocks[0].question;
+    assert.equal(question.blocked, true);
+    assert.deepEqual(question.problems, ['Đáp án: Cổng toán chứng minh là sai']);
+    assert.ok(edited.problems.includes(reason));
+    assert.equal(edited.origin, 'manual');
+    assert.ok(edited.problems.includes('Đã sửa tay, chưa kiểm lại.'));
+  });
+}
+
+test('câu bị chặn đã sửa tay vẫn không duyệt đáp án, không xác nhận Cảnh, không nộp đáp án', async () => {
+  const { next } = await blockedQuestionLesson();
+  const edited = await sealFingerprints(updateQuestion(next, 's1', 'q', { prompt: 'Đề đã sửa' }));
+  const question = activeVersion(edited).scenes[0].blocks[0].question;
+  assert.throws(() => approveQuestion(edited, 's1', 'q', { evidence_id: 'e', token: 't', signer_key_id: 'k', confirmed_at: 1780000000, content_fingerprint: question.question_fingerprint }), /bị chặn/);
+  assert.throws(() => confirmScene(edited, 's1', signed(edited)), /bị chặn/);
+  assert.throws(() => submitAttempt(emptyHistory('l', 'v'), 's1', question, { option_id: 'a' }), /bị chặn/);
+});
+
+test('sửa nhiều lần liên tiếp vẫn giữ chặn', async () => {
+  let { next } = await blockedQuestionLesson();
+  for (const changes of [{ prompt: 'x' }, { answer_option_id: 'c' }, { prompt: 'Đề' }, { answer_option_id: 'a' }]) next = updateQuestion(next, 's1', 'q', changes); // even back to the original text
+  assert.equal(activeVersion(next).scenes[0].blocks[0].question.blocked, true);
 });
