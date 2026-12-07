@@ -39,6 +39,7 @@ Phân loại theo mức rủi ro nghiệp vụ. "Tái hiện" nghĩa là đã c�
 - **Điều chỉnh W10 (2026-12-06).** Kiểm chứng cả ba khâu: chuỗi trích xuất, bản dựng/hiển thị thật, và dữ kiện truyền vào prompt.
 - **Điều chỉnh S2.1 và khoá nguồn của W8 (2026-12-07, sau S2).** (1) Thêm **S2.1** trước S3: `core/recovery.get_store()` phải tạo và migrate kho tác vụ đúng một lần khi nhiều yêu cầu đầu tiên đến cùng lúc trên thư mục cấu hình mới (phát hiện khi làm W6; hai `TaskStore` cùng migrate cho `table owners already exists` và `database is locked`). Khoá toàn cục quanh kiểm tra–tạo trong `get_store`; store mở lỗi không được lưu. Test W6 không còn tạo store trước. (2) W8 phải kiểm chứng và **điều chỉnh khoá nguồn**: khi `source_id = uuid5(digest)` không còn owner, `_lock_for(source_id)` sẽ là khoá chung giữa các owner. Khoá phải theo cặp (owner, `source_id`) hay theo thư mục nguồn của owner. `resolve` (và mọi đường khác) chỉ lấy khoá **sau khi** xác nhận nguồn có thật và thuộc owner đang gọi; nguồn không tồn tại hoặc không có quyền trả `SourceNotFound` mà không tạo khoá nào. Chỉ đường nhập tệp mới (một lần tải lên hợp lệ tạo dữ liệu thật) được tạo khoá cho nguồn chưa có. Thu hồi khoá: **backlog**, trừ khi đo được ảnh hưởng đáng kể. (3) Bất thường E2E Bảng biến thiên (`self-study-render.spec.js:140`) vẫn giữ cho S7.
 - **Điều chỉnh W12 (2026-12-06).** Nếu điều tra #87 phát hiện lỗi mất dữ liệu thật thì **bắt buộc sửa**. Không thêm retry, không skip, không nới assertion để che lỗi.
+- **S5.1 (duyệt 2026-12-08, sau S5).** Thêm S5.1 trước S6, tách **S5.1a** (W10.1: dữ kiện của bản trích xuất cũ) và **S5.1b** (W10.2: `nearby_text`, style ký tự DOCX, `w:position`, `EXTRACTION_VERSION = 3`), tối đa 15 tệp mỗi phiên, S5.1a trước. (1) Chọn phương án B: thêm `pause_reason = "source_changed"`; duyệt đổi `api_contract.json` **chỉ trong phạm vi này**, phải kiểm tương thích với tác vụ cũ. (2) `nearby_text` của PDF là `None`; thiếu `nearby_text` **không** được coi là bằng chứng hình không có điều kiện Toán. (3) `w:position` trên run chữ xử lý bảo thủ (đánh `unclear`), không suy đoán LaTeX. (4) Giữ nguyên quy tắc ghép hình "tất cả hoặc không" của #95; đối chiếu riêng từng hình vào backlog. (5) `nearby_text` của PPTX: kiểm và xử lý nếu tái dùng được logic hiện có mà không mở rộng refactor (S5.1b). AC bổ sung: tác vụ tạm dừng vì nguồn đổi có đường tiếp tục rõ ràng sau khi cập nhật nguồn, không Retry vô hạn trên `input_json` cũ; dữ kiện đã kiểm lại dùng bản chuẩn của máy chủ; trích xuất lại thất bại không làm hỏng dữ liệu hay snapshot cũ; không làm mất điều kiện Toán quan trọng của hình.
 
 ## 3. Kế hoạch W1–W13 và Acceptance Criteria
 
@@ -131,6 +132,25 @@ Lý do **P1 trước P2**: W10 tăng `EXTRACTION_VERSION`, nên mọi nguồn đ
 
 - **Thực hiện (S5, `a5d53d3`, 2026-12-08).** AC1–AC5 xong. Biểu diễn: một đoạn nâng/hạ liền nhau là một `$…$`, nhóm khác loại nối bằng `{}` (`a$_{n+1}{}^{2}$`), ký tự đặc biệt LaTeX được thoát, không có `$` trần. PDF: so cặp ký tự liền nhau theo ma trận của từng ký tự (nhỏ hơn, lệch chân chữ, tiếp nối dòng), chữ giữ nguyên. Luồng nhập Office của Bàn làm việc đổi có chủ ý (`x2` → `x$^{2}$`), có test. Bốn điểm cần chủ dự án quyết (nguồn bản 1 chỉ trích xuất lại khi nhập lại; ghép hình "tất cả hoặc không" theo `nearby_text` làm mọi hình PPTX đối chiếu lại khi một slide có hình đổi chữ; `nearby_text` của hình DOCX/PDF vẫn phẳng; số mũ khai trong style ký tự DOCX) ghi ở "Hạn chế của S5" của PROGRESS và "Ghi chú từ S5" của bản bàn giao.
 
+### P2.1 — dữ kiện của bản trích xuất cũ và chữ quanh hình (W10.1, W10.2; duyệt 2026-12-08)
+
+**W10.1 · S5.1a — không cho chữ của bản trích xuất cũ vào prompt.**
+- Scope: `services/self_study/sources.py` (`stored_source`), `services/self_study/source_facts.py`, `services/self_study/tasks.py` (`_drive`, `act`), `schemas/self_study_tasks.py` + `tests/fixtures/api_contract.json` (thêm `source_changed`), `shared/api/selfStudyApi.js` (`REJECTION_ADVICE`), `features/self-study/SelfStudyTasks.jsx` (`PAUSE_TEXT`), test Python/Node/E2E, T03.
+- AC1: kiểm dữ kiện của nguồn lưu ở bản cũ (`extraction_version < EXTRACTION_VERSION`) thì máy chủ trích xuất lại từ **tệp gốc đã lưu** (`original_asset_id`, kiểm SHA-256) bằng đúng `_reextract`, dưới `_lock_for`; dữ kiện chữ `x2` thành `fact_changed` (kèm `replacement_fact_id`) và prompt không bao giờ nhận `x2`. Không cần người dùng nhập lại tệp.
+- AC2: trích xuất lại không được (thiếu tệp gốc, hash lệch, lỗi dựng trang) thì từ chối bằng mã mới `source_outdated`, không dùng chữ cũ. `meta.json`, danh sách asset và snapshot cũ không đổi từng byte. Dàn ý: từ chối cả yêu cầu (envelope `invalid_request` như cũ); Cảnh: theo Mục qua `rejected_items`.
+- AC3: hai yêu cầu cùng lúc chỉ trích xuất một lần; asset cũ vẫn mở được; Cảnh, xác nhận chuyên môn và lịch sử không đổi.
+- AC4: bước của tác vụ đã lưu (đang chờ, tạm dừng, phục hồi) mang dữ kiện không còn khớp: khi tới lượt chạy thì bước thất bại với mã từ chối, tác vụ `paused` với `pause_reason = "source_changed"`, **không giữ và không tốn lượt gọi**, `executor.run` không được gọi. Bước có dữ kiện còn khớp chạy với **bản chuẩn của máy chủ** (`verify_facts`), không phải bản chép trong `input_json`.
+- AC4b (đường tiếp tục): Retry tác vụ `source_changed` kiểm lại dữ kiện của mọi bước chưa xong **trước khi** đưa bước về `pending`; còn bước không khớp thì từ chối `409 source_changed` với lời nêu mã và hướng xử lý (Hủy tác vụ, cập nhật nguồn rồi tạo yêu cầu mới), tác vụ giữ nguyên, không vòng lặp. Khớp lại (ví dụ đã đối chiếu lại hình, hoặc lỗi dựng trang đã hết) thì Retry chạy tiếp. UI hiện lời giải thích riêng cho `source_changed`.
+- AC4c (tương thích): tác vụ cũ với `pause_reason` cũ, tác vụ không có `source_facts` chạy như trước; cột `pause_reason` không có ràng buộc nên không cần migration; hợp đồng chỉ thêm một giá trị enum.
+- AC5: quy tắc ghép hình của #95 không đổi (test hiện có xanh); backlog có "đối chiếu riêng từng hình".
+
+**W10.2 · S5.1b — chữ quanh hình và định dạng DOCX (sau S5.1a).**
+- AC6: `nearby_text` DOCX bằng đúng văn bản của đoạn qua `_get_docx_paragraph_text` (OMML, số mũ), không cắt; đoạn `unclear` hoặc có đối tượng nhúng cho `None`. PDF luôn `None`. Thiếu `nearby_text` không làm hình trông như "không có điều kiện": hình vẫn chỉ thành dữ kiện khi người dùng đã xác nhận điều kiện; cách prompt và UI trình bày việc thiếu chữ quanh hình phải được kiểm.
+- AC6b: PPTX: nếu `nearby_text` cắt ở 160 ký tự làm vỡ span `$…$` hoặc cắt điều kiện thì sửa bằng logic hiện có (chữ của slide từ các đơn vị), không refactor parser; nếu không làm được thì ghi lại.
+- AC7: `EXTRACTION_VERSION = 3`; số hình phải đối chiếu lại nằm trong cảnh báo `source_reextracted`; đo lại trên kho mẫu.
+- AC8: số mũ/chỉ số dưới từ `rStyle`, `pStyle` (cả chuỗi `basedOn`) hoặc `docDefaults` thành `$^{…}$`/`$_{…}$`; `baseline` trực tiếp trên run thắng style; vòng lặp `basedOn` và style id lạ có test.
+- AC9: style bảng có `vertAlign` khác baseline thì bảng `unclear`; `w:position` khác 0 trên run chữ thì đoạn `unclear` (không đoán LaTeX); regression luồng nhập Office của Bàn làm việc.
+
 ### P3 — trần dung lượng sao lưu (W11)
 
 **W11 · R2.**
@@ -171,7 +191,9 @@ Một phiên = một gói = một nhóm commit theo chủ đề. Mỗi phiên b�
 | S3 ✅ | W8 | ≤ 8 (thực tế 8: 4 mã nguồn, 3 test Python, 1 E2E) | S1, S2 |
 | S4 ✅ | W9 | ≤ 10 mã và test, thực tế 7 (4 mã sửa, 1 thành phần mới, 1 test Node, 1 E2E) cộng 4 tài liệu | S3 |
 | S5 ✅ | W10 | ≤ 10 mã và test, thực tế 10 (3 mã, 4 test Python, 3 tệp E2E) cộng 5 tài liệu | S3, S4 |
-| S6 | W11 | ≤ 8 | S5 |
+| S5.1a | W10.1 | ≤ 15 tệp kể cả tài liệu | S5 |
+| S5.1b | W10.2 | ≤ 15 tệp kể cả tài liệu | S5.1a |
+| S6 | W11 | ≤ 8 | S5.1b |
 | S7 | W12 | báo cáo + (nếu AC2 bật) mã | S1–S6 |
 | S8 | W13 | 4 | S1–S7 |
 
