@@ -107,6 +107,8 @@ Lý do **P1 trước P2**: W10 tăng `EXTRACTION_VERSION`, nên mọi nguồn đ
 - AC8 (điều chỉnh 2026-12-07, khoá nguồn): khoá của `resolve`, `import_source` và `_reextract` theo **(owner, `source_id`)**, không theo `source_id` một mình; hai owner nhập cùng tệp không chờ nhau (test đa luồng hai owner chứng minh). `resolve` với `source_id` không tồn tại, của owner khác hoặc không hợp lệ **không tạo mục khoá nào** (test khẳng định bảng khoá không đổi kích thước, kiểm cả ở tầng HTTP). Thu hồi khoá: backlog.
 - AC7 (điều chỉnh): khôi phục gói sao lưu **chứa `source_id`/`fact_id` kiểu cũ** sang **owner mới** thì nguồn và dữ kiện dùng lại được mà không phá cách ly owner; test chứng minh cả hai nửa (dùng được **và** owner khác vẫn bị từ chối).
 
+- **Thực hiện (S3, `b474b7d`, 2026-12-07).** AC1–AC8 xong, kể cả khôi phục UUID cũ sang owner mới (AC7) và khoá (owner, `source_id`) (AC8). Biểu diễn "từ chối theo Mục" của AC5 (không đổi contract): target của tác vụ Cảnh mang `rejected_items = [{item_id, code, message, fact_id, replacement_fact_id?}]` và đã bỏ các Mục đó; mọi Mục bị từ chối → 422. Chi tiết ở Update Log của PROGRESS và "Ghi chú từ S3" của bản bàn giao.
+
 **W9 · B3 frontend.**
 - Scope: `shared/storage/selfStudy.js`, `shared/storage/selfStudyStore.js`, `shared/api/selfStudyApi.js`, `features/self-study/SelfStudySources.jsx`, `features/self-study/SelfStudyOutline.jsx`, test Node + E2E.
 - AC1: "Cập nhật dữ kiện từ nguồn" hiện chữ cũ cạnh chữ mới, chỉ ghi khi người dùng chấp nhận.
@@ -162,7 +164,7 @@ Một phiên = một gói = một nhóm commit theo chủ đề. Mỗi phiên b�
 | S1 | W1, W2, W3 | ≤ 9 | — |
 | S2 | W4, W5, W6, W7 | ≤ 11 | — (độc lập S1) |
 | S2.1 | `get_store` tạo một lần (phát hiện ở S2) | ≤ 5 | S2 |
-| S3 | W8 | ≤ 8 | S1, S2 |
+| S3 ✅ | W8 | ≤ 8 (thực tế 8: 4 mã nguồn, 3 test Python, 1 E2E) | S1, S2 |
 | S4 | W9 | ≤ 10 | S3 |
 | S5 | W10 | ≤ 10 | S3, S4 |
 | S6 | W11 | ≤ 8 | S5 |
