@@ -14,6 +14,7 @@ import uuid
 from dataclasses import dataclass, field
 
 from lessonai.core.task_store import TaskStore, new_id, utc_now
+from lessonai.services.self_study import source_facts
 
 MAX_CAP = 100
 LEASE_TTL = 60.0
@@ -214,6 +215,7 @@ class TaskService:
     def act(self, owner_id, task_id, request_id, expected_revision, action, additional_calls=None):
         if action not in ACTIONS:
             raise TransitionError("invalid_request", f"Hành động không hỗ trợ: {action}")
+        checked = self._source_check(owner_id, task_id) if action == "retry" else None  # outside the transaction: it may extract a source again
         scope = f"task:{task_id}:action"
         content = fingerprint({"action": action, "additional_calls": additional_calls, "expected_revision": expected_revision})
         with self.store.txn() as conn:
@@ -228,13 +230,30 @@ class TaskService:
                 return json.loads(seen["response_json"])
             if row["revision"] != expected_revision:
                 raise TransitionError("task_conflict", "Tác vụ đã thay đổi. Hãy tải lại trạng thái rồi thử lại.")
-            self._apply_action(conn, row, action, additional_calls)
+            self._apply_action(conn, row, action, additional_calls, checked)
             task = self._task_dict(conn, conn.execute("SELECT * FROM tasks WHERE task_id = ?", (task_id,)).fetchone())
             conn.execute("INSERT INTO idempotency (owner_id, scope, request_id, fingerprint, response_json) VALUES (?, ?, ?, ?, ?)",
                          (owner_id, scope, request_id, content, canonical(task)))
             return task
 
-    def _apply_action(self, conn, row, action, additional_calls):
+    def _source_check(self, owner_id, task_id):
+        """(revision, refusal or None) for a task paused because its sources changed, else None. The facts of every step not completed are
+        checked again BEFORE a retry may queue them, so a retry never loops on a stored input the server would refuse again (S5.1a)."""
+        with self.store.read() as conn:
+            row = conn.execute("SELECT revision, pause_reason FROM tasks WHERE task_id = ? AND owner_id = ?", (task_id, owner_id)).fetchone()
+            if not row or row["pause_reason"] != "source_changed":
+                return None
+            inputs = [json.loads(step["input_json"]) for step in conn.execute(
+                "SELECT input_json FROM steps WHERE task_id = ? AND state != 'completed' ORDER BY position", (task_id,)).fetchall()]
+        for data in inputs:
+            try:
+                if data.get("source_facts"):
+                    source_facts.verify_facts(owner_id, data["source_facts"])
+            except source_facts.FactRejected as error:
+                return row["revision"], error
+        return row["revision"], None
+
+    def _apply_action(self, conn, row, action, additional_calls, checked=None):
         task_id, state = row["task_id"], row["state"]
         wrong = TransitionError("task_conflict", f"Không thể {action} khi tác vụ đang ở trạng thái {state}.")
         if action == "pause":
@@ -259,6 +278,14 @@ class TaskService:
                 raise wrong
             if row["pause_reason"] == "cap_reached" and row["used"] >= row["cap"]:
                 raise TransitionError("cap_reached", "Đã hết lượt gọi. Hãy cấp thêm lượt rồi thử lại.")
+            if row["pause_reason"] == "source_changed":
+                if checked is None or checked[0] != row["revision"]:
+                    raise TransitionError("task_conflict", "Tác vụ đã thay đổi. Hãy tải lại trạng thái rồi thử lại.")
+                if checked[1] is not None:
+                    raise TransitionError("source_changed", (
+                        f"Dữ kiện nguồn lưu trong tác vụ này không còn khớp nguồn đã lưu ({checked[1].reason}): {checked[1]} "
+                        "Tác vụ chưa chạy tiếp. Nếu chữ nguồn đã đổi, hãy Hủy tác vụ, cập nhật dữ kiện của Mục rồi tạo yêu cầu mới; "
+                        "nếu chỉ cần đối chiếu lại hình hoặc nhập lại tệp nguồn, làm việc đó rồi bấm Retry."))
             conn.execute(
                 "UPDATE steps SET state = 'pending', error_code = NULL, lease_token = NULL, lease_expires = NULL,"
                 " retries_used = 0, fallbacks_used = 0, takeovers_used = 0, run_attempts = 0"
@@ -537,7 +564,27 @@ class TaskService:
             stop.set()
         return True
 
+    def _owner_of(self, task_id):
+        with self.store.read() as conn:
+            return conn.execute("SELECT owner_id FROM tasks WHERE task_id = ?", (task_id,)).fetchone()["owner_id"]
+
+    def _with_current_facts(self, step):
+        """The step as it runs: its source facts checked again now and replaced by the server's own (S5.1a). A task stored before its source
+        was extracted again, or with an input changed on disk, carries text the server may no longer vouch for."""
+        facts = step["input"].get("source_facts")
+        if not facts:
+            return step
+        return {**step, "input": {**step["input"], "source_facts": source_facts.verify_facts(self._owner_of(step["task_id"]), facts)}}
+
     def _drive(self, step, executor):
+        try:
+            step = self._with_current_facts(step)
+        except Exception as error:  # nothing was reserved or sent: the step stops before any call, the task waits for the person
+            code = error.reason if isinstance(error, source_facts.FactRejected) else "source_check_failed"
+            with self.store.txn() as conn:
+                if self._holds(conn, step):
+                    self._fail_step(conn, step, code, "source_changed")
+            return
         try:
             routes = executor.routes(step)
             if not routes:

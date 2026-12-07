@@ -5871,7 +5871,8 @@
                   "provider_error",
                   "invalid_output",
                   "recovery_exhausted",
-                  "configuration_error"
+                  "configuration_error",
+                  "source_changed"
                 ]
               },
               {

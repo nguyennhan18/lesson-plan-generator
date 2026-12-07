@@ -296,9 +296,9 @@ def test_a_failed_outline_call_is_retried_with_the_very_same_facts_and_keeps_pro
                 raise ExecutorError("transient", "provider_unavailable", "503")
             return StepOutput(payload=[{"item_id": "i", "title": "Mục", "points": [], "source_refs": step["input"]["source_facts"], "input_fingerprint": ""}])
 
-    facts = source_facts.facts_of_response(imported())
     service = TaskService(TaskStore(tmp_path / "t.sqlite3"))
     owner = service.store.create_owner()
+    facts = source_facts.facts_of_response(imported(owner))  # the task's own owner: each step checks its facts again against that owner's sources (S5.1a)
     task = service.create_task(owner, {"targets": [{"kind": "outline", "lesson_id": "L", "goals": ["g"], "source_facts": facts}], "initial_cap": 5, "request_id": "r1"})
     while service.run_next(Flaky()):
         pass

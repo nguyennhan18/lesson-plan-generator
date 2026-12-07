@@ -27,6 +27,7 @@ MESSAGES = {
     "fact_not_reconciled": "Dữ kiện chưa được đối chiếu hoặc không còn được đối chiếu sau khi nguồn được trích xuất lại. Hãy đối chiếu lại với nguồn.",
     "fact_changed": "Dữ kiện không khớp nguồn đã lưu (chữ hoặc vị trí đã đổi sau khi nguồn được trích xuất lại). Hãy xem nội dung mới rồi chấp nhận hoặc gỡ nguồn khỏi Mục.",
     "fact_invalid": "Dữ kiện nguồn không hợp lệ.",
+    "source_outdated": "Nguồn được trích xuất bằng bản cũ và máy chủ chưa trích xuất lại được từ tệp gốc đã lưu, nên chưa dùng dữ kiện nào của nguồn này. Nhập lại đúng tệp nguồn rồi cập nhật dữ kiện, hoặc gỡ nguồn khỏi Mục.",
 }
 
 
@@ -99,6 +100,8 @@ def _verify_one(owner, claimed):
         _, response, aliases = sources.stored_source(owner, claimed.get("source_id"), claimed.get("original_sha256"))
     except sources.SourceNotFound:
         raise _refuse("source_not_found") from None
+    except sources.SourceOutdated:  # the text of an older extraction is never a fact (S5.1a)
+        raise _refuse("source_outdated") from None
     canonical = {fact["fact_id"]: fact for fact in facts_of_response(response)}
     known = {unit["unit_id"] for unit in response["units"]} | {ref["ref_id"] for ref in response["references"]}
     fact_id = claimed.get("fact_id")

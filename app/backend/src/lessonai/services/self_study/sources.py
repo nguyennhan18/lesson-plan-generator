@@ -44,6 +44,10 @@ class PositionUnresolved(ValueError):
     code = "source_position_unresolved"
 
 
+class SourceOutdated(Exception):
+    """A source stored by an older extraction that could not be extracted again from its stored original: its old text is never served."""
+
+
 def _owner_key(owner):
     return hashlib.sha256(owner.encode()).hexdigest()[:32]
 
@@ -102,8 +106,29 @@ def stored_source(owner, source_id, digest=None):
             continue
         if candidate != source_id and meta["response"]["source"]["content_sha256"] != digest:
             continue
+        if meta.get("extraction_version", 0) < EXTRACTION_VERSION:
+            meta = _brought_up_to_date(owner, candidate)
         return candidate, meta["response"], meta.get("fact_aliases", {})
     raise SourceNotFound()
+
+
+def _brought_up_to_date(owner, source_id):
+    """The meta of a source an older extraction stored, extracted again by `_reextract` from the original file this folder keeps (S5.1a):
+    what a re-import of the same file does, without the person. Under the source's lock, so a check and an import never extract at once.
+    SourceOutdated when the original is gone or not the file the source names, or the extraction fails: then nothing stored changes."""
+    with _lock_for(owner, source_id):
+        meta = _meta(owner, source_id)
+        if meta.get("extraction_version", 0) >= EXTRACTION_VERSION:  # another request brought it up to date while this one waited
+            return meta
+        source = meta["response"]["source"]
+        content = _asset_bytes(_folder(owner, source_id), source["original_asset_id"])
+        if content is None or hashlib.sha256(content).hexdigest() != source["content_sha256"]:
+            raise SourceOutdated("Không còn tệp gốc đúng của nguồn này trên máy chủ.")
+        _reextract(owner, source_id, meta, content)
+        meta = _meta(owner, source_id)
+        if meta.get("extraction_version", 0) < EXTRACTION_VERSION:  # `_reextract` kept the stored source as it was
+            raise SourceOutdated("Không trích xuất lại được nguồn từ tệp gốc đã lưu.")
+        return meta
 
 
 def _write_meta(folder, meta):

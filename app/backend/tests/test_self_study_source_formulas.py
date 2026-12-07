@@ -7,6 +7,7 @@ import io
 import json
 import shutil
 import uuid
+from pathlib import Path
 
 import docx
 import pytest
@@ -257,3 +258,289 @@ def test_the_exponents_and_indices_of_a_source_reach_its_facts_the_task_and_the_
     spy = Spy()
     SceneExecutor(spy).run(step(**scene_step["input"]), ROUTE)
     assert quoted_text(spy) == expected  # (c) and what the scenes model is given
+
+
+# ---------------------------------------------------------------- S5.1a (W10.1): the text of an older extraction never reaches a prompt
+
+FLAT, INDEX, PLAIN = "Cho hàm số y = x2 + 1.", "Số hạng u1 = 3.", "Đoạn không có số mũ."
+
+
+def plain_and_scripted_docx():
+    def build(document):
+        scripted_paragraphs(document)
+        document.add_paragraph(PLAIN)
+    return docx_bytes(build)
+
+
+@pytest.fixture
+def no_render(monkeypatch):
+    def refuse(content, suffix):  # the text is what these cases are about; a page render would only start LibreOffice
+        raise office_render.RenderUnavailable("tắt trong test")
+    monkeypatch.setattr(sources, "render_pdf", refuse)
+
+
+def stored_by_version_one(client):
+    """The import response and facts of a source that version 1 stored (x2, u1), with the patch still on: the caller undoes it."""
+    patch = as_version_one()
+    body = upload(client, "mu.docx", plain_and_scripted_docx())
+    facts = {fact["text"]: fact for fact in source_facts.facts_of_response(body)}
+    assert list(facts) == [FLAT, INDEX, PLAIN]
+    return patch, body, facts
+
+
+def folder_of(source_id):
+    [meta_file] = Path(sources.config_dir()).glob(f"self_study_sources/*/{source_id}/meta.json")
+    return meta_file.parent
+
+
+def the_owner():
+    """The durable owner of the one enrolled client of a case (sources are filed under it)."""
+    from lessonai.api.routes import self_study as routes
+    with routes.get_service().store.read() as conn:
+        [row] = conn.execute("SELECT owner_id FROM owners").fetchall()
+    return row["owner_id"]
+
+
+def snapshot_of(folder):
+    """Every byte of the stored source: meta.json and each asset, by name."""
+    return {path.relative_to(folder).as_posix(): path.read_bytes() for path in sorted(folder.rglob("*")) if path.is_file()}
+
+
+def scenes_body(facts_by_item):
+    items = list(facts_by_item)
+    return {"targets": [{"kind": "scenes", "lesson_id": str(uuid.uuid4()), "outline_version_id": str(uuid.uuid4()), "item_ids": items,
+                         "items": [{"item_id": item, "title": f"Mục {item}", "points": []} for item in items],
+                         "source_facts": [{**fact, "item_id": item} for item, facts in facts_by_item.items() for fact in facts]}],
+            "initial_cap": 6, "request_id": str(uuid.uuid4())}
+
+
+def outline_body(facts):
+    return {"targets": [{"kind": "outline", "lesson_id": str(uuid.uuid4()), "goals": ["Lũy thừa"], "source_facts": facts}], "initial_cap": 4, "request_id": str(uuid.uuid4())}
+
+
+def test_checking_the_facts_of_a_source_stored_by_version_one_extracts_it_again_from_the_stored_original_without_a_new_import(no_render):
+    client = enrolled()
+    patch, body, facts = stored_by_version_one(client)
+    patch.undo()
+    source_id = body["source"]["source_id"]
+    folder = folder_of(source_id)
+    before = snapshot_of(folder)
+    assert json.loads(before["meta.json"])["extraction_version"] == 1
+
+    created = client.post(f"{BASE}/tasks", json=scenes_body({"m1": [facts[FLAT]], "m2": [facts[INDEX]], "m3": [facts[PLAIN]]}))
+    assert created.status_code == 202, created.text
+    [target] = created.json()["targets"]
+    assert [(entry["item_id"], entry["code"], entry["replacement_fact_id"]) for entry in target["rejected_items"]] == [
+        ("m1", "fact_changed", facts[FLAT]["fact_id"]), ("m2", "fact_changed", facts[INDEX]["fact_id"])]
+    assert [fact["text"] for fact in target["source_facts"]] == [PLAIN]  # only the fact whose text did not change goes on to the model
+
+    meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
+    assert meta["extraction_version"] == sources.EXTRACTION_VERSION
+    assert meta["previous_extractions"] == [{"version": 1, "render_snapshot": None}]
+    assert [unit["text"] for unit in meta["response"]["units"]] == ["Cho hàm số y = x$^{2}$ + 1.", "Số hạng u$_{1}$ = 3.", PLAIN]
+    after = snapshot_of(folder)
+    assert all(after[name] == data for name, data in before.items() if name != "meta.json")  # every asset of version 1 is still there, byte for byte
+
+    refused = client.post(f"{BASE}/tasks", json=outline_body([facts[FLAT]]))  # an outline request with the flat text is refused whole
+    assert refused.status_code == 422 and refused.json()["detail"]["message"] == source_facts.MESSAGES["fact_changed"]
+    current = {fact["text"]: fact for fact in source_facts.facts_of_response(meta["response"])}
+    accepted = client.post(f"{BASE}/tasks", json=outline_body([current["Cho hàm số y = x$^{2}$ + 1."]]))
+    assert accepted.status_code == 202 and accepted.json()["targets"][0]["source_facts"][0]["text"] == "Cho hàm số y = x$^{2}$ + 1."
+
+
+def drop_original(folder, body):
+    (folder / "assets" / body["source"]["original_asset_id"]).unlink()
+
+
+def tamper_original(folder, body):
+    path = folder / "assets" / body["source"]["original_asset_id"]
+    path.write_bytes(path.read_bytes() + b"\0")
+
+
+def break_extraction(folder, body):
+    def fail(*args, **kwargs):
+        raise RuntimeError("bộ trích xuất lỗi")
+    sources._build = fail  # the case restores it (monkeypatch)
+
+
+@pytest.mark.parametrize("damage", [drop_original, tamper_original, break_extraction], ids=["original_missing", "original_changed", "extraction_fails"])
+def test_a_source_that_cannot_be_extracted_again_is_refused_as_outdated_and_nothing_stored_changes(no_render, monkeypatch, damage):
+    client = enrolled()
+    patch, body, facts = stored_by_version_one(client)
+    patch.undo()
+    folder = folder_of(body["source"]["source_id"])
+    monkeypatch.setattr(sources, "_build", sources._build)  # restored after the case even when `damage` replaces it
+    damage(folder, body)
+    before = snapshot_of(folder)
+
+    created = client.post(f"{BASE}/tasks", json=scenes_body({"m1": [facts[PLAIN]], "m2": [facts[FLAT]]}))
+    assert created.status_code == 422, created.text  # every Mục refused: the request is refused, the flat text reaches no task
+    assert source_facts.MESSAGES["source_outdated"] in created.json()["detail"]["message"]
+    accepted, rejected = source_facts.verify_item_facts(the_owner(), [{**facts[PLAIN], "item_id": "m1"}], {"m1"})
+    assert accepted == [] and [entry["code"] for entry in rejected] == ["source_outdated"]
+    refused = client.post(f"{BASE}/tasks", json=outline_body([facts[PLAIN]]))
+    assert refused.status_code == 422 and refused.json()["detail"]["message"] == source_facts.MESSAGES["source_outdated"]
+    assert snapshot_of(folder) == before  # meta.json, the snapshot and every asset: byte for byte, and no file left behind
+
+
+
+def test_two_checks_at_once_extract_a_version_one_source_once(no_render, monkeypatch):
+    import threading
+    client = enrolled()
+    patch, body, facts = stored_by_version_one(client)
+    patch.undo()
+    built, original_build, gate = [], sources._build, threading.Barrier(2)
+
+    def counted(*args, **kwargs):
+        built.append(1)
+        return original_build(*args, **kwargs)
+
+    monkeypatch.setattr(sources, "_build", counted)
+    owner, outcomes = the_owner(), []
+
+    def check():
+        gate.wait()
+        outcomes.append(source_facts.verify_item_facts(owner, [{**facts[PLAIN], "item_id": "m1"}], {"m1"}))
+
+    threads = [threading.Thread(target=check) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(built) == 1  # the second check waited for the first and found the source already current
+    assert [[fact["text"] for fact in accepted] for accepted, _ in outcomes] == [[PLAIN], [PLAIN]]
+
+
+class Recorder:
+    """A provider that records what each step it runs was given; it never fails."""
+
+    def __init__(self):
+        self.given = []
+
+    def routes(self, step):
+        from lessonai.services.self_study.tasks import Route
+        return [Route("fake", "primary")]
+
+    def run(self, step, route):
+        from lessonai.services.self_study.tasks import StepOutput
+        self.given.append(step["input"].get("source_facts"))
+        return StepOutput(payload=[{"title": "kết quả"}])
+
+
+def drain(provider):
+    from lessonai.api.routes import self_study as routes
+    while routes.get_service().run_next(provider):
+        pass
+
+
+def act(client, task, action):
+    return client.post(f"{BASE}/tasks/{task['task_id']}/actions", json={"request_id": str(uuid.uuid4()), "expected_revision": task["revision"], "action": action})
+
+
+def test_a_task_created_before_the_upgrade_pauses_as_source_changed_before_any_call_when_its_facts_no_longer_match(no_render):
+    client = enrolled()
+    patch, body, facts = stored_by_version_one(client)
+    created = client.post(f"{BASE}/tasks", json=scenes_body({"m1": [facts[FLAT]]}))  # the server of version 1 accepted the flat text
+    patch.undo()
+    assert created.status_code == 202, created.text
+    provider = Recorder()
+    drain(provider)
+
+    task = client.get(f"{BASE}/tasks/{created.json()['task_id']}")
+    assert task.status_code == 200, task.text
+    task = task.json()
+    assert task["state"] == "paused" and task["pause_reason"] == "source_changed"
+    assert [(step["state"], step["error_code"]) for step in task["steps"]] == [("failed", "fact_changed")]
+    assert provider.given == [] and task["budget"]["used"] == 0  # no call reserved, sent or counted
+    from lessonai.api.routes import self_study as routes
+    with routes.get_service().store.read() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM attempts").fetchone()[0] == 0
+
+    # Retry on the same input would only fail again: it is refused, with the way on, and the task stays exactly as it was.
+    retried = act(client, task, "retry")
+    assert retried.status_code == 409 and retried.json()["detail"]["code"] == "source_changed"
+    assert "fact_changed" in retried.json()["detail"]["message"] and "Hủy tác vụ" in retried.json()["detail"]["message"]
+    assert client.get(f"{BASE}/tasks/{task['task_id']}").json() == task
+    drain(provider)
+    assert provider.given == []
+
+    # The way on: cancel, take the server's current fact (what "Cập nhật dữ kiện từ nguồn" shows), ask again.
+    assert act(client, task, "cancel").json()["state"] == "cancelled"
+    current = {fact["fact_id"]: fact for fact in source_facts.facts_of_response(sources.stored_response(the_owner(), body["source"]["source_id"]))}
+    again = client.post(f"{BASE}/tasks", json=scenes_body({"m1": [current[facts[FLAT]["fact_id"]]]}))
+    assert again.status_code == 202 and "rejected_items" not in again.json()["targets"][0]
+    drain(provider)
+    assert [[fact["text"] for fact in given] for given in provider.given] == [["Cho hàm số y = x$^{2}$ + 1."]]
+    assert client.get(f"{BASE}/tasks/{again.json()['task_id']}").json()["state"] == "completed"
+
+
+def test_retry_of_a_source_changed_task_runs_on_once_its_facts_match_again(no_render):
+    client = enrolled()
+    patch, body, facts = stored_by_version_one(client)
+    created = client.post(f"{BASE}/tasks", json=scenes_body({"m1": [facts[PLAIN]]}))
+    patch.undo()
+    folder = folder_of(body["source"]["source_id"])
+    original = folder / "assets" / body["source"]["original_asset_id"]
+    kept = original.read_bytes()
+    original.unlink()  # the source cannot be extracted again for now
+    provider = Recorder()
+    drain(provider)
+    task = client.get(f"{BASE}/tasks/{created.json()['task_id']}").json()
+    assert task["pause_reason"] == "source_changed" and task["steps"][0]["error_code"] == "source_outdated" and provider.given == []
+    refused = act(client, task, "retry")
+    assert refused.status_code == 409 and "source_outdated" in refused.json()["detail"]["message"]
+
+    original.write_bytes(kept)  # the cause is gone: the plain paragraph reads the same in the new version
+    resumed = act(client, task, "retry")
+    assert resumed.status_code == 200 and resumed.json()["state"] == "queued" and "pause_reason" not in resumed.json()  # null fields are left out
+    drain(provider)
+    assert [[fact["text"] for fact in given] for given in provider.given] == [[PLAIN]]
+    assert client.get(f"{BASE}/tasks/{task['task_id']}").json()["state"] == "completed"
+
+
+def test_a_step_runs_on_the_servers_own_facts_not_on_what_its_stored_input_says(no_render):
+    from lessonai.api.routes import self_study as routes
+    client = enrolled()
+    body = upload(client, "mu.docx", plain_and_scripted_docx())
+    [fact] = [fact for fact in source_facts.facts_of_response(body) if fact["text"] == PLAIN]
+    created = client.post(f"{BASE}/tasks", json=scenes_body({"m1": [fact], "m2": [fact]})).json()
+    with routes.get_service().store.txn() as conn:  # what a store written by an older server, or by hand, may hold
+        for position, change in ((0, {"display_name": "tên khác.docx"}), (1, {"text": "Đoạn đã bị sửa."})):
+            row = conn.execute("SELECT step_id, input_json FROM steps WHERE task_id = ? AND position = ?", (created["task_id"], position)).fetchone()
+            data = json.loads(row["input_json"])
+            data["source_facts"] = [{**data["source_facts"][0], **change}]
+            conn.execute("UPDATE steps SET input_json = ? WHERE step_id = ?", (json.dumps(data, ensure_ascii=False), row["step_id"]))
+    provider = Recorder()
+    drain(provider)
+    [given] = provider.given
+    assert given == [{key: value for key, value in fact.items()}]  # the label it was stored with is replaced by the server's own
+    task = client.get(f"{BASE}/tasks/{created['task_id']}").json()
+    assert [(step["state"], step.get("error_code")) for step in task["steps"]] == [("completed", None), ("failed", "fact_changed")]  # a null error_code is left out
+    assert task["pause_reason"] == "source_changed"
+
+
+def test_retry_checks_the_steps_still_waiting_too_not_only_the_one_that_failed(no_render):
+    """Mục 1 stops because its source cannot be extracted again; Mục 2 still waits with an input the server would refuse. Once Mục 1's cause
+    is gone, a retry would only run into Mục 2: it is refused before anything is queued again."""
+    from lessonai.api.routes import self_study as routes
+    client = enrolled()
+    patch, body, facts = stored_by_version_one(client)
+    created = client.post(f"{BASE}/tasks", json=scenes_body({"m1": [facts[PLAIN]], "m2": [facts[PLAIN]]})).json()
+    patch.undo()
+    with routes.get_service().store.txn() as conn:  # the waiting step holds a text the source never had
+        row = conn.execute("SELECT step_id, input_json FROM steps WHERE task_id = ? AND position = 1", (created["task_id"],)).fetchone()
+        data = json.loads(row["input_json"])
+        data["source_facts"] = [{**data["source_facts"][0], "text": "Đoạn đã bị sửa."}]
+        conn.execute("UPDATE steps SET input_json = ? WHERE step_id = ?", (json.dumps(data, ensure_ascii=False), row["step_id"]))
+    original = folder_of(body["source"]["source_id"]) / "assets" / body["source"]["original_asset_id"]
+    kept = original.read_bytes()
+    original.unlink()
+    provider = Recorder()
+    drain(provider)
+    task = client.get(f"{BASE}/tasks/{created['task_id']}").json()
+    assert [(step["state"], step.get("error_code")) for step in task["steps"]] == [("failed", "source_outdated"), ("pending", None)]
+
+    original.write_bytes(kept)
+    refused = act(client, task, "retry")
+    assert refused.status_code == 409 and "fact_changed" in refused.json()["detail"]["message"]
+    assert client.get(f"{BASE}/tasks/{task['task_id']}").json() == task and provider.given == []

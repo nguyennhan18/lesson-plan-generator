@@ -116,6 +116,7 @@ const REJECTION_ADVICE = {
   fact_not_reconciled: 'Hình hoặc đoạn này chưa được đối chiếu lại. Đối chiếu ở mục Nguồn tài liệu rồi cập nhật dữ kiện, hoặc dùng «Gỡ nguồn khỏi Mục».',
   fact_changed: 'Chữ hoặc vị trí đã đổi sau khi nguồn được trích xuất lại. Xem chữ cũ và chữ mới cạnh nhau rồi chấp nhận hoặc bỏ; không dữ kiện nào tự được chấp nhận.',
   fact_invalid: 'Dữ kiện lưu trong Mục không đúng dạng máy chủ nhận. Cập nhật dữ kiện từ tệp nguồn, hoặc dùng «Gỡ nguồn khỏi Mục».',
+  source_outdated: 'Nguồn này còn ở bản trích xuất cũ và máy chủ không trích xuất lại được từ tệp gốc đã lưu, nên chưa dùng chữ nào của nó. Chọn lại đúng tệp nguồn để cập nhật dữ kiện, hoặc dùng «Gỡ nguồn khỏi Mục».',
 };
 export const rejectionAdvice = code => REJECTION_ADVICE[code]
   ?? 'Máy chủ không nhận dữ kiện nguồn của Mục này. Cập nhật dữ kiện từ tệp nguồn, hoặc dùng «Gỡ nguồn khỏi Mục».';

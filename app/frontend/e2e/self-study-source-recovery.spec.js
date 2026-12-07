@@ -312,8 +312,17 @@ test('khôi phục: gói sao lưu mang id mới gặp kho nguồn id cũ của o
 });
 
 // W10 (B1): version 1 of the extractor read Word's x² as "x2". What it stored is rebuilt here exactly (the backend test reproduces version 1 by
-// turning the new run reading off and gets the same strings): the browser receives it and the server's meta.json holds it with extraction_version 1.
+// turning the new run reading off and gets the same strings). The older server took its own store as current, and the Dàn ý was built on it then:
+// meta.json first keeps the running server's own number (so the Dàn ý is made exactly as it was then) and `serverUpgraded` turns it into
+// extraction_version 1 afterwards, which is what the newer server finds (S5.1a: it never lets that text reach a model, the Dàn ý included).
 const flattened = text => text.replace(/\$[\^_]\{([^}]*)\}\$/g, '$1');
+const serverUpgraded = source => {
+  const file = path.join(storedFolder(source.source_id, source.original_asset_id), 'meta.json');
+  const meta = JSON.parse(fs.readFileSync(file, 'utf8'));
+  expect(meta.response.units.map(unit => unit.text)).toEqual(['Cho hàm số y = x2 + 1.', 'Số hạng u1 = 3.']);
+  meta.extraction_version = 1;
+  fs.writeFileSync(file, JSON.stringify(meta));
+};
 
 async function servedByVersionOne(route) {
   const response = await route.fetch();
@@ -322,14 +331,13 @@ async function servedByVersionOne(route) {
   const file = path.join(storedFolder(body.source.source_id, body.source.original_asset_id), 'meta.json');
   const meta = JSON.parse(fs.readFileSync(file, 'utf8'));
   for (const unit of [...meta.response.units, ...body.units]) unit.text = flattened(unit.text);
-  meta.extraction_version = 1;
-  fs.writeFileSync(file, JSON.stringify(meta));
+  fs.writeFileSync(file, JSON.stringify(meta)); // extraction_version stays the running server's own until `serverUpgraded`
   await route.fulfill({ response, json: body });
 }
 
 test('nguồn lưu bởi bản trích xuất 1 (x2) được trích xuất lại bằng bản 2: chữ cũ cạnh số mũ thật, chỉ ghi khi chấp nhận; Cảnh nhận chữ mới, Mục chưa cập nhật nêu lý do (W10)', async ({ page }) => {
   await page.route(/\/api\/v1\/self-study\/sources$/, servedByVersionOne, { times: 1 });
-  await confirmedLessonFromSource(page, 'Số mũ sau khi trích xuất lại', docxWithScripts());
+  serverUpgraded(await confirmedLessonFromSource(page, 'Số mũ sau khi trích xuất lại', docxWithScripts()));
   const before = await storedItems(page);
   expect(before.items.map(item => item.refs.map(ref => ref.text))).toEqual([[], ['Cho hàm số y = x2 + 1.'], ['Số hạng u1 = 3.']]);
 
@@ -364,4 +372,107 @@ test('nguồn lưu bởi bản trích xuất 1 (x2) được trích xuất lại
   await expect(refused).toContainText('Mục từ nguồn: Số hạng u1 = 3.');
   await expect(refused).toContainText('fact_changed');
   await expect(refused).not.toContainText('Mục từ nguồn: Cho hàm số');
+});
+
+// S5.1a (W10.1): the text of an older extraction never reaches a model, even when the person never imports the file again.
+const storedMeta = source => JSON.parse(fs.readFileSync(path.join(storedFolder(source.source_id, source.original_asset_id), 'meta.json'), 'utf8'));
+const filesOf = folder => Object.fromEntries(fs.readdirSync(folder, { recursive: true }).map(name => path.join(folder, name)).filter(file => fs.statSync(file).isFile())
+  .map(file => [path.relative(folder, file), fs.readFileSync(file).toString('base64')]));
+
+test('nguồn bản 1 chưa nhập lại: máy chủ tự trích xuất lại từ tệp gốc khi tạo Cảnh, Mục mang chữ x2 bị từ chối, chữ mới xem và chấp nhận được (S5.1a)', async ({ page }) => {
+  await page.route(/\/api\/v1\/self-study\/sources$/, servedByVersionOne, { times: 1 });
+  const source = await confirmedLessonFromSource(page, 'Nguồn bản 1 chưa nhập lại', docxWithScripts());
+  serverUpgraded(source);
+
+  const { scenes, task, request } = await requestScenes(page);
+  expect(request.source_facts.map(fact => fact.text)).toEqual(['Cho hàm số y = x2 + 1.', 'Số hạng u1 = 3.']); // what the browser still holds
+  expect(task.targets[0].source_facts).toEqual([]); // nothing of version 1 goes on to the model
+  expect(task.targets[0].rejected_items.map(entry => [entry.item_id, entry.code])).toEqual([[request.item_ids[1], 'fact_changed'], [request.item_ids[2], 'fact_changed']]);
+  const meta = storedMeta(source);
+  expect(meta.extraction_version).toBe(2); // brought up to date from the original file the server keeps
+  expect(meta.previous_extractions.map(entry => entry.version)).toEqual([1]);
+  expect(meta.response.units.map(unit => unit.text)).toEqual(['Cho hàm số y = x$^{2}$ + 1.', 'Số hạng u$_{1}$ = 3.']);
+  const refused = scenes.getByRole('group', { name: 'Mục chưa dựng Cảnh vì dữ kiện nguồn' });
+  await expect(refused).toContainText('Mục từ nguồn: Cho hàm số y = x2 + 1.');
+  await expect(refused).toContainText('Mục từ nguồn: Số hạng u1 = 3.');
+  await expect(refused).toContainText('Xem chữ cũ và chữ mới cạnh nhau');
+
+  await refused.getByRole('button', { name: 'Sửa tiếp để xử lý nguồn' }).click();
+  const region = page.getByRole('region', { name: 'Dữ kiện đã gắn vào Mục 2' });
+  await region.getByLabel(/^Cập nhật dữ kiện từ nguồn/).setInputFiles(docxWithScripts());
+  const row = region.getByRole('listitem', { name: 'Dữ kiện: Cho hàm số y = x2 + 1.' });
+  await expect(row).toContainText('Chữ mới: Cho hàm số y = x$^{2}$ + 1.');
+  await row.getByLabel('Chấp nhận chữ mới').check();
+  await region.getByRole('button', { name: 'Áp dụng lựa chọn cho Mục 2' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã cập nhật dữ kiện của Mục 2' })).toBeVisible();
+  await saved(page);
+  await page.getByRole('button', { name: 'Xác nhận Dàn ý' }).click();
+  await expect(page.getByText('Dàn ý đã xác nhận', { exact: true })).toBeVisible();
+  await saved(page);
+  const again = await requestScenes(page);
+  expect(again.task.targets[0].source_facts.map(fact => fact.text)).toEqual(['Cho hàm số y = x$^{2}$ + 1.']);
+  expect(again.task.targets[0].rejected_items.map(entry => entry.code)).toEqual(['fact_changed']); // Mục 3 was not updated by the person
+});
+
+test('nguồn bản 1 không trích xuất lại được (mất tệp gốc): Mục bị từ chối source_outdated với hướng xử lý, nguồn đã lưu không đổi một byte (S5.1a)', async ({ page }) => {
+  await page.route(/\/api\/v1\/self-study\/sources$/, servedByVersionOne, { times: 1 });
+  const source = await confirmedLessonFromSource(page, 'Nguồn bản 1 mất tệp gốc', docxWithScripts());
+  serverUpgraded(source);
+  const folder = storedFolder(source.source_id, source.original_asset_id);
+  fs.rmSync(path.join(folder, 'assets', source.original_asset_id));
+  const before = filesOf(folder);
+
+  const { scenes, task } = await requestScenes(page);
+  expect(task.targets[0].source_facts).toEqual([]);
+  expect(task.targets[0].rejected_items.map(entry => entry.code)).toEqual(['source_outdated', 'source_outdated']);
+  const refused = scenes.getByRole('group', { name: 'Mục chưa dựng Cảnh vì dữ kiện nguồn' });
+  await expect(refused).toContainText('source_outdated');
+  await expect(refused).toContainText('còn ở bản trích xuất cũ');
+  await expect(refused).toContainText('Chọn lại đúng tệp nguồn');
+  expect(filesOf(folder)).toEqual(before); // meta.json, the snapshot and every asset: unchanged, nothing left behind
+});
+
+/** An outline task of another lesson takes the one worker for the test provider's delay (LESSONAI_SELF_STUDY_FAKE_DELAY=2 s), so a task created right after it waits in the queue. */
+const holdTheWorker = page => page.evaluate(async () => (await fetch('/api/v1/self-study/tasks', {
+  method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ targets: [{ kind: 'outline', lesson_id: crypto.randomUUID(), goals: ['Giữ hàng đợi'] }], initial_cap: 1, request_id: crypto.randomUUID() }),
+})).status);
+
+test('nguồn đổi khi tác vụ Cảnh đang chờ: bước đó dừng trước lượt gọi (source_changed), Retry không lặp mà nói cách tiếp tục; hủy, cập nhật nguồn, tạo lại thì chạy (S5.1a)', async ({ page }) => {
+  const source = await confirmedLessonFromSource(page, 'Nguồn đổi khi đang chờ', docxWithScripts());
+  const scenes = page.getByRole('region', { name: 'Cảnh học' });
+  await scenes.getByRole('button', { name: 'Xem số lượt dự kiến cho Cảnh' }).click();
+  expect(await holdTheWorker(page)).toBe(202);
+  const created = createdTask(page);
+  await scenes.getByRole('button', { name: 'Xác nhận và tạo Cảnh' }).click();
+  expect((await (await created).json()).targets[0].rejected_items).toBeUndefined(); // accepted: the facts matched when it was created
+  changeStoredText(source, 'Số hạng u$_{1}$ = 3.', 'Số hạng u$_{1}$ = 4.'); // ... and the source changes while the task waits
+
+  const run = scenes.getByLabel('Tác vụ tạo Cảnh');
+  await expect(run).toContainText('Đã tạm dừng — Dữ kiện nguồn lưu trong tác vụ không còn khớp nguồn trên máy chủ', { timeout: 15000 });
+  await expect(run).toContainText('Lỗi (fact_changed)');
+  await expect(run).toContainText('Cảnh: đã dùng 2 /'); // Mục 1 and 2 ran; the step of Mục 3 stopped before its call was reserved
+  await run.getByRole('button', { name: 'Retry' }).click();
+  await expect(scenes.getByRole('alert').filter({ hasText: 'không còn khớp nguồn đã lưu (fact_changed)' })).toContainText('Hủy tác vụ');
+  await expect(run).toContainText('Đã tạm dừng'); // the refused retry changed nothing
+  await run.getByRole('button', { name: 'Hủy tác vụ' }).click();
+  await expect(run).toContainText('Đã hủy');
+
+  await page.getByRole('button', { name: 'Sửa tiếp' }).click();
+  const region = page.getByRole('region', { name: 'Dữ kiện đã gắn vào Mục 3' });
+  await region.getByLabel(/^Cập nhật dữ kiện từ nguồn/).setInputFiles(docxWithScripts());
+  const row = region.getByRole('listitem', { name: 'Dữ kiện: Số hạng u$_{1}$ = 3.' });
+  await expect(row).toContainText('Chữ mới: Số hạng u$_{1}$ = 4.');
+  await row.getByLabel('Chấp nhận chữ mới').check();
+  await region.getByRole('button', { name: 'Áp dụng lựa chọn cho Mục 3' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã cập nhật dữ kiện của Mục 3' })).toBeVisible();
+  await saved(page);
+  await page.getByRole('button', { name: 'Xác nhận Dàn ý' }).click();
+  await expect(page.getByText('Dàn ý đã xác nhận', { exact: true })).toBeVisible();
+  await saved(page);
+  const again = await requestScenes(page);
+  expect(again.request.source_facts.map(fact => fact.text)).toEqual(['Cho hàm số y = x$^{2}$ + 1.', 'Số hạng u$_{1}$ = 4.']);
+  expect(again.task.targets[0].rejected_items).toBeUndefined();
+  await again.scenes.getByRole('button', { name: 'Áp dụng Cảnh AI' }).click({ timeout: 15000 });
+  await expect(again.scenes.getByText('Đã áp dụng 3 kết quả Cảnh do AI tạo')).toBeVisible();
 });

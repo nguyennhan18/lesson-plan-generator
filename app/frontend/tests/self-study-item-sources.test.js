@@ -226,12 +226,15 @@ test('rejectedItemsOf bỏ mục hỏng thay vì đoán: thiếu item_id, mã ha
 });
 
 test('mỗi mã từ chối có lời hướng dẫn riêng bằng tiếng Việt; mã lạ có lời chung, không để trống', () => {
-  const codes = ['source_not_found', 'fact_not_found', 'fact_not_reconciled', 'fact_changed', 'fact_invalid'];
+  const codes = ['source_not_found', 'fact_not_found', 'fact_not_reconciled', 'fact_changed', 'fact_invalid', 'source_outdated'];
   const advice = codes.map(rejectionAdvice);
   assert.equal(new Set(advice).size, codes.length, 'mỗi mã một lời khác nhau');
   assert.ok(advice.every(text => typeof text === 'string' && text.length > 20));
   assert.match(rejectionAdvice('fact_changed'), /chữ cũ và chữ mới/i);
   assert.match(rejectionAdvice('ma_la_chua_biet'), /Gỡ nguồn khỏi Mục/);
+  // S5.1a: the server could not extract an older source again, so none of its text is used; the way on is the file itself
+  assert.match(rejectionAdvice('source_outdated'), /bản trích xuất cũ/);
+  assert.match(rejectionAdvice('source_outdated'), /Chọn lại đúng tệp nguồn/);
 });
 
 // ---- đối chiếu dữ kiện cũ với dữ kiện mới (AC1) ----

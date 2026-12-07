@@ -17,6 +17,7 @@ export const PAUSE_TEXT = {
   invalid_output: 'AI trả kết quả sai cấu trúc. Chưa có nội dung nào bị thay đổi.',
   recovery_exhausted: 'Một lần gọi bị mất dấu. Lượt đó vẫn được tính. Bấm Retry để thử lại.',
   configuration_error: 'Thiếu hoặc sai cấu hình AI (khóa API, model). Kiểm tra rồi bấm Retry.',
+  source_changed: 'Dữ kiện nguồn lưu trong tác vụ không còn khớp nguồn trên máy chủ (mã lỗi ở từng bước), nên bước đó chưa chạy và chưa tốn lượt gọi. Nếu chữ nguồn đã đổi: Hủy tác vụ, cập nhật dữ kiện của Mục rồi tạo yêu cầu mới. Nếu chỉ cần đối chiếu lại hình hoặc nhập lại tệp nguồn: làm việc đó rồi bấm Retry.',
 };
 export const ACTIVE = ['queued', 'running', 'reconciling'];
 export const messageOf = error => error?.message || 'Có lỗi không xác định.';

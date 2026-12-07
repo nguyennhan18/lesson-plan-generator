@@ -104,7 +104,7 @@ class Task(BaseModel):
     task_id: str
     revision: int
     state: Literal["queued", "running", "reconciling", "paused", "completed", "cancelled"]
-    pause_reason: Literal["user", "cap_reached", "provider_error", "invalid_output", "recovery_exhausted", "configuration_error"] | None = None
+    pause_reason: Literal["user", "cap_reached", "provider_error", "invalid_output", "recovery_exhausted", "configuration_error", "source_changed"] | None = None
     targets: list[dict]
     created_at: str
     updated_at: str
