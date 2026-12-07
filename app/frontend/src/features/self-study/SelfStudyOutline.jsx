@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  activeVersion, addOutlineItem, confirmOutline, confirmScene, moveOutlineItem, newSelfStudyLesson,
-  outlineProblem, removeOutlineItem, reopenOutline, updateLessonInfo, updateOutlineItem,
+  activeVersion, addOutlineItem, applyFactDecisions, confirmOutline, confirmScene, moveOutlineItem, newSelfStudyLesson,
+  outlineProblem, removeItemSources, removeOutlineItem, reopenOutline, sourceChangeNotice, updateLessonInfo, updateOutlineItem,
 } from '../../shared/storage/selfStudy.js';
 import { buildBackup, importSelfStudyBackup, listCourses, listSelfStudyLessons, loadCourse, loadSelfStudyLesson, saveSelfStudyLesson } from '../../shared/storage/selfStudyStore.js';
 import { buildBackupBundle } from '../../shared/storage/selfStudyBackup.js';
@@ -9,6 +9,7 @@ import { buildSourcePack } from '../../shared/storage/selfStudySources.js';
 import { deliverStep } from '../../shared/storage/selfStudyResults.js';
 import { confirmedVersionLabel, confirmedVersions } from '../../shared/storage/selfStudyHistory.js';
 import SelfStudyLearn from './SelfStudyLearn.jsx';
+import SelfStudyItemSources from './SelfStudyItemSources.jsx';
 import SelfStudyScenes from './SelfStudyScenes.jsx';
 import SelfStudySources from './SelfStudySources.jsx';
 import SelfStudyCourse from './SelfStudyCourse.jsx';
@@ -32,7 +33,7 @@ function ListField({ label, values, onChange, disabled, hint }) {
   );
 }
 
-function ItemEditor({ item, index, count, disabled, onChange, onMove, onRemove }) {
+function ItemEditor({ item, index, count, disabled, rejection, onChange, onMove, onRemove, onApplySources, onRemoveSources }) {
   return (
     <li className="ss-item" aria-label={`Mục ${index + 1}`}>
       <div className="ss-item-head">
@@ -50,6 +51,7 @@ function ItemEditor({ item, index, count, disabled, onChange, onMove, onRemove }
           {`Nguồn: ${item.source_refs.filter(ref => ref?.display_name).map(ref => `${ref.display_name} (${ref.locator ? `${ref.locator.kind === 'slide' ? 'Slide' : 'Trang'} ${ref.locator.index}` : 'toàn tài liệu'})`).join('; ')}. Bản nháp: hãy đối chiếu với tài liệu trước khi xác nhận.`}
         </p>
       )}
+      <SelfStudyItemSources item={item} index={index} disabled={disabled} rejection={rejection} onApply={onApplySources} onRemove={onRemoveSources} />
     </li>
   );
 }
@@ -79,6 +81,12 @@ function Editor({ initial, onBack }) {
   const [chosenVersionId, setChosenVersionId] = useState(null); // null: the newest confirmed version
   // Versions already written to this browser. A confirmed version never changes, so one of them can be learnt while the draft on top of it is unsaved.
   const persistedVersionIds = useRef(new Set(initial.lesson.revision === 0 ? [] : initial.versions.map(entry => entry.version_id)));
+  const [rejections, setRejections] = useState({}); // item_id -> what the server said about the Mục it left out of the newest scenes request (W9)
+  const [handled, setHandled] = useState({}); // item_id -> the scenes task whose refusal of that Mục was dealt with here; a newer task speaks for itself
+  const rejectedBy = useRef(null);
+  const handledRef = useRef(handled);
+  handledRef.current = handled;
+  const [notice, setNotice] = useState('');
   const recordRef = useRef(record);
   recordRef.current = record;
 
@@ -137,11 +145,36 @@ function Editor({ initial, onBack }) {
 
   const confirm = async () => {
     try {
-      await save(confirmOutline(recordRef.current));
+      if (await save(confirmOutline(recordRef.current))) setNotice('');
     } catch (failure) {
       setError(messageOf(failure));
     }
   };
+
+  // W9: the sources of one Mục change and are written at once. `save` seals the fingerprints and writes `source_refs` with them in ONE
+  // transaction; if the write fails the change stays on screen, marked unsaved, and nothing half-written is in the store.
+  const changeSources = useCallback(async (itemId, operation, what) => {
+    let next;
+    try {
+      next = operation(recordRef.current);
+    } catch (failure) {
+      setError(messageOf(failure));
+      return false;
+    }
+    recordRef.current = next;
+    setRecord(next);
+    setSaveState('unsaved');
+    if (!(await save(next))) return false;
+    setRejections(current => Object.fromEntries(Object.entries(current).filter(([id]) => id !== itemId)));
+    setHandled(current => ({ ...current, [itemId]: rejectedBy.current }));
+    setNotice(sourceChangeNotice(next, itemId, what));
+    return true;
+  }, [save]);
+  const onRejected = useCallback((entries, taskId) => {
+    rejectedBy.current = taskId;
+    const dealt = entry => handledRef.current[entry.item_id] && handledRef.current[entry.item_id] === taskId; // already updated here after this very request
+    setRejections(Object.fromEntries(entries.filter(entry => !dealt(entry)).map(entry => [entry.item_id, entry])));
+  }, []);
 
   const learnable = confirmedVersions(record);
   const learnId = learnable.some(entry => entry.version_id === chosenVersionId) ? chosenVersionId : learnable[0]?.version_id;
@@ -177,6 +210,7 @@ function Editor({ initial, onBack }) {
             <button type="button" className="wb-btn wb-btn--quiet" onClick={() => setError('')}>Đóng</button>
           </div>
         )}
+        {notice && <p className="ss-note" role="status">{notice}</p>}
         <section className="ss-form" aria-label="Thông tin Bài học">
           <label className="ss-field">Tên Bài học
             <input value={record.lesson.title} disabled={locked} onChange={event => apply(current => updateLessonInfo(current, { title: event.target.value }))} />
@@ -200,7 +234,9 @@ function Editor({ initial, onBack }) {
         <section aria-label="Các Mục của Dàn ý">
           <ol className="ss-items">
             {version.items.map((item, index) => (
-              <ItemEditor key={item.item_id} item={item} index={index} count={version.items.length} disabled={locked}
+              <ItemEditor key={item.item_id} item={item} index={index} count={version.items.length} disabled={locked} rejection={rejections[item.item_id]}
+                onApplySources={decisions => changeSources(item.item_id, current => applyFactDecisions(current, item.item_id, decisions), 'Đã cập nhật dữ kiện của')}
+                onRemoveSources={() => changeSources(item.item_id, current => removeItemSources(current, item.item_id), 'Đã gỡ nguồn khỏi')}
                 onChange={changes => apply(current => updateOutlineItem(current, item.item_id, changes))}
                 onMove={target => apply(current => moveOutlineItem(current, item.item_id, target))}
                 onRemove={() => apply(current => removeOutlineItem(current, item.item_id))} />
@@ -209,7 +245,7 @@ function Editor({ initial, onBack }) {
           {version.items.length === 0 && <p className="ss-note">Chưa có Mục nào. Thêm Mục đầu tiên cho Dàn ý.</p>}
           <button type="button" className="wb-btn" disabled={locked} onClick={() => apply(current => addOutlineItem(current, {}))}>Thêm Mục</button>
         </section>
-        {locked && <SelfStudyScenes record={record} saved={saveState === 'saved'} onEdit={apply} onDeliver={deliver} onConfirmScene={confirmSceneContent} />}
+        {locked && <SelfStudyScenes record={record} saved={saveState === 'saved'} onEdit={apply} onDeliver={deliver} onConfirmScene={confirmSceneContent} onRejected={onRejected} onReopen={() => apply(reopenOutline)} fixedItems={handled} />}
         {locked && <SelfStudySources record={record} onEdit={apply} />}
         {locked && <p className="ss-note">Dàn ý đã xác nhận được giữ nguyên. "Sửa tiếp" tạo một bản nháp mới; bản đã xác nhận vẫn còn.</p>}
       </main>

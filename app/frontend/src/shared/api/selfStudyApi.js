@@ -99,7 +99,79 @@ export function withinFactLimits(facts) {
 }
 
 /** Only what a stored Mục can carry as a fact: the server still rebuilds each one from its own source and refuses anything else (#86). */
-const isFact = ref => Boolean(ref) && typeof ref.fact_id === 'string' && typeof ref.source_id === 'string' && (ref.status === 'clear' || ref.status === 'resolved');
+export const isFact = ref => Boolean(ref) && typeof ref.fact_id === 'string' && typeof ref.source_id === 'string' && (ref.status === 'clear' || ref.status === 'resolved');
+
+// ---- W9 (B3): facts of a Mục the server no longer takes ----
+
+/** The Mục a scenes task left out because a fact could not be verified (W8 `rejected_items`); an entry without Mục, code or reason is dropped, never guessed. */
+export function rejectedItemsOf(task, lessonId) {
+  const target = task?.targets?.find(entry => entry.kind === 'scenes' && entry.lesson_id === lessonId);
+  return (Array.isArray(target?.rejected_items) ? target.rejected_items : [])
+    .filter(entry => entry && typeof entry.item_id === 'string' && typeof entry.code === 'string' && typeof entry.message === 'string');
+}
+
+const REJECTION_ADVICE = {
+  source_not_found: 'Nguồn này chưa có trên máy chủ cho bạn. Chọn lại đúng tệp nguồn để nhập rồi cập nhật dữ kiện, hoặc dùng «Gỡ nguồn khỏi Mục».',
+  fact_not_found: 'Dữ kiện không còn trong nguồn đã lưu (thường sau khi khôi phục sao lưu hoặc nhập lại nguồn). Chọn lại tệp nguồn để lấy dữ kiện hiện có, hoặc dùng «Gỡ nguồn khỏi Mục».',
+  fact_not_reconciled: 'Hình hoặc đoạn này chưa được đối chiếu lại. Đối chiếu ở mục Nguồn tài liệu rồi cập nhật dữ kiện, hoặc dùng «Gỡ nguồn khỏi Mục».',
+  fact_changed: 'Chữ hoặc vị trí đã đổi sau khi nguồn được trích xuất lại. Xem chữ cũ và chữ mới cạnh nhau rồi chấp nhận hoặc bỏ; không dữ kiện nào tự được chấp nhận.',
+  fact_invalid: 'Dữ kiện lưu trong Mục không đúng dạng máy chủ nhận. Cập nhật dữ kiện từ tệp nguồn, hoặc dùng «Gỡ nguồn khỏi Mục».',
+};
+export const rejectionAdvice = code => REJECTION_ADVICE[code]
+  ?? 'Máy chủ không nhận dữ kiện nguồn của Mục này. Cập nhật dữ kiện từ tệp nguồn, hoặc dùng «Gỡ nguồn khỏi Mục».';
+
+const IDENTITY = new Set(['fact_id', 'source_id', 'display_name', 'item_id']); // what names or labels a fact; the rest is its content (same rule as the server's)
+const stable = value => JSON.stringify(value, (_, nested) => (nested && typeof nested === 'object' && !Array.isArray(nested) ? Object.fromEntries(Object.keys(nested).sort().map(key => [key, nested[key]])) : nested));
+const contentOf = fact => stable(Object.fromEntries(Object.entries(fact).filter(([key]) => !IDENTITY.has(key))));
+const placeKey = fact => (fact.locator ? `${fact.locator.kind}:${fact.locator.index}` : null);
+
+function whyMissing(old, imported) {
+  if (imported.units.some(unit => unit.unit_id === old.fact_id)) return 'Đoạn này chưa rõ trong bản trích xuất mới nên chưa phải dữ kiện. Đối chiếu ở mục Nguồn tài liệu rồi cập nhật lại.';
+  if (imported.references.some(ref => ref.ref_id === old.fact_id)) return 'Hình này chưa được đối chiếu lại nên chưa phải dữ kiện. Đối chiếu ở mục Nguồn tài liệu rồi cập nhật lại.';
+  return 'Không tìm thấy dữ kiện tương ứng trong nguồn vừa nhập (có thể tệp hoặc vị trí đã đổi). Bỏ dữ kiện này hoặc gỡ nguồn khỏi Mục.';
+}
+
+/**
+ * What the server's own copy of a source says now about the facts one Mục cites from it: one row per cited fact with the old fact, the
+ * server's current fact (`next`, never one the client composed) and a state:
+ *   same     identical, nothing to write;     reid     same content under another id (a backup restored, a source stored again);
+ *   changed  other text or position: shown next to the old one;     missing  no reconciled counterpart (`reason` says why).
+ * Pairing never guesses: a shared id (or the replacement id the server named), identical content, then the same kind and place when each side
+ * has exactly one candidate there; a figure only pairs by id or identical content. A new fact is paired with one old fact at most. Read only.
+ * `sourceId` names the cited source being updated (a revised file has another id and hash; the rows then say `differentFile`).
+ */
+export function reconcileItemFacts({ item, imported, sourceId = null, replacements = {} }) {
+  const { facts: pool } = factsFromImport(imported);
+  const digest = imported.source.content_sha256;
+  const belongs = fact => (sourceId ? fact.source_id === sourceId : fact.source_id === imported.source.source_id || fact.original_sha256 === digest);
+  const stored = (item.source_refs ?? []).filter(ref => isFact(ref) && belongs(ref));
+  const pairs = new Map();
+  const taken = new Set();
+  const take = (old, next) => { pairs.set(old.fact_id, next); taken.add(next.fact_id); };
+  const free = () => pool.filter(entry => !taken.has(entry.fact_id));
+  const unpaired = () => stored.filter(old => !pairs.has(old.fact_id));
+  for (const old of stored) {
+    const hit = [replacements[old.fact_id], old.fact_id].filter(Boolean).map(id => free().find(entry => entry.fact_id === id)).find(Boolean);
+    if (hit) take(old, hit);
+  }
+  for (const old of unpaired()) {
+    const same = free().filter(entry => contentOf(entry) === contentOf(old));
+    if (same.length) take(old, same[0]);
+  }
+  for (const old of unpaired()) {
+    if (old.kind === 'figure' || !placeKey(old)) continue;
+    const here = fact => fact.kind === old.kind && placeKey(fact) === placeKey(old);
+    const candidates = free().filter(here);
+    if (candidates.length === 1 && unpaired().filter(here).length === 1) take(old, candidates[0]);
+  }
+  return stored.map(old => {
+    const next = pairs.get(old.fact_id) ?? null;
+    const differentFile = old.original_sha256 !== digest;
+    if (!next) return { fact_id: old.fact_id, old, next: null, state: 'missing', reason: whyMissing(old, imported), differentFile };
+    const state = contentOf(next) !== contentOf(old) ? 'changed' : next.fact_id === old.fact_id && next.source_id === old.source_id ? 'same' : 'reid';
+    return { fact_id: old.fact_id, old, next, state, reason: null, differentFile };
+  });
+}
 
 /**
  * `scenes` target: the content of the chosen Mục travels with it (the server never reads the browser's lesson), and so do the

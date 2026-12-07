@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  createConfirmation, createTask, estimate, findLessonTask, getResult, listTasks, refreshTask, revokeConfirmation, scenesTarget, sendReceipt,
+  createConfirmation, createTask, estimate, findLessonTask, getResult, listTasks, refreshTask, rejectedItemsOf, rejectionAdvice, revokeConfirmation, scenesTarget, sendReceipt,
   taskAction, verifyConfirmations,
 } from '../../shared/api/selfStudyApi.js';
 import {
-  activeVersion, applyGeneratedScenes, approveQuestion, hasBlockedQuestion, revokeQuestionApproval, moveScene, removeScene, revokeSceneConfirmation, reviewState, updateQuestion, updateScene, WITHDRAWAL_TEXT,
+  activeVersion, applyGeneratedScenes, approveQuestion, hasBlockedQuestion, revokeQuestionApproval, moveScene, removeScene, revokeSceneConfirmation, reviewState, sceneReplacementImpact, updateQuestion, updateScene, WITHDRAWAL_TEXT,
 } from '../../shared/storage/selfStudy.js';
 import { appliedResult, resendReceipts, scenesStepDrift } from '../../shared/storage/selfStudyResults.js';
 import { SourceFigure } from './SelfStudySources.jsx';
@@ -144,7 +144,7 @@ function SceneCard({ scene, check, index, count, disabled, canConfirm, onConfirm
 }
 
 /** Scenes of the confirmed Dàn ý: generate per Mục as a recoverable task, apply each finished step on its own. */
-export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onConfirmScene }) {
+export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onConfirmScene, onRejected, onReopen, fixedItems = {} }) {
   const version = activeVersion(record);
   const lessonId = record.lesson.lesson_id;
   const [task, setTask] = useState(null);
@@ -222,9 +222,9 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
     } finally { setBusy(false); }
   };
 
-  const ask = (target, label) => guard(async () => {
+  const ask = (target, label, impact = null) => guard(async () => {
     const plan = await estimate([target]);
-    setRequest({ target, plan, cap: String(plan.suggested_cap), label });
+    setRequest({ target, plan, cap: String(plan.suggested_cap), label, impact });
   });
   const create = () => guard(async () => {
     const created = await createTask({ targets: [request.target], initial_cap: Number(request.cap), request_id: requestId.current });
@@ -319,6 +319,11 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
   });
 
   const titleOf = itemId => version.items.find(item => item.item_id === itemId)?.title || 'Mục';
+  // W9: Mục the server left out of the newest request because a source fact could not be verified. Said until a newer request replaces it.
+  const rejected = rejectedItemsOf(task, lessonId);
+  const rejectedKey = JSON.stringify([task?.task_id, rejected.map(entry => [entry.item_id, entry.code, entry.fact_id, entry.replacement_fact_id])]); // a newer request is a new statement, even when it names the same Mục
+  // No task loaded yet says nothing: what the editor already knows stays.
+  useEffect(() => { if (task) onRejected?.(rejected, task.task_id); }, [rejectedKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const showRun = task && !(task.state === 'completed' && doneSteps.length === 0 && held.length === 0 && mySteps.every(step => step.state === 'completed'));
 
   return (
@@ -329,6 +334,22 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
           <OwnerSessionNotice session={session} error={error} connect={connect} />
           {session === 'ready' && error && <div className="ss-error" role="alert"><p>{error}</p></div>}
           {message && <p className="ss-note" role="status">{message}</p>}
+
+          {rejected.length > 0 && (
+            <div className="ss-error" role="group" aria-label="Mục chưa dựng Cảnh vì dữ kiện nguồn">
+              <p><strong>{`${rejected.length} Mục chưa dựng Cảnh vì máy chủ không nhận dữ kiện nguồn của Mục.`}</strong> Các Mục khác vẫn được dựng; Cảnh, lịch sử học và xác nhận chuyên môn đã có không bị đổi.</p>
+              <ul>
+                {rejected.map(entry => (
+                  <li key={entry.item_id} aria-label={`Mục bị từ chối: ${version.items.some(item => item.item_id === entry.item_id) ? titleOf(entry.item_id) : 'Mục không còn trong Dàn ý'}`}>
+                    <strong>{version.items.some(item => item.item_id === entry.item_id) ? titleOf(entry.item_id) : 'Mục không còn trong Dàn ý'}</strong>: {entry.message} <span className="ss-note">({entry.code})</span>
+                    <p className="ss-note">{rejectionAdvice(entry.code)}</p>
+                    {fixedItems[entry.item_id] && fixedItems[entry.item_id] === task?.task_id && <p className="ss-note">Nguồn của Mục này đã được cập nhật sau yêu cầu đó: tạo Cảnh lại cho Mục này.</p>}
+                  </li>
+                ))}
+              </ul>
+              <button type="button" className="wb-btn" onClick={onReopen}>Sửa tiếp để xử lý nguồn</button>
+            </div>
+          )}
 
           {session === 'ready' && showRun && (
             <div className="ss-task" aria-label="Tác vụ tạo Cảnh">
@@ -387,6 +408,9 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
               <label className="ss-field">Hạn mức lượt gọi Cảnh
                 <input inputMode="numeric" value={request.cap} onChange={event => setRequest({ ...request, cap: event.target.value })} />
               </label>
+              {request.impact && (request.impact.confirmation || request.impact.approvedAnswers > 0) && (
+                <p className="ss-error" role="alert">{`Cảnh này đang có ${request.impact.confirmation ? 'xác nhận chuyên môn' : ''}${request.impact.confirmation && request.impact.approvedAnswers ? ' và ' : ''}${request.impact.approvedAnswers ? `${request.impact.approvedAnswers} đáp án giáo viên đã duyệt` : ''}. Khi áp dụng bản tạo lại, Cảnh cũ bị thay và những xác nhận đó bị thu hồi (còn trong lịch sử duyệt); bạn cần duyệt lại.`}</p>
+              )}
               <button type="button" className="wb-btn wb-btn--primary" disabled={busy || !(Number(request.cap) >= 1 && Number(request.cap) <= request.plan.max_cap)} onClick={create}>Xác nhận và tạo Cảnh</button>
               <button type="button" className="wb-btn" onClick={() => setRequest(null)}>Không tạo</button>
             </div>
@@ -408,7 +432,7 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
                       onFlag={blockId => onEdit(current => flagFigureForReview(current, scene.scene_id, blockId))}
                       onMove={delta => onEdit(current => moveScene(current, scene.scene_id, delta))}
                       onRemove={() => onEdit(current => removeScene(current, scene.scene_id))}
-                      onRegenerate={() => ask(targetFor([item], scene.scene_id), 'Tạo lại Cảnh')} />
+                      onRegenerate={() => ask(targetFor([item], scene.scene_id), 'Tạo lại Cảnh', sceneReplacementImpact(scene))} />
                   ))}
                 </ol>
               </div>

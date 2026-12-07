@@ -374,6 +374,89 @@ export function appendOutlineItems(record, items) {
   });
 }
 
+// ---- sources of a Mục (W9, B3) ----
+// Only a draft changes. A confirmed Dàn ý stays as it is (Learn may have pinned it); "Sửa tiếp" makes the draft. Nothing here touches a Cảnh,
+// its confirmations or the learning history: the Cảnh were built from the facts that were current then and keep saying so.
+
+function findDraftItem(version, itemId, what) {
+  const item = version.items.find(entry => entry.item_id === itemId);
+  if (!item) throw new SelfStudyDataError(`Không tìm thấy Mục cần ${what}.`);
+  return item;
+}
+
+/** "Gỡ nguồn khỏi Mục": empties `source_refs` of that one Mục and of no other. */
+export function removeItemSources(record, itemId) {
+  return withDraft(record, version => { findDraftItem(version, itemId, 'gỡ nguồn').source_refs = []; });
+}
+
+/** A fact the person may accept for a Mục: the server's own shape, and reconciled (clear text or a resolved figure). */
+function newFactProblem(fact) {
+  const text = key => typeof fact?.[key] === 'string';
+  if (!isRecord(fact) || !['fact_id', 'source_id', 'original_sha256', 'kind'].every(key => text(key) && fact[key] !== '') || !text('text') || !(fact.locator === null || isRecord(fact.locator))) {
+    return 'Dữ kiện mới không hợp lệ.';
+  }
+  return fact.status === 'clear' || fact.status === 'resolved' ? null : 'Dữ kiện mới chưa đối chiếu nên không dùng được.';
+}
+
+/**
+ * What the person decided about the facts of one Mục: `{ fact_id, action: 'accept', fact }` swaps the old fact for the server's new one
+ * (in place), `{ fact_id, action: 'drop' }` removes it. A fact with no decision stays exactly as it is. Nothing is decided here: every
+ * decision comes from the person, and the whole call is refused when any one of them is not valid.
+ */
+export function applyFactDecisions(record, itemId, decisions) {
+  return withDraft(record, version => {
+    const item = findDraftItem(version, itemId, 'cập nhật nguồn');
+    const decided = new Map();
+    for (const decision of decisions) {
+      if (!isRecord(decision) || !['accept', 'drop'].includes(decision.action)) throw new SelfStudyDataError('Quyết định về dữ kiện không hợp lệ.');
+      if (!item.source_refs.some(ref => ref?.fact_id === decision.fact_id)) throw new SelfStudyDataError('Dữ kiện được chọn không có trong Mục.');
+      if (decided.has(decision.fact_id)) throw new SelfStudyDataError('Mỗi dữ kiện chỉ có một quyết định.');
+      if (decision.action === 'accept') {
+        if (!decision.fact) throw new SelfStudyDataError('Quyết định chấp nhận thiếu dữ kiện mới.');
+        const problem = newFactProblem(decision.fact);
+        if (problem) throw new SelfStudyDataError(problem);
+      }
+      decided.set(decision.fact_id, decision);
+    }
+    const refs = [];
+    for (const ref of item.source_refs) {
+      const decision = decided.get(ref?.fact_id);
+      if (!decision) refs.push(ref);
+      else if (decision.action === 'accept') refs.push(clone(decision.fact));
+    }
+    const ids = refs.map(ref => ref?.fact_id).filter(Boolean);
+    if (new Set(ids).size !== ids.length) throw new SelfStudyDataError('Sau khi cập nhật có hai dữ kiện trùng mã; mỗi dữ kiện chỉ được ghi một lần trong Mục.');
+    item.source_refs = refs;
+  });
+}
+
+/** What replacing a Cảnh costs: its teacher confirmation and the teacher approvals of its answers move to history (revoked). */
+export function sceneReplacementImpact(scene) {
+  const approvedAnswers = (scene.blocks ?? []).filter(block => block.kind === 'question')
+    .reduce((total, block) => total + (block.question?.evidence ?? []).filter(entry => entry.kind === 'teacher_confirmation').length, 0);
+  return { confirmation: Boolean(scene.confirmation), approvedAnswers };
+}
+
+/** The Cảnh that rest on a Mục, for saying plainly that changing the Mục's sources changes none of them (only "Tạo lại" replaces one). */
+export function itemSceneImpact(record, itemId) {
+  const scenes = (activeVersion(record)?.scenes ?? []).filter(scene => scene.item_id === itemId);
+  return {
+    scenes: scenes.length,
+    confirmed: scenes.filter(scene => scene.confirmation).map(scene => ({ scene_id: scene.scene_id, title: scene.title })),
+    approvedAnswers: scenes.reduce((total, scene) => total + sceneReplacementImpact(scene).approvedAnswers, 0),
+  };
+}
+
+/** What a change of a Mục's sources did and did not touch, in the person's words (W9/AC5). `what` opens the sentence ("Đã cập nhật dữ kiện của"). */
+export function sourceChangeNotice(record, itemId, what) {
+  const number = activeVersion(record).items.findIndex(entry => entry.item_id === itemId) + 1;
+  const impact = itemSceneImpact(record, itemId);
+  const own = impact.scenes
+    ? ` Mục này có ${impact.scenes} Cảnh${impact.confirmed.length ? `, trong đó ${impact.confirmed.length} Cảnh đã xác nhận chuyên môn` : ''}${impact.approvedAnswers ? ` và ${impact.approvedAnswers} đáp án giáo viên đã duyệt` : ''}: chúng được dựng từ dữ kiện cũ nên vẫn nguyên như cũ. Chỉ «Tạo lại» một Cảnh mới thay Cảnh đó, và khi đó xác nhận chuyên môn của Cảnh bị thu hồi (còn trong lịch sử duyệt).`
+    : '';
+  return `${what} Mục ${number}; nguồn và dấu vân tay của Mục được ghi vào kho cùng một lần. Cảnh, lịch sử học và xác nhận chuyên môn đã có giữ nguyên nội dung.${own} Xác nhận lại Dàn ý để dựng Cảnh từ dữ kiện này; bản Dàn ý đã xác nhận trước đó vẫn còn nguyên.`;
+}
+
 // ---- scenes (T06 #68) ----
 
 export const SCENE_STAGES = ['visual', 'definition', 'example', 'practice', 'application', 'advanced'];
