@@ -582,7 +582,10 @@ def test_sources_need_the_recovery_owner_and_are_private_to_it():
     url = f"{BASE}/sources/{body['source']['source_id']}/assets/{asset}"
     assert mine.get(url).status_code == 200 and theirs.get(url).status_code == 404
     assert theirs.get(f"{BASE}/sources/{body['source']['source_id']}/assets/../meta.json").status_code in (404, 422)
-    assert upload(theirs, "bai.pptx", content).json()["source"]["source_id"] != body["source"]["source_id"]  # same file, another owner, another source
+    again = upload(theirs, "bai.pptx", content).json()  # W8: the same file has the same id for everyone, and still a folder of its own for each owner
+    assert again["source"]["source_id"] == body["source"]["source_id"]
+    own = f"{BASE}/sources/{body['source']['source_id']}/assets/{again['references'][0]['crop']['asset_id']}"
+    assert theirs.get(own).status_code == 200 and theirs.get(url).status_code == 404 and mine.get(own).status_code == 404  # the same source id opens nothing of the other owner's folder
 
 
 def test_resolve_rejects_another_file_identity_and_unknown_figures():

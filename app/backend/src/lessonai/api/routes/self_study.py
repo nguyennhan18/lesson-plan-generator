@@ -92,12 +92,26 @@ def _targets(targets):
 
 
 def _with_verified_facts(owner, targets):
-    """#82/#86: the client's facts are claims. Each is rebuilt from the caller's own stored source and must be identical;
-    anything else refuses the whole request (the error code already in use), so nothing unchecked reaches a prompt."""
+    """#82/#86: the client's facts are claims. Each is rebuilt from the caller's own stored source and must have the same content;
+    what the task keeps is the server's own fact. An outline request with one bad fact is refused whole (the error code already in use).
+    A scenes request is refused per Mục (W8): a Mục with a fact that cannot be verified is left out and listed in the target's
+    `rejected_items` (item_id, code, message, fact_id), the others run. Only when no Mục is left is the request refused."""
     try:
         for target in targets:
-            if target["source_facts"]:
-                target["source_facts"] = source_facts.verify_facts(owner, target["source_facts"], target["item_ids"] if target["kind"] == "scenes" else None)
+            if not target["source_facts"]:
+                continue
+            if target["kind"] != "scenes":
+                target["source_facts"] = source_facts.verify_facts(owner, target["source_facts"])
+                continue
+            accepted, rejected = source_facts.verify_item_facts(owner, target["source_facts"], target["item_ids"])
+            if rejected:
+                refused = {entry["item_id"] for entry in rejected}
+                target["item_ids"] = [item for item in target["item_ids"] if item not in refused]
+                if not target["item_ids"]:
+                    raise source_facts.FactRejected("Mọi Mục đã chọn đều bị từ chối vì dữ kiện nguồn: " + " ".join(f'[{entry["item_id"]}] {entry["message"]}' for entry in rejected))
+                target["items"] = [item for item in target["items"] if item["item_id"] not in refused]
+                target["rejected_items"] = rejected
+            target["source_facts"] = accepted
     except source_facts.FactRejected as error:
         raise TransitionError("invalid_request", str(error)) from None
     return targets

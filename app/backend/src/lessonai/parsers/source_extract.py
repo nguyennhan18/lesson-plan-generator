@@ -57,12 +57,17 @@ def _embedded_objects(element):
     return sum(1 for _ in element.iter(docx_qn("w:object"), docx_qn("w:pict")))
 
 
-def _unit(kind, locator, text=None, rows=None, embedded=0, note=EMBEDDED_NOTE):
+def _unit(kind, locator, text=None, rows=None, embedded=0, note=EMBEDDED_NOTE, address=None):
+    """`address` is where the unit sits in the file's own structure when the format has no page or slide to say it (DOCX: the child of the body).
+    It is not part of the import response: `sources` turns it into the unit's identity and drops it."""
     status, reason = _unit_status(text, rows)
     if embedded and status == "clear":
         status, reason = "unclear", note
-    return {"kind": kind, "text": text if text is not None else "\n".join(" | ".join(row) for row in rows), "rows": rows, "locator": locator,
+    unit = {"kind": kind, "text": text if text is not None else "\n".join(" | ".join(row) for row in rows), "rows": rows, "locator": locator,
             "status": status, "reason": reason}
+    if address is not None:
+        unit["address"] = address
+    return unit
 
 
 # ---------------------------------------------------------------- PPTX
@@ -201,16 +206,17 @@ def extract_docx(content, pdf_bytes=None, pdf_sha256=None):
     except Exception as error:
         raise SourceUnreadable("Không đọc được tệp DOCX.") from error
     units = []
+    body_index = {child: number for number, child in enumerate(document.element.body.iterchildren())}
     for item in _iter_block_items(document):
         if hasattr(item, "rows"):
             rows = _table_to_rows(item)
             if rows:
-                units.append(_unit("table", None, rows=rows, embedded=_embedded_objects(item._tbl)))
+                units.append(_unit("table", None, rows=rows, embedded=_embedded_objects(item._tbl), address=f"body:{body_index[item._tbl]}"))
         else:
             text = _get_docx_paragraph_text(item)
             embedded = _embedded_objects(item._p)
             if text or embedded:
-                units.append(_unit("paragraph", None, text=text, embedded=embedded))
+                units.append(_unit("paragraph", None, text=text, embedded=embedded, address=f"body:{body_index[item._p]}"))
     pictures = []
     for paragraph in document.element.body.iter(docx_qn("w:p")):
         text = "".join(node.text or "" for node in paragraph.iter(docx_qn("w:t")))[:120]

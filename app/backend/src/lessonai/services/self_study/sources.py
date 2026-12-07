@@ -1,8 +1,11 @@
 """Import and resolve source documents (T10.1 #77).
 
 Files live under the per-user config dir (next to the task store), one folder per owner and source. The owner is the
-durable recovery owner, so a source is never readable from another profile. Import never marks a position `resolved`;
-`resolve` does, only after the identity, the position and the conditions have been confirmed by a person.
+durable recovery owner, so a source is never readable from another profile: ownership is the owner's own folder, not the
+id. The id belongs to the DOCUMENT (W8): the same file is the same `source_id` for every owner, and a unit or figure keeps
+its id (derived from the file's own structure) across imports and owners. A folder named by the id this module minted
+before W8 (bound to the owner) still opens and is reused when the same file comes again. Import never marks a position
+`resolved`; `resolve` does, only after the identity, the position and the conditions have been confirmed by a person.
 """
 import hashlib
 import io
@@ -41,8 +44,22 @@ class PositionUnresolved(ValueError):
     code = "source_position_unresolved"
 
 
+def _owner_key(owner):
+    return hashlib.sha256(owner.encode()).hexdigest()[:32]
+
+
 def _root(owner):
-    return Path(config_dir()) / "self_study_sources" / hashlib.sha256(owner.encode()).hexdigest()[:32]
+    return Path(config_dir()) / "self_study_sources" / _owner_key(owner)
+
+
+def document_source_id(digest):
+    """The id of a file: its SHA-256 and nothing else, so every owner who imports the same bytes names it the same."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"lessonai-source:{digest}"))
+
+
+def legacy_source_id(owner, digest):
+    """The id minted before W8 (bound to the owner). Only read: a folder with this name still opens and is reused."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"lessonai-source:{_owner_key(owner)}:{digest}"))
 
 
 def _folder(owner, source_id):
@@ -60,6 +77,33 @@ def _meta(owner, source_id):
 def stored_response(owner, source_id):
     """The import response as stored for this owner (what the person resolved included); SourceNotFound for another owner's or an unknown source."""
     return _meta(owner, source_id)["response"]
+
+
+def _document_id_or_none(value):
+    """`value` when it is a version 5 UUID (what every version of this module mints for a source), else None."""
+    try:
+        return value if isinstance(value, str) and uuid.UUID(value).version == 5 else None
+    except ValueError:
+        return None
+
+
+def stored_source(owner, source_id, digest=None):
+    """(source_id, response, fact_aliases) of a source of THIS owner, or SourceNotFound. The claimed `source_id` is looked up in the owner's own folder.
+    A claim of a backup made under another owner names an id that owner's folder does not have; then, and only then, the id the same file has
+    for this owner (document id, or the old owner-bound id) is tried, and only if it holds a file of the very digest the claim names."""
+    claimed = _document_id_or_none(source_id)
+    candidates = [source_id] if isinstance(source_id, str) else []
+    if claimed and isinstance(digest, str):
+        candidates += [document_source_id(digest), legacy_source_id(owner, digest)]
+    for candidate in dict.fromkeys(candidates):
+        try:
+            meta = _meta(owner, candidate)
+        except (SourceNotFound, ValueError):
+            continue
+        if candidate != source_id and meta["response"]["source"]["content_sha256"] != digest:
+            continue
+        return candidate, meta["response"], meta.get("fact_aliases", {})
+    raise SourceNotFound()
 
 
 def _write_meta(folder, meta):
@@ -139,9 +183,43 @@ EXTRACTION_VERSION = 1
 _LOCKS, _LOCKS_GUARD = defaultdict(threading.Lock), threading.Lock()
 
 
-def _lock_for(source_id):
+def _lock_for(owner, source_id):
+    """One lock per (owner, source): two owners who import the same file share an id but never wait for each other. A lock is only ever
+    asked for a source that exists for this owner or is being imported by them (never for an unknown, foreign or malformed id). Not released (backlog)."""
     with _LOCKS_GUARD:
-        return _LOCKS[source_id]
+        return _LOCKS[(_owner_key(owner), source_id)]
+
+
+def _unit_addresses(fmt, units):
+    """Where each unit sits in its file, as a string that depends on the file alone: DOCX the child of the body (given by the parser),
+    PDF the page, PPTX the slide, the kind and the order among that kind on the slide. Removes the parser's `address` from the units."""
+    counted, addresses = {}, []
+    for unit in units:
+        given = unit.pop("address", None)
+        if given:
+            addresses.append(given)
+            continue
+        page = unit["locator"]["index"]
+        key = (page, unit["kind"])
+        order = counted[key] = counted.get(key, -1) + 1
+        if fmt == "pdf_text":
+            addresses.append(f"page:{page}" if order == 0 else f"page:{page}:{order}")
+        else:
+            addresses.append(f"slide:{page}:{unit['kind']}:{order}")
+    return addresses
+
+
+def _figure_addresses(fmt, figures):
+    """DOCX: the order among all pictures (a page is only known after a render, which may be missing). PPTX and PDF: the slide or page, then the order on it."""
+    counted, addresses = {}, []
+    for number, figure in enumerate(figures):
+        if fmt == "docx":
+            addresses.append(f"figure:{number}")
+            continue
+        page = figure["page_index"]
+        order = counted[page] = counted.get(page, -1) + 1
+        addresses.append(f"{'slide' if fmt == 'pptx' else 'page'}:{page}:figure:{order}")
+    return addresses
 
 
 def _build(source_id, digest, fmt, display_name, content, assets, original_id=None, old_units=None, old_refs=None):
@@ -162,23 +240,39 @@ def _build(source_id, digest, fmt, display_name, content, assets, original_id=No
             document[number - 1].render(scale=PAGE_SCALE).to_pil().save(stream, "PNG")
             pages[number] = assets.add(stream.getvalue(), "image/png")
     references, fingerprints = [], {}
-    for figure in extracted["figures"]:
+    root = uuid.UUID(source_id)
+    for figure, address in zip(extracted["figures"], _figure_addresses(fmt, extracted["figures"])):
         data = figure["image"] or figure["crop_png"]
         crop = None
         if data and figure["box"]:
             crop = {"asset_id": assets.add(data, _image_media(data)), **figure["box"]}
-        ref_id = str(uuid.uuid4())
+        ref_id = str(uuid.uuid5(root, address))
         fingerprints[ref_id] = {"image_sha256": hashlib.sha256(figure["image"]).hexdigest() if figure["image"] else None}
         references.append({
             "ref_id": ref_id, "source_id": source_id, "original_sha256": digest, "figure_kind": figure["figure_kind"],
             "locator": figure["locator"], "candidates": [_candidate(digest, c, pages) for c in figure["candidates"]], "crop": crop, "page_asset_id": pages.get(figure["page_index"]),
             "condition_locators": [], "status": figure["status"], "reason": figure["reason"], "nearby_text": figure["nearby_text"],
         })
-    units = [{**unit, "unit_id": str(uuid.uuid4())} for unit in extracted["units"]]
+    units = [{**unit, "unit_id": str(uuid.uuid5(root, address))} for unit, address in zip(extracted["units"], _unit_addresses(fmt, extracted["units"]))]
     response = {"source": {"source_id": source_id, "content_sha256": digest, "format": fmt, "display_name": display_name,
                            "original_asset_id": original_id, "render_snapshot": snapshot},
                 "references": references, "units": units, "warnings": warnings + extracted["warnings"]}
     return response, extracted["page_count"], fingerprints
+
+
+def _looks_like(fmt, content):
+    """A cheap look at the first bytes, before any lock exists: Office files are zip archives, a PDF says so near its start."""
+    return b"%PDF" in content[:1024] if fmt == "pdf_text" else content[:4] == b"PK\x03\x04"
+
+
+def _import_id(owner, digest):
+    """The document id, unless this owner already holds this file under the old owner-bound id: then that folder is the source."""
+    document_id = document_source_id(digest)
+    if not (_folder(owner, document_id) / "meta.json").exists():
+        legacy = legacy_source_id(owner, digest)
+        if (_folder(owner, legacy) / "meta.json").exists():
+            return legacy
+    return document_id
 
 
 def import_source(owner, filename, content):
@@ -186,9 +280,11 @@ def import_source(owner, filename, content):
     if extension not in FORMATS:
         raise UnsupportedSource("Chỉ nhập được DOCX, PPTX hoặc PDF có lớp văn bản.")
     fmt, digest = FORMATS[extension], hashlib.sha256(content).hexdigest()
-    source_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"lessonai-source:{hashlib.sha256(owner.encode()).hexdigest()[:32]}:{digest}"))
+    if not _looks_like(fmt, content):
+        raise source_extract.SourceUnreadable(f"Không đọc được tệp {extension[1:].upper()}.")
+    source_id = _import_id(owner, digest)
     folder = _folder(owner, source_id)
-    with _lock_for(source_id):  # two imports of one file never extract or write at once
+    with _lock_for(owner, source_id):  # two imports of one file never extract or write at once
         if (folder / "meta.json").exists():  # same file again: the same source, with whatever the person already resolved
             meta = _meta(owner, source_id)
             if meta.get("extraction_version", 0) >= EXTRACTION_VERSION:
@@ -275,6 +371,20 @@ def _keeps_resolved(folder, old, new, old_fingerprint, new_fingerprint, source_f
             "page_asset_id": chosen.get("page_asset_id"), "candidate_id": chosen["candidate_id"]}
 
 
+def _link_fact_ids(aliases, old_units, new_units):
+    """`fact_aliases` (old id -> id now): what a lesson saved before this extraction names still leads to the same unit. Units are paired only when the
+    two lists line up (same count, kind and place); otherwise nothing is linked and an old id is found again only by an exact match of its content.
+    An alias made earlier is moved on to the newest id; an id that is live again is never an alias."""
+    linked = dict(aliases)
+    if len(old_units) == len(new_units) and all(o["kind"] == n["kind"] and o["locator"] == n["locator"] for o, n in zip(old_units, new_units)):
+        moved = {o["unit_id"]: n["unit_id"] for o, n in zip(old_units, new_units) if o["unit_id"] != n["unit_id"]}
+        linked = {old: moved.get(new, new) for old, new in linked.items()}
+        linked.update(moved)
+    for unit in new_units:
+        linked.pop(unit["unit_id"], None)
+    return linked
+
+
 def _reextract(owner, source_id, meta, content):
     """Extract a stored source again with the current code. All or nothing: any failure returns the stored source unchanged with a notice.
     Old assets (render snapshot, crops, pages) stay where they are: a Bài học that copied their ids keeps opening them."""
@@ -290,8 +400,13 @@ def _reextract(owner, source_id, meta, content):
         old_refs, new_refs = old["references"], response["references"]
         aligned = len(old_refs) == len(new_refs) and all(o["figure_kind"] == n["figure_kind"] and o["nearby_text"] == n["nearby_text"] for o, n in zip(old_refs, new_refs))
         claims, kept, refs, kept_fingerprints = {}, 0, [], {}
+        taken = {ref["ref_id"] for ref in old_refs}
         for at, new in enumerate(new_refs):
-            if not aligned:  # the two lists do not line up with each other: nothing is trusted
+            if not aligned:  # the two lists do not line up with each other: nothing is trusted, so no new figure takes the id of an old one
+                if new["ref_id"] in taken:
+                    renamed = str(uuid.uuid4())
+                    fingerprints[renamed] = fingerprints.pop(new["ref_id"])
+                    new = {**new, "ref_id": renamed}
                 refs.append(new)
                 kept_fingerprints[new["ref_id"]] = fingerprints[new["ref_id"]]
                 continue
@@ -311,14 +426,13 @@ def _reextract(owner, source_id, meta, content):
                 new = {**new, "reason": f'{REEXTRACT_NOTE} {new["reason"] or ""}'.strip()}
             refs.append(new)
         response["references"] = refs
-        if len(old["units"]) == len(response["units"]) and all(o["kind"] == n["kind"] for o, n in zip(old["units"], response["units"])):
-            response["units"] = [{**n, "unit_id": o["unit_id"]} for o, n in zip(old["units"], response["units"])]  # the same text keeps its identity
+        aliases = _link_fact_ids(meta.get("fact_aliases", {}), old["units"], response["units"])
         review = sum(1 for ref in old_refs if ref["status"] == "resolved") - kept
         response["warnings"] = [*response["warnings"], f"source_reextracted: Nguồn được trích xuất lại (bản {meta.get('extraction_version', 0)} → {EXTRACTION_VERSION}): "
                                 f"{kept} hình đã đối chiếu được giữ nguyên, {review} hình cần đối chiếu lại. Bài học đã tạo không bị đổi."]
         previous_runs = [*meta.get("previous_extractions", []), {"version": meta.get("extraction_version", 0), "render_snapshot": source["render_snapshot"]}]
         _write_meta(folder, {"response": response, "assets": assets.index, "page_count": page_count, "claims": claims, "fingerprints": kept_fingerprints,
-                             "extraction_version": EXTRACTION_VERSION, "previous_extractions": previous_runs})
+                             "extraction_version": EXTRACTION_VERSION, "previous_extractions": previous_runs, "fact_aliases": aliases})
         return response
     except Exception as error:  # zero-fallback: the stored source stays exactly as it was
         assets.discard()
@@ -381,7 +495,8 @@ def resolve(owner, source_id, request):
     """Validate the person's choice; `resolved` only with a known identity, a valid position and conditions confirmed or linked.
     Read, change and write meta.json under the source's lock: two answers at once never overwrite each other."""
     uuid.UUID(source_id)
-    with _lock_for(source_id):
+    _meta(owner, source_id)  # the source must exist for THIS owner before any lock does: an unknown, foreign or malformed id never makes one
+    with _lock_for(owner, source_id):
         return _resolve_locked(owner, source_id, request)
 
 

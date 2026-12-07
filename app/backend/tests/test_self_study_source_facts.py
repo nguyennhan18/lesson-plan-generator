@@ -131,9 +131,10 @@ def test_a_fact_of_another_owners_source_or_of_an_unknown_source_is_rejected():
     mine = source_facts.facts_of_response(imported(OWNER))
     with pytest.raises(source_facts.FactRejected):
         source_facts.verify_facts(OTHER, mine)  # OTHER has not imported this file: it is not in OTHER's folder
-    imported(OTHER)  # even after importing the same file, OTHER's source id differs from OWNER's
+    imported(OTHER)  # W8: the id belongs to the file, so once OTHER holds the same file these facts are OTHER's to use too (test_self_study_source_identity.py)
+    assert source_facts.verify_facts(OTHER, mine) == mine
     with pytest.raises(source_facts.FactRejected):
-        source_facts.verify_facts(OTHER, mine)
+        source_facts.verify_facts("owner-c", mine)  # an owner who never imported it still has nothing
 
 
 def test_a_pending_item_cannot_be_smuggled_in_as_a_fact():
@@ -242,11 +243,10 @@ def test_an_outline_task_accepts_facts_of_the_callers_own_source_and_keeps_them(
 
 
 def test_a_tampered_or_foreign_fact_is_refused_with_the_existing_error_code_and_creates_no_task():
-    mine, theirs = enrolled(), enrolled()
+    mine, stranger = enrolled(), enrolled()
     facts = facts_for(mine)
-    facts_for(theirs)
     tampered = [{**facts[0], "text": "nội dung khác"}]
-    for client, sent in ((mine, tampered), (theirs, facts)):  # `theirs` imported the same file but under another owner: other source id
+    for client, sent in ((mine, tampered), (stranger, facts)):  # `stranger` never imported the file: no source of theirs, whatever the ids say
         reply = client.post(f"{BASE}/tasks", json=outline_body(sent))
         assert reply.status_code == 422 and reply.json()["detail"]["code"] == "invalid_request", reply.text
         assert client.get(f"{BASE}/tasks").json()["items"] == []

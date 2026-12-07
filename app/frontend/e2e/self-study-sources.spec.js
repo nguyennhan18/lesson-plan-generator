@@ -148,14 +148,15 @@ test('chữ nguồn chưa rõ phải được sửa theo nguồn trước khi v�
 
 // #95: a source stored before re-extraction existed is extracted again when the same file is imported. A Bài học that
 // already copied the old snapshot/crop ids must keep opening the same document, page and picture in Learn.
-// Every case of a run shares one config dir (and owners differ per case), so the stored source is found by the id the server returned.
-function storedSource(sourceId) {
+// Every case of a run shares one config dir and owners differ per case. Since W8 the same file has the same source id for every owner, so the folder is found
+// by the id AND by the original-file asset id the server returned: that one is minted per owner and import, so exactly one folder of the run has it.
+function storedSource(sourceId, originalAssetId) {
   const dir = process.env.LESSONAI_CONFIG_DIR;
   if (!dir) throw new Error('Chạy E2E với LESSONAI_CONFIG_DIR="$(mktemp -d)" (AGENTS.md mục 6): ca này sửa meta.json của nguồn trong thư mục cấu hình của lượt chạy.');
   const found = [];
   const walk = folder => { for (const entry of fs.readdirSync(folder, { withFileTypes: true })) { const full = path.join(folder, entry.name); if (entry.isDirectory()) walk(full); else if (entry.name === 'meta.json') found.push(full); } };
   walk(path.join(dir, 'self_study_sources'));
-  const [file, ...others] = found.filter(entry => path.basename(path.dirname(entry)) === sourceId);
+  const [file, ...others] = found.filter(entry => path.basename(path.dirname(entry)) === sourceId && JSON.parse(fs.readFileSync(entry, 'utf8')).response.source.original_asset_id === originalAssetId);
   expect(file, `meta.json của nguồn ${sourceId}`).toBeTruthy();
   expect(others).toEqual([]);
   return file;
@@ -214,7 +215,8 @@ test('nguồn được trích xuất lại: Bài học đã gắn hình vẫn m�
   const sources = page.getByRole('region', { name: 'Nguồn tài liệu' });
   const first = page.waitForResponse(response => /\/api\/v1\/self-study\/sources$/.test(response.url()) && response.request().method() === 'POST');
   await sources.getByLabel('Chọn tệp nguồn').setInputFiles(docxWithSamePageTwins());
-  const sourceId = (await (await first).json()).source.source_id;
+  const firstImport = (await (await first).json()).source;
+  const sourceId = firstImport.source_id;
   const imported = sources.getByLabel('Nguồn nguon-hai-hinh-cung-trang.docx');
   const cards = imported.getByRole('listitem', { name: /^Hình / }).filter({ hasText: 'cần đối chiếu nguồn' });
   await expect(cards).toHaveCount(2);
@@ -233,7 +235,7 @@ test('nguồn được trích xuất lại: Bài học đã gắn hình vẫn m�
   await before.learn.getByRole('button', { name: 'Về workspace' }).click();
 
   // The source on disk looks like one stored before #95: no extraction_version, no figure fingerprints.
-  const metaFile = storedSource(sourceId);
+  const metaFile = storedSource(sourceId, firstImport.original_asset_id);
   const stored = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
   const oldSnapshot = stored.response.source.render_snapshot.asset_id;
   expect(oldSnapshot).toBeTruthy();
