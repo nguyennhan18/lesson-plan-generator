@@ -3,7 +3,7 @@ import { allowRecovery } from './recovery.js';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { docxWithRepeatedPicture, docxWithSamePageTwins, pptxWithChart } from './sourceFiles.js';
+import { docxWithRepeatedPicture, docxWithSamePageTwins, docxWithScripts, pptxWithChart } from './sourceFiles.js';
 
 // T10.2 #72: from import to Learn. Real backend + browser; no LLM (test provider). The files are synthetic: the real
 // teacher DOCX/PDF samples are MISSING and recorded as such in PROGRESS.md.
@@ -144,6 +144,43 @@ test('chữ nguồn chưa rõ phải được sửa theo nguồn trước khi v�
   await units.first().getByLabel(/^Thêm đoạn .* vào Cảnh/).selectOption({ index: 1 });
   await units.first().getByRole('button', { name: /^Thêm đoạn/ }).click();
   await expect(page.getByRole('region', { name: 'Cảnh học' }).getByLabel(/^Nội dung \d+ của Cảnh/).last()).toHaveValue(/Đồ thị hàm số y = x\^2 - 1/);
+});
+
+// W10 (B1): Word's x² and u₁ reach the source panel as clear text with their exponent and index, and Learn shows them as written in the document.
+test('số mũ và chỉ số dưới của DOCX: đọc rõ, thêm vào Cảnh, Learn hiển thị đúng như tài liệu (W10)', async ({ page }) => {
+  await lessonWithScenes(page);
+  const sources = page.getByRole('region', { name: 'Nguồn tài liệu' });
+  const imported = page.waitForResponse(response => /\/api\/v1\/self-study\/sources$/.test(response.url()) && response.request().method() === 'POST');
+  await sources.getByLabel('Chọn tệp nguồn').setInputFiles(docxWithScripts());
+  const body = await (await imported).json();
+  expect(body.units.map(unit => [unit.text, unit.status])).toEqual([['Cho hàm số y = x$^{2}$ + 1.', 'clear'], ['Số hạng u$_{1}$ = 3.', 'clear']]);
+  const units = sources.getByRole('listitem', { name: /^Đoạn nguồn/ });
+  await expect(units).toHaveCount(2);
+  for (const at of [0, 1]) {
+    await expect(units.nth(at)).toContainText('Đọc rõ');
+    await units.nth(at).getByLabel(/^Thêm đoạn .* vào Cảnh/).selectOption({ index: 1 });
+    await units.nth(at).getByRole('button', { name: /^Thêm đoạn/ }).click();
+  }
+  await expect(page.getByRole('region', { name: 'Cảnh học' }).getByLabel(/^Nội dung \d+ của Cảnh/).last()).toHaveValue('Số hạng u$_{1}$ = 3.');
+  await page.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Học', exact: true }).click();
+  const learn = page.getByLabel('Học', { exact: true });
+  // each block is one step of Learn: walk to it, then read what is drawn
+  const middles = {};
+  for (const [lead, script, tex] of [['Cho hàm số y = x', '2', '^{2}'], ['Số hạng u', '1', '_{1}']]) {
+    const paragraph = learn.locator('p', { hasText: lead });
+    for (let step = 0; step < 20 && !(await paragraph.isVisible()); step += 1) await learn.getByRole('button', { name: 'Tiếp' }).click();
+    await expect(paragraph).toBeVisible();
+    await expect(paragraph.locator('.katex-html .msupsub')).toHaveText(script); // drawn raised or lowered by KaTeX, not as a plain digit
+    await expect(paragraph.locator('.katex-mathml annotation')).toHaveText(tex);
+    expect(await paragraph.textContent()).not.toContain('$'); // no source marker leaks onto the page
+    const [glyph, base] = [await paragraph.locator('.msupsub').getByText(script, { exact: true }).boundingBox(), await paragraph.boundingBox()];
+    middles[tex] = (glyph.y + glyph.height / 2) - (base.y + base.height / 2);
+  }
+  expect(middles['^{2}']).toBeLessThan(0); // the exponent sits above the middle of its line
+  expect(middles['_{1}']).toBeGreaterThan(0); // the index sits below it
 });
 
 // #95: a source stored before re-extraction existed is extracted again when the same file is imported. A Bài học that

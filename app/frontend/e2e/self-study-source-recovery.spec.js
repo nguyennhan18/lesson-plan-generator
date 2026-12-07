@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { allowRecovery } from './recovery.js';
-import { docxWithRepeatedPicture } from './sourceFiles.js';
+import { docxWithRepeatedPicture, docxWithScripts } from './sourceFiles.js';
 
 // W9 (B3): a Mục whose source facts the server no longer takes. Real browser + real backend, test provider (no model call), synthetic DOCX.
 // The server's stored source is changed on disk the way a re-extraction or an older store would leave it (like #95's test); the browser does the rest.
@@ -82,7 +82,7 @@ const createdTask = page => page.waitForResponse(response => new URL(response.ur
 const saved = page => expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
 
 // Dàn ý from the source: Mục 1 is the goal, Mục 2 and 3 each cite one paragraph of the file. Outline confirmed and saved.
-async function confirmedLessonFromSource(page, title) {
+async function confirmedLessonFromSource(page, title, file = docxWithRepeatedPicture()) {
   await page.goto('/');
   await page.getByRole('button', { name: 'Soạn Dàn ý tự học' }).click();
   await page.getByRole('button', { name: 'Bài học mới' }).click();
@@ -93,13 +93,13 @@ async function confirmedLessonFromSource(page, title) {
   const panel = page.getByRole('region', { name: 'Tạo Dàn ý bằng AI' });
   await allowRecovery(page);
   const imported = importedSource(page);
-  await panel.getByLabel('Chọn tài liệu nguồn cho Dàn ý').setInputFiles(docxWithRepeatedPicture());
+  await panel.getByLabel('Chọn tài liệu nguồn cho Dàn ý').setInputFiles(file);
   const { source } = await (await imported).json();
-  await expect(panel.getByLabel(`Dữ kiện từ ${FILE}`)).toBeVisible();
+  await expect(panel.getByLabel(`Dữ kiện từ ${file.name}`)).toBeVisible();
   await panel.getByRole('button', { name: 'Xem số lượt dự kiến' }).click();
   await panel.getByRole('button', { name: 'Xác nhận và tạo Dàn ý' }).click();
   await panel.getByRole('button', { name: 'Áp dụng Dàn ý AI' }).click({ timeout: 15000 });
-  await expect(page.getByLabel('Nguồn của Mục 3')).toContainText(FILE);
+  await expect(page.getByLabel('Nguồn của Mục 3')).toContainText(file.name);
   await page.getByRole('button', { name: 'Xác nhận Dàn ý' }).click();
   await expect(page.getByText('Dàn ý đã xác nhận', { exact: true })).toBeVisible();
   await saved(page);
@@ -309,4 +309,59 @@ test('khôi phục: gói sao lưu mang id mới gặp kho nguồn id cũ của o
     await other.close();
     fs.rmSync(backup, { force: true });
   }
+});
+
+// W10 (B1): version 1 of the extractor read Word's x² as "x2". What it stored is rebuilt here exactly (the backend test reproduces version 1 by
+// turning the new run reading off and gets the same strings): the browser receives it and the server's meta.json holds it with extraction_version 1.
+const flattened = text => text.replace(/\$[\^_]\{([^}]*)\}\$/g, '$1');
+
+async function servedByVersionOne(route) {
+  const response = await route.fetch();
+  const body = await response.json();
+  expect(body.units.map(unit => unit.text)).toEqual(['Cho hàm số y = x$^{2}$ + 1.', 'Số hạng u$_{1}$ = 3.']); // what version 2 reads
+  const file = path.join(storedFolder(body.source.source_id, body.source.original_asset_id), 'meta.json');
+  const meta = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (const unit of [...meta.response.units, ...body.units]) unit.text = flattened(unit.text);
+  meta.extraction_version = 1;
+  fs.writeFileSync(file, JSON.stringify(meta));
+  await route.fulfill({ response, json: body });
+}
+
+test('nguồn lưu bởi bản trích xuất 1 (x2) được trích xuất lại bằng bản 2: chữ cũ cạnh số mũ thật, chỉ ghi khi chấp nhận; Cảnh nhận chữ mới, Mục chưa cập nhật nêu lý do (W10)', async ({ page }) => {
+  await page.route(/\/api\/v1\/self-study\/sources$/, servedByVersionOne, { times: 1 });
+  await confirmedLessonFromSource(page, 'Số mũ sau khi trích xuất lại', docxWithScripts());
+  const before = await storedItems(page);
+  expect(before.items.map(item => item.refs.map(ref => ref.text))).toEqual([[], ['Cho hàm số y = x2 + 1.'], ['Số hạng u1 = 3.']]);
+
+  await page.getByRole('button', { name: 'Sửa tiếp' }).click();
+  const region = page.getByRole('region', { name: 'Dữ kiện đã gắn vào Mục 2' });
+  const reimported = importedSource(page);
+  await region.getByLabel(/^Cập nhật dữ kiện từ nguồn/).setInputFiles(docxWithScripts()); // the same file again: the server extracts it with version 2
+  const again = await (await reimported).json();
+  expect(again.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/^source_reextracted: Nguồn được trích xuất lại \(bản 1 → 2\)/)]));
+  expect(again.units.map(unit => unit.unit_id)).toEqual(before.items.slice(1).map(item => item.refs[0].id)); // the same facts, by id
+  const row = region.getByRole('listitem', { name: 'Dữ kiện: Cho hàm số y = x2 + 1.' });
+  await expect(row).toContainText('Chữ cũ: Cho hàm số y = x2 + 1.');
+  await expect(row).toContainText('Chữ mới: Cho hàm số y = x$^{2}$ + 1.');
+  await expect(region.getByRole('button', { name: 'Áp dụng lựa chọn cho Mục 2' })).toBeDisabled(); // nothing is accepted for the person
+  expect((await storedItems(page)).items).toEqual(before.items); // looking wrote nothing
+  await row.getByLabel('Chấp nhận chữ mới').check();
+  await region.getByRole('button', { name: 'Áp dụng lựa chọn cho Mục 2' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã cập nhật dữ kiện của Mục 2' })).toBeVisible();
+  await saved(page);
+  const after = await storedItems(page);
+  expect(after.items[1].refs).toEqual([{ id: before.items[1].refs[0].id, source_id: before.items[1].refs[0].source_id, text: 'Cho hàm số y = x$^{2}$ + 1.' }]);
+  expect(after.items[2]).toEqual(before.items[2]); // Mục 3 was not updated by the person, so it keeps the old text
+
+  await page.getByRole('button', { name: 'Xác nhận Dàn ý' }).click();
+  await expect(page.getByText('Dàn ý đã xác nhận', { exact: true })).toBeVisible();
+  await saved(page);
+  const { scenes, task, request } = await requestScenes(page);
+  expect(request.source_facts.map(fact => fact.text)).toEqual(['Cho hàm số y = x$^{2}$ + 1.', 'Số hạng u1 = 3.']); // what the browser sends
+  expect(task.targets[0].source_facts.map(fact => fact.text)).toEqual(['Cho hàm số y = x$^{2}$ + 1.']); // what the server passes on to the model
+  expect(task.targets[0].rejected_items).toEqual([expect.objectContaining({ code: 'fact_changed', item_id: request.item_ids[2], fact_id: before.items[2].refs[0].id, replacement_fact_id: before.items[2].refs[0].id })]);
+  const refused = scenes.getByRole('group', { name: 'Mục chưa dựng Cảnh vì dữ kiện nguồn' });
+  await expect(refused).toContainText('Mục từ nguồn: Số hạng u1 = 3.');
+  await expect(refused).toContainText('fact_changed');
+  await expect(refused).not.toContainText('Mục từ nguồn: Cho hàm số');
 });

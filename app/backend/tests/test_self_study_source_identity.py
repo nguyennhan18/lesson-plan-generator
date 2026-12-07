@@ -94,8 +94,8 @@ def resolve_figure(owner, body):
 
 
 def reextract_with(monkeypatch, change=None):
-    """The next import of a stored source extracts it again (version 2), optionally with `change(extracted)` applied to what the parser found."""
-    monkeypatch.setattr(sources, "EXTRACTION_VERSION", 2)
+    """The next import of a stored source extracts it again (the next version), optionally with `change(extracted)` applied to what the parser found."""
+    monkeypatch.setattr(sources, "EXTRACTION_VERSION", sources.EXTRACTION_VERSION + 1)  # one past whatever the stored source has, also after W10's bump to 2
     if change:
         original = sources._extract
 

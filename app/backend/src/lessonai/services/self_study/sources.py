@@ -179,7 +179,8 @@ def _extract(content, fmt, warnings):
 
 
 # Bump when extraction changes what a source yields (the same file then gets extracted again, see `_reextract`).
-EXTRACTION_VERSION = 1
+# 2 (W10): DOCX/PPTX runs keep their superscript and subscript (`x$^{2}$`), a PDF page whose text layer flattened them is unclear.
+EXTRACTION_VERSION = 2
 _LOCKS, _LOCKS_GUARD = defaultdict(threading.Lock), threading.Lock()
 
 

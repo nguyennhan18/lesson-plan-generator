@@ -318,6 +318,46 @@ def omml_to_latex(node: etree._Element) -> str:
 
 W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 A_NS = 'http://schemas.openxmlformats.org/drawingml/2006/main'
+SCRIPT_MARKS = {'superscript': '^', 'subscript': '_'}
+
+
+# Characters LaTeX would read as markup, written so KaTeX shows the character itself; never a bare `$`, which would end the span early.
+SCRIPT_ESCAPES = str.maketrans({'\\': r'\backslash{}', '{': r'\{', '}': r'\}', '_': r'\_', '%': r'\%', '#': r'\#', '&': r'\&',
+                                '^': r'\char94{}', '~': r'\char126{}', '$': r'\char36{}'})
+
+
+class _Script(tuple):
+    """(mark, text) of a raised or lowered run, waiting to be joined with its neighbours by `_joined`."""
+
+
+def _pieces(part):
+    """A script without its outer spaces (they stay plain text, where a reader sees them); a blank script is just its spaces."""
+    if not isinstance(part, _Script):
+        return [part]
+    mark, text = part
+    core = text.strip()
+    if not core:
+        return [text]
+    return [text[:len(text) - len(text.lstrip())], _Script((mark, core.translate(SCRIPT_ESCAPES))), text[len(text.rstrip()):]]
+
+
+def _joined(parts):
+    """The text of a paragraph whose parts are strings or `_Script`. A stretch of adjacent scripts becomes ONE `$...$` (two spans in a row
+    would read as the display marker `$$`): runs of the same mark share a group, `{}` puts the next group beside it as the document shows it.
+    Nothing else is inferred: no base is attached, no formula is rebuilt."""
+    out, stretch = [], []
+    for part in [piece for item in parts for piece in _pieces(item) if piece] + ['']:
+        if isinstance(part, _Script):
+            if stretch and stretch[-1][0] == part[0]:
+                stretch[-1] = (part[0], stretch[-1][1] + part[1])
+            else:
+                stretch.append(tuple(part))
+            continue
+        if stretch:
+            out.append('$' + '{}'.join(mark + '{' + text + '}' for mark, text in stretch) + '$')
+            stretch = []
+        out.append(part)
+    return ''.join(out)
 
 
 def extract_docx_paragraph_text(p_elem: Any) -> str:
@@ -338,9 +378,13 @@ def extract_docx_paragraph_text(p_elem: Any) -> str:
             ns = qname.namespace
 
             if tag == 'r' and (ns == W_NS or 'wordprocessingml' in str(ns)):
-                for t in child.findall(f'{{{W_NS}}}t'):
-                    if t.text:
-                        parts.append(t.text)
+                align = child.find(f'{{{W_NS}}}rPr/{{{W_NS}}}vertAlign')
+                text = ''.join(t.text for t in child.findall(f'{{{W_NS}}}t') if t.text)
+                mark = SCRIPT_MARKS.get(align.get(f'{{{W_NS}}}val') if align is not None else None)
+                if mark:
+                    parts.append(_Script((mark, text)))
+                elif text:
+                    parts.append(text)
             elif tag == 'hyperlink':
                 _traverse(child)
             elif tag == 'oMath' and ns == M:
@@ -378,7 +422,17 @@ def extract_docx_paragraph_text(p_elem: Any) -> str:
                 parts.append('\t')
 
     _traverse(p_elem)
-    return ''.join(parts)
+    return _joined(parts)
+
+
+def _baseline_mark(run_properties):
+    """PowerPoint raises or lowers a run by `baseline` (thousandths of a percent of the font size): above 0 is superscript, below is subscript."""
+    value = run_properties.get('baseline', '0') if run_properties is not None else '0'
+    try:
+        baseline = float(value[:-1]) if value.endswith('%') else int(value)  # Strict OOXML writes a percentage such as "30%"
+    except ValueError:
+        return None
+    return '^' if baseline > 0 else '_' if baseline < 0 else None
 
 
 def extract_pptx_paragraph_text(p_elem: Any) -> str:
@@ -396,8 +450,12 @@ def extract_pptx_paragraph_text(p_elem: Any) -> str:
 
         if tag == 'r' and (ns == A_NS or 'drawingml' in str(ns)):
             t = child.find(f'{{{A_NS}}}t')
-            if t is not None and t.text:
-                parts.append(t.text)
+            text = t.text if t is not None and t.text else ''
+            mark = _baseline_mark(child.find(f'{{{A_NS}}}rPr'))
+            if mark:
+                parts.append(_Script((mark, text)))
+            elif text:
+                parts.append(text)
         elif tag == 'br':
             parts.append('\n')
         elif tag in {'m', 'oMath'}:
@@ -421,5 +479,4 @@ def extract_pptx_paragraph_text(p_elem: Any) -> str:
                         if raw:
                             parts.append(f' {raw} ')
 
-    return ''.join(parts)
-
+    return _joined(parts)

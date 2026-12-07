@@ -5,6 +5,7 @@ returned as `needs_location_review` with its candidates, and one whose condition
 `needs_condition_review`. Nothing leaves this module as `resolved`; a person confirms position (services/self_study/sources).
 Text comes from the existing DOCX/PPTX parsers (OMML -> LaTeX included). No LLM, no OCR.
 """
+import ctypes
 import hashlib
 import io
 import unicodedata
@@ -290,6 +291,49 @@ def _inline_picture_count(page, textpage, width, height):
     return sum(1 for count in seen.values() if count < DECORATION_REPEATS)
 
 
+# A PDF writer draws an exponent or an index as a smaller glyph raised or lowered on its line; the text layer keeps only the characters
+# ("x2"), so such a page must not read as clear. Two neighbouring characters (blanks and pdfium's inserted breaks aside) mark a flattened
+# script when, measured along the first one's own text direction, the second continues the line forward, sits off its baseline and is
+# drawn smaller. Size and direction come from each character's matrix, so `1 Tf` with the size in `Tm` (as Word and TeX write it) and
+# upright or rotated text are measured the same way. Measured on synthetic content streams and on LibreOffice's export of Word
+# superscript/subscript (an index there is lowered by ~0.09 em only).
+SCRIPT_SMALLER = 0.85       # the smaller glyph is at most this share of the other's size
+SCRIPT_SHIFT = (0.05, 0.8)  # its baseline is off by this share of the larger size: less is the same baseline, more is another line
+SCRIPT_REACH = 1.5          # of the larger size: how far forward the next glyph may start and still continue the same run of text
+PDF_SCRIPT_NOTE = ("Trang có chữ nhỏ nâng lên hoặc hạ xuống trong dòng (số mũ, chỉ số dưới hoặc công thức) mà lớp văn bản đã làm phẳng thành chữ thường; "
+                   "hãy đối chiếu với trang gốc.")
+
+
+def _glyphs(textpage):
+    """(origin, size, along, across) of each non-blank character in reading order: `along` and `across` are the unit vectors of its text line."""
+    glyphs = []
+    for index in range(textpage.count_chars()):
+        if chr(pdfium_raw.FPDFText_GetUnicode(textpage.raw, index)).isspace():
+            continue
+        matrix, x, y = pdfium_raw.FS_MATRIX(), ctypes.c_double(), ctypes.c_double()
+        scale = abs(matrix.a * matrix.d - matrix.b * matrix.c) ** 0.5 if pdfium_raw.FPDFText_GetMatrix(textpage.raw, index, matrix) else 0
+        if not scale or not pdfium_raw.FPDFText_GetCharOrigin(textpage.raw, index, x, y):
+            glyphs.append(None)
+            continue
+        glyphs.append(((x.value, y.value), pdfium_raw.FPDFText_GetFontSize(textpage.raw, index) * scale,
+                       (matrix.a / scale, matrix.b / scale), (matrix.c / scale, matrix.d / scale)))
+    return glyphs
+
+
+def _flattened_scripts(textpage):
+    glyphs = _glyphs(textpage)
+    for before, after in zip(glyphs, glyphs[1:]):
+        if before is None or after is None:
+            continue
+        (origin, size, along, across), larger = before, max(before[1], after[1])
+        delta = (after[0][0] - origin[0], after[0][1] - origin[1])
+        forward, rise = delta[0] * along[0] + delta[1] * along[1], delta[0] * across[0] + delta[1] * across[1]
+        if (min(size, after[1]) <= SCRIPT_SMALLER * larger and SCRIPT_SHIFT[0] * larger <= abs(rise) <= SCRIPT_SHIFT[1] * larger
+                and 0 < forward <= SCRIPT_REACH * larger):
+            return True
+    return False
+
+
 def extract_pdf(content):
     try:
         pdf = pdfium.PdfDocument(content)
@@ -302,7 +346,9 @@ def extract_pdf(content):
         width, height = page.get_size()
         if text:
             any_text = True
-            units.append(_unit("paragraph", locator, text=text, embedded=_inline_picture_count(page, page.get_textpage(), width, height), note=PDF_FORMULA_NOTE))
+            textpage = page.get_textpage()
+            notes = [note for found, note in ((_flattened_scripts(textpage), PDF_SCRIPT_NOTE), (_inline_picture_count(page, textpage, width, height), PDF_FORMULA_NOTE)) if found]
+            units.append(_unit("paragraph", locator, text=text, embedded=len(notes), note=" ".join(notes)))
         for obj in page.get_objects(filter=[pdfium_raw.FPDF_PAGEOBJ_IMAGE]):
             left, bottom, right, top = obj.get_bounds()
             stream = io.BytesIO()
