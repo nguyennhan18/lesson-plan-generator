@@ -143,6 +143,7 @@ Lý do **P1 trước P2**: W10 tăng `EXTRACTION_VERSION`, nên mọi nguồn đ
 - AC4b (đường tiếp tục): Retry tác vụ `source_changed` kiểm lại dữ kiện của mọi bước chưa xong **trước khi** đưa bước về `pending`; còn bước không khớp thì từ chối `409 source_changed` với lời nêu mã và hướng xử lý (Hủy tác vụ, cập nhật nguồn rồi tạo yêu cầu mới), tác vụ giữ nguyên, không vòng lặp. Khớp lại (ví dụ đã đối chiếu lại hình, hoặc lỗi dựng trang đã hết) thì Retry chạy tiếp. UI hiện lời giải thích riêng cho `source_changed`.
 - AC4c (tương thích): tác vụ cũ với `pause_reason` cũ, tác vụ không có `source_facts` chạy như trước; cột `pause_reason` không có ràng buộc nên không cần migration; hợp đồng chỉ thêm một giá trị enum.
 - AC5: quy tắc ghép hình của #95 không đổi (test hiện có xanh); backlog có "đối chiếu riêng từng hình".
+- **Thực hiện (S5.1a, `acc2858`, 2026-12-08).** AC1–AC5, AC4b, AC4c xong; bằng chứng, đột biến (14/17 bị bắt, 3 tương đương; E2E 4/4) và hạn chế ở Update Log và "Hạn chế của S5.1a" của PROGRESS. `AGENTS.md` §10 dời sang S5.1b vì giới hạn 15 tệp.
 
 **W10.2 · S5.1b — chữ quanh hình và định dạng DOCX (sau S5.1a).**
 - AC6: `nearby_text` DOCX bằng đúng văn bản của đoạn qua `_get_docx_paragraph_text` (OMML, số mũ), không cắt; đoạn `unclear` hoặc có đối tượng nhúng cho `None`. PDF luôn `None`. Thiếu `nearby_text` không làm hình trông như "không có điều kiện": hình vẫn chỉ thành dữ kiện khi người dùng đã xác nhận điều kiện; cách prompt và UI trình bày việc thiếu chữ quanh hình phải được kiểm.
@@ -191,7 +192,7 @@ Một phiên = một gói = một nhóm commit theo chủ đề. Mỗi phiên b�
 | S3 ✅ | W8 | ≤ 8 (thực tế 8: 4 mã nguồn, 3 test Python, 1 E2E) | S1, S2 |
 | S4 ✅ | W9 | ≤ 10 mã và test, thực tế 7 (4 mã sửa, 1 thành phần mới, 1 test Node, 1 E2E) cộng 4 tài liệu | S3 |
 | S5 ✅ | W10 | ≤ 10 mã và test, thực tế 10 (3 mã, 4 test Python, 3 tệp E2E) cộng 5 tài liệu | S3, S4 |
-| S5.1a | W10.1 | ≤ 15 tệp kể cả tài liệu | S5 |
+| S5.1a ✅ | W10.1 | ≤ 15 tệp kể cả tài liệu, thực tế 15 | S5 |
 | S5.1b | W10.2 | ≤ 15 tệp kể cả tài liệu | S5.1a |
 | S6 | W11 | ≤ 8 | S5.1b |
 | S7 | W12 | báo cáo + (nếu AC2 bật) mã | S1–S6 |
