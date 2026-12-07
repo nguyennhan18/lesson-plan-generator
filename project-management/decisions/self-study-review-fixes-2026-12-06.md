@@ -117,6 +117,8 @@ Lý do **P1 trước P2**: W10 tăng `EXTRACTION_VERSION`, nên mọi nguồn đ
 - AC4: một Mục bị từ chối không chặn các Mục khác trong cùng Bài học; UI nêu rõ Mục nào và vì sao.
 - AC5: Cảnh, lịch sử và Xác nhận chuyên môn của nội dung cũ không bị đổi âm thầm khi dữ kiện đổi; thay đổi nào làm mất hiệu lực xác nhận thì hiện lý do.
 
+- **Thực hiện (S4, `a5e59ca`, 2026-12-07).** AC1–AC5 xong, kèm kiểm thử khôi phục gói id mới gặp kho nguồn id cũ (điều chỉnh 2026-12-06) bằng E2E thật. Quyết định thiết kế: đổi nguồn của một Mục **không** đụng Cảnh; xác nhận chuyên môn của Cảnh vẫn hợp lệ vì dấu vân tay Cảnh chỉ phủ tiêu đề, giai đoạn và khối, không phủ `source_refs` của Mục. Mất hiệu lực xảy ra duy nhất khi "Tạo lại" thay một Cảnh: UI báo trước xác nhận và đáp án giáo viên đã duyệt sẽ bị thu hồi (vào lịch sử duyệt). Chi tiết, đột biến và hạn chế ở Update Log của PROGRESS và "Ghi chú từ S4" của bản bàn giao.
+
 ### P2 — trích xuất công thức (W10)
 
 **W10 · B1.**
@@ -165,7 +167,7 @@ Một phiên = một gói = một nhóm commit theo chủ đề. Mỗi phiên b�
 | S2 | W4, W5, W6, W7 | ≤ 11 | — (độc lập S1) |
 | S2.1 | `get_store` tạo một lần (phát hiện ở S2) | ≤ 5 | S2 |
 | S3 ✅ | W8 | ≤ 8 (thực tế 8: 4 mã nguồn, 3 test Python, 1 E2E) | S1, S2 |
-| S4 | W9 | ≤ 10 | S3 |
+| S4 ✅ | W9 | ≤ 10 (thực tế 10: 4 mã sửa, 1 thành phần mới, 1 test Node, 1 E2E, PROGRESS, bàn giao, kế hoạch) | S3 |
 | S5 | W10 | ≤ 10 | S3, S4 |
 | S6 | W11 | ≤ 8 | S5 |
 | S7 | W12 | báo cáo + (nếu AC2 bật) mã | S1–S6 |

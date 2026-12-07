@@ -8,7 +8,7 @@ Kế hoạch đầy đủ, bằng chứng từng finding, Acceptance Criteria t�
 
 - Final Code Review đã xong (tuần tự, không subagent, không worktree, không gọi LLM thật). Tái hiện được B1, B2, B5 và R1 bằng probe cục bộ; B3, B4, B6, B8, R5 xác định bằng đọc mã và giới hạn đã ghi của #82/#86/#84.
 - Chủ dự án đã duyệt Q1–Q8 và bốn điều chỉnh ngày 2026-12-06 (trần sao lưu, chặn câu khi nhiễu được chứng minh đúng, kiểm thử UUID cũ sang owner mới, W12 phải sửa nếu có mất dữ liệu thật).
-- **S1 (W1–W3) đã triển khai ngày 2026-12-06** trên `feature/self-study-mvp`: `90c98ae` (W2), `4a9dafd` (W1), `a193dda` (W3). **S2 (W4–W7) đã triển khai ngày 2026-12-07**: `e29d571` (W4), `f902f6d` (W5), `ff43f2a` (W6), `8575fa8` (W7). Chưa push. P0 (W1–W7) đã xong. Bằng chứng và đột biến ở Update Log của PROGRESS. **S2.1** (`d505e17`, 2026-12-07): `get_store` tạo kho tác vụ đúng một lần (khoá toàn cục trong `core/recovery.py`). **S3 (W8) đã triển khai ngày 2026-12-07: `b474b7d`** (căn cước nguồn/dữ kiện theo tài liệu, khoá (owner, `source_id`), từ chối theo Mục). **S4–S8 chưa làm; phiên kế tiếp là S4 (W9, UI).**
+- **S1 (W1–W3) đã triển khai ngày 2026-12-06** trên `feature/self-study-mvp`: `90c98ae` (W2), `4a9dafd` (W1), `a193dda` (W3). **S2 (W4–W7) đã triển khai ngày 2026-12-07**: `e29d571` (W4), `f902f6d` (W5), `ff43f2a` (W6), `8575fa8` (W7). Chưa push. P0 (W1–W7) đã xong. Bằng chứng và đột biến ở Update Log của PROGRESS. **S2.1** (`d505e17`, 2026-12-07): `get_store` tạo kho tác vụ đúng một lần (khoá toàn cục trong `core/recovery.py`). **S3 (W8) đã triển khai ngày 2026-12-07: `b474b7d`** (căn cước nguồn/dữ kiện theo tài liệu, khoá (owner, `source_id`), từ chối theo Mục). **S4 (W9) đã triển khai ngày 2026-12-07: `a5e59ca`** (UI xử lý `rejected_items`, cập nhật và gỡ nguồn khỏi Mục, cùng giao dịch với dấu vân tay). P1 (W8, W9) đã xong. **S5–S8 chưa làm; phiên kế tiếp là S5 (W10).**
 - Phiên ghi kế hoạch (trước S1) chỉ ghi quyết định và cập nhật tài liệu: `project-management/decisions/DECISIONS.md`, `project-management/decisions/self-study-review-fixes-2026-12-06.md`, `docs/architecture/self-study-mvp-acceptance.md`, `project-management/PROGRESS.md` và tệp bàn giao này. Không chạy lại test (không đổi mã), không tạo vé, không push.
 - **#76 không được ký khi P0–P2 chưa xong.** M1–M5, AC03 của #77, AC05 của #72/#75 và ngưỡng #94 trên PDF thật thứ hai vẫn `MISSING`; không phiên nào trong kế hoạch này được nâng chúng lên.
 
@@ -21,7 +21,7 @@ Kế hoạch đầy đủ, bằng chứng từng finding, Acceptance Criteria t�
 | S1 ✅ | W1, W2, W3 | B2 giữ `blocked` khi sửa tay; R1 phương án nhiễu không khai mệnh đề; B4 lọc `kind` khi áp dụng kết quả | — |
 | S2 ✅ | W4, W5, W6, W7 | B5 `resolve` trong khoá + tên tạm riêng; B8 `rememberSource` một giao dịch; R5 khoá `get_service`; B6 Learn gắn phiên bản | độc lập S1 |
 | S3 ✅ | W8 | B3 backend: `source_id`/`fact_id` theo tài liệu, `fact_aliases`, tra cứu dẫn xuất theo owner, từ chối theo Mục | S1, S2 |
-| S4 | W9 | B3 frontend: cập nhật dữ kiện từ nguồn, gỡ nguồn khỏi Mục, cùng giao dịch với dấu vân tay | S3 |
+| S4 ✅ | W9 | B3 frontend: cập nhật dữ kiện từ nguồn, gỡ nguồn khỏi Mục, cùng giao dịch với dấu vân tay | S3 |
 | S5 | W10 | B1 số mũ/chỉ số dưới ở `office_math`, PDF `unclear`, `EXTRACTION_VERSION = 2`, regression nhập Office | S3, S4 |
 | S6 | W11 | R2 trần 24 MiB/nguồn và 48 MiB/gói, `too_large` qua kênh `missing`, xác nhận trước khi ghi gói thiếu | S5 |
 | S7 | W12 | Điều tra #87 và sửa nếu có mất dữ liệu thật | S1–S6 |
@@ -70,6 +70,16 @@ Kết quả S1: xem mục "Ghi chú từ S1" bên dưới. TDD: test đỏ trư�
 - Khoá nguồn: `_LOCKS` khoá theo `(owner_key, source_id)`; `_lock_for(owner, source_id)` chỉ gọi sau khi xác nhận nguồn tồn tại cho owner (resolve) hoặc trong đường nhập hợp lệ. Vẫn là `threading.Lock` không tái nhập: không gọi `resolve` từ trong vùng giữ khoá nhập. Thu hồi khoá: backlog.
 - Hạn chế đã ghi ở Known Issues của PROGRESS ("Hạn chế của S3"): UI chưa đọc `rejected_items` (khoảng trống giữa S3 và S4), bảng khoá không thu hồi, hình kiểu cũ không khớp theo nội dung, gói id mới → owner có thư mục id cũ bị `fact_not_found`.
 - Test E2E đọc `meta.json` trực tiếp (`e2e/self-study-sources.spec.js`) phải tìm thư mục theo `source_id` **và** `original_asset_id` (một lượt chạy có nhiều owner cùng id). Cách chạy đột biến trong S3: một script ngoài repo áp từng cặp (mẫu cũ, mẫu mới) lên tệp thật rồi khôi phục từ bản sao (không dùng `git stash`).
+
+## Ghi chú từ S4 (cho S5 trở đi)
+
+- **Phiên kế tiếp là S5 (W10, B1).** HEAD sau S4: `a5e59ca` (cộng commit tài liệu của S4). P1 (W8, W9) đã xong nên W10 được phép tăng `EXTRACTION_VERSION`: mọi Mục trích dẫn dữ kiện chữ đã có đường xử lý trên UI. **Không đổi mã backend ở S4**; không có API mới.
+- Nơi đặt mã W9: thuần túy ở `shared/storage/selfStudy.js` (`removeItemSources`, `applyFactDecisions`, `sourceChangeNotice`, `itemSceneImpact`, `sceneReplacementImpact`) và `shared/api/selfStudyApi.js` (`rejectedItemsOf`, `rejectionAdvice`, `reconcileItemFacts`); giao diện ở `features/self-study/SelfStudyItemSources.jsx` (mới), `SelfStudyScenes.jsx` (panel Mục bị từ chối, cảnh báo thu hồi khi tạo lại) và `SelfStudyOutline.jsx` (`changeSources` lưu ngay qua `save`). Nếu W10 đổi chữ dữ kiện, các Mục cũ sẽ bị `fact_changed` ở lần tạo Cảnh kế tiếp: **luồng này đã có E2E** (`e2e/self-study-source-recovery.spec.js`, ca đầu), W10 nên thêm một ca tương tự cho số mũ/chỉ số dưới thay vì sao chép logic.
+- `reconcileItemFacts` đọc, không ghi, và không đoán (xem comment hàm). Nếu W10 làm máy chủ đổi `kind` hoặc `locator` của dữ kiện thì kiểm lại quy tắc ghép theo vị trí (`placeKey`: loại vị trí + chỉ số, cùng `kind` dữ kiện, mỗi bên đúng một ứng viên; hình chỉ ghép theo mã hoặc nội dung giống hệt).
+- **E2E phục vụ `app/frontend/dist`**: khi làm đột biến giao diện phải `npm run build` trước mỗi lượt, nếu không đột biến không vào trình duyệt và "sống sót" giả (S4 đã dính một lần).
+- Playwright so `getByLabel`/`hasText` theo chuỗi con, không phân biệt hoa thường: nhãn hay lời báo mới (ví dụ chứa "đã lưu" hoặc "Nguồn của Mục N") có thể làm ca cũ vi phạm strict mode. Kiểm bằng cả bộ E2E sau mỗi thêm nhãn.
+- Hạn chế của S4 ở mục Known Issues của PROGRESS (nhất là: lý do từ chối lấy từ tác vụ Cảnh mới nhất; ghép chỉ sau khi chọn lại tệp; chưa có người dùng thật thao tác). AC05 của #75, AC03 của #77 và ngưỡng #94 vẫn MISSING; #76 vẫn không ký được khi W10 chưa xong.
+- Cách chạy đột biến S4: một script ngoài repo (thư mục tạm của phiên) áp từng cặp (mẫu cũ, mẫu mới) lên tệp thật, chạy `node --test tests/self-study-item-sources.test.js`, rồi khôi phục từ bản sao; 3 đột biến tương đương được giải thích ở Update Log.
 
 ## Lệnh xác minh mỗi phiên
 
