@@ -167,7 +167,7 @@ Một phiên = một gói = một nhóm commit theo chủ đề. Mỗi phiên b�
 | S2 | W4, W5, W6, W7 | ≤ 11 | — (độc lập S1) |
 | S2.1 | `get_store` tạo một lần (phát hiện ở S2) | ≤ 5 | S2 |
 | S3 ✅ | W8 | ≤ 8 (thực tế 8: 4 mã nguồn, 3 test Python, 1 E2E) | S1, S2 |
-| S4 ✅ | W9 | ≤ 10 (thực tế 10: 4 mã sửa, 1 thành phần mới, 1 test Node, 1 E2E, PROGRESS, bàn giao, kế hoạch) | S3 |
+| S4 ✅ | W9 | ≤ 10 mã và test, thực tế 7 (4 mã sửa, 1 thành phần mới, 1 test Node, 1 E2E) cộng 4 tài liệu | S3 |
 | S5 | W10 | ≤ 10 | S3, S4 |
 | S6 | W11 | ≤ 8 | S5 |
 | S7 | W12 | báo cáo + (nếu AC2 bật) mã | S1–S6 |
