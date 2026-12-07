@@ -244,7 +244,7 @@ một vùng chỉ thuộc một hình trong cùng nguồn.
 
 ### Trích xuất lại nguồn đã nhập (#95, chủ dự án duyệt 2026-12-05)
 
-`meta.json` của nguồn có `extraction_version` nội bộ (thiếu = 0; bản hiện tại `EXTRACTION_VERSION = 1`), cùng `fingerprints` (hình → SHA-256 ảnh), `claims` (ứng viên → hình) và `previous_extractions`. Không trường nào ra API: không đổi `api_contract.json`; thông báo đi qua `warnings` sẵn có.
+`meta.json` của nguồn có `extraction_version` nội bộ (thiếu = 0; bản hiện tại `EXTRACTION_VERSION = 2` từ W10: số mũ/chỉ số dưới của run DOCX/PPTX thành `$^{…}$`/`$_{…}$`, trang PDF bị làm phẳng thành `unclear`), cùng `fingerprints` (hình → SHA-256 ảnh), `claims` (ứng viên → hình) và `previous_extractions`. Không trường nào ra API: không đổi `api_contract.json`; thông báo đi qua `warnings` sẵn có.
 
 - Nhập lại đúng tệp đã lưu: bản hiện tại thì trả nguyên bản lưu và không trích xuất lại. Bản cũ thì trích xuất lại dưới khóa theo `source_id`; hai lượt nhập đồng thời chỉ trích xuất một lần.
 - **Không ghi đè, không xóa**: tài sản (`assets/`) chỉ thêm; snapshot và vùng cắt cũ vẫn mở được theo `asset_id` nên Bài học đã sao chép chúng không đổi. Kết quả cũ được xếp vào `previous_extractions`.

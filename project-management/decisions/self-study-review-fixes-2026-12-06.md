@@ -129,6 +129,8 @@ Lý do **P1 trước P2**: W10 tăng `EXTRACTION_VERSION`, nên mọi nguồn đ
 - AC4 (điều chỉnh): kiểm chứng ba khâu — (a) chuỗi trích xuất trên fixture tổng hợp cả ba định dạng, (b) bản dựng/hiển thị thật của công thức trong Learn, (c) chữ dữ kiện **thực sự truyền vào prompt** (khẳng định trên payload gửi bước Dàn ý/Cảnh).
 - AC5: regression luồng nhập Office của Bàn làm việc xanh; nếu đầu ra đổi thì đổi có chủ ý và được ghi lại.
 
+- **Thực hiện (S5, `a5d53d3`, 2026-12-08).** AC1–AC5 xong. Biểu diễn: một đoạn nâng/hạ liền nhau là một `$…$`, nhóm khác loại nối bằng `{}` (`a$_{n+1}{}^{2}$`), ký tự đặc biệt LaTeX được thoát, không có `$` trần. PDF: so cặp ký tự liền nhau theo ma trận của từng ký tự (nhỏ hơn, lệch chân chữ, tiếp nối dòng), chữ giữ nguyên. Luồng nhập Office của Bàn làm việc đổi có chủ ý (`x2` → `x$^{2}$`), có test. Bốn điểm cần chủ dự án quyết (nguồn bản 1 chỉ trích xuất lại khi nhập lại; ghép hình "tất cả hoặc không" theo `nearby_text` làm mọi hình PPTX đối chiếu lại khi một slide có hình đổi chữ; `nearby_text` của hình DOCX/PDF vẫn phẳng; số mũ khai trong style ký tự DOCX) ghi ở "Hạn chế của S5" của PROGRESS và "Ghi chú từ S5" của bản bàn giao.
+
 ### P3 — trần dung lượng sao lưu (W11)
 
 **W11 · R2.**
@@ -168,7 +170,7 @@ Một phiên = một gói = một nhóm commit theo chủ đề. Mỗi phiên b�
 | S2.1 | `get_store` tạo một lần (phát hiện ở S2) | ≤ 5 | S2 |
 | S3 ✅ | W8 | ≤ 8 (thực tế 8: 4 mã nguồn, 3 test Python, 1 E2E) | S1, S2 |
 | S4 ✅ | W9 | ≤ 10 mã và test, thực tế 7 (4 mã sửa, 1 thành phần mới, 1 test Node, 1 E2E) cộng 4 tài liệu | S3 |
-| S5 | W10 | ≤ 10 | S3, S4 |
+| S5 ✅ | W10 | ≤ 10 mã và test, thực tế 10 (3 mã, 4 test Python, 3 tệp E2E) cộng 5 tài liệu | S3, S4 |
 | S6 | W11 | ≤ 8 | S5 |
 | S7 | W12 | báo cáo + (nếu AC2 bật) mã | S1–S6 |
 | S8 | W13 | 4 | S1–S7 |
