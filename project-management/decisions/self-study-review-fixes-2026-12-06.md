@@ -151,6 +151,7 @@ Lý do **P1 trước P2**: W10 tăng `EXTRACTION_VERSION`, nên mọi nguồn đ
 - AC7: `EXTRACTION_VERSION = 3`; số hình phải đối chiếu lại nằm trong cảnh báo `source_reextracted`; đo lại trên kho mẫu.
 - AC8: số mũ/chỉ số dưới từ `rStyle`, `pStyle` (cả chuỗi `basedOn`) hoặc `docDefaults` thành `$^{…}$`/`$_{…}$`; `baseline` trực tiếp trên run thắng style; vòng lặp `basedOn` và style id lạ có test.
 - AC9: style bảng có `vertAlign` khác baseline thì bảng `unclear`; `w:position` khác 0 trên run chữ thì đoạn `unclear` (không đoán LaTeX); regression luồng nhập Office của Bàn làm việc.
+- **Thực hiện (S5.1b, `f7e7931`, 2026-12-08).** AC6–AC9 và AC6b xong; quy tắc #95 không đổi. Thêm: Retry của tác vụ `source_changed` khi lượt kiểm trước gặp lỗi bất ngờ trả `409 source_changed` (`source_check_failed`) thay vì lỗi máy chủ, phát hiện khi viết test cho `source_check_failed`. PPTX: chữ quanh hình `None` khi slide có đoạn chưa rõ (cùng nguyên tắc DOCX). Đo kho mẫu: PDF 03 377/377 và PPTX 04 73/73 hình đã đối chiếu phải đối chiếu lại khi lên bản 3. Bằng chứng, đột biến (backend 30/30, E2E 4/4) và hạn chế ở Update Log và "Hạn chế của S5.1b" của PROGRESS.
 
 ### P3 — trần dung lượng sao lưu (W11)
 
@@ -193,7 +194,7 @@ Một phiên = một gói = một nhóm commit theo chủ đề. Mỗi phiên b�
 | S4 ✅ | W9 | ≤ 10 mã và test, thực tế 7 (4 mã sửa, 1 thành phần mới, 1 test Node, 1 E2E) cộng 4 tài liệu | S3 |
 | S5 ✅ | W10 | ≤ 10 mã và test, thực tế 10 (3 mã, 4 test Python, 3 tệp E2E) cộng 5 tài liệu | S3, S4 |
 | S5.1a ✅ | W10.1 | ≤ 15 tệp kể cả tài liệu, thực tế 15 | S5 |
-| S5.1b | W10.2 | ≤ 15 tệp kể cả tài liệu | S5.1a |
+| S5.1b ✅ | W10.2 | ≤ 15 tệp kể cả tài liệu, thực tế 15 | S5.1a |
 | S6 | W11 | ≤ 8 | S5.1b |
 | S7 | W12 | báo cáo + (nếu AC2 bật) mã | S1–S6 |
 | S8 | W13 | 4 | S1–S7 |
