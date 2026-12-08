@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { allowRecovery } from './recovery.js';
-import { docxWithRepeatedPicture, docxWithScripts } from './sourceFiles.js';
+import { docxWithRepeatedPicture, docxWithScripts, docxWithStyledScripts } from './sourceFiles.js';
 
 // W9 (B3): a Mục whose source facts the server no longer takes. Real browser + real backend, test provider (no model call), synthetic DOCX.
 // The server's stored source is changed on disk the way a re-extraction or an older store would leave it (like #95's test); the browser does the rest.
@@ -316,11 +316,13 @@ test('khôi phục: gói sao lưu mang id mới gặp kho nguồn id cũ của o
 // meta.json first keeps the running server's own number (so the Dàn ý is made exactly as it was then) and `serverUpgraded` turns it into
 // extraction_version 1 afterwards, which is what the newer server finds (S5.1a: it never lets that text reach a model, the Dàn ý included).
 const flattened = text => text.replace(/\$[\^_]\{([^}]*)\}\$/g, '$1');
-const serverUpgraded = source => {
+const CURRENT = 3; // EXTRACTION_VERSION of the server under test (services/self_study/sources.py)
+const serverUpgraded = (source, storedBy = 1) => {
   const file = path.join(storedFolder(source.source_id, source.original_asset_id), 'meta.json');
   const meta = JSON.parse(fs.readFileSync(file, 'utf8'));
   expect(meta.response.units.map(unit => unit.text)).toEqual(['Cho hàm số y = x2 + 1.', 'Số hạng u1 = 3.']);
-  meta.extraction_version = 1;
+  expect(meta.extraction_version).toBe(CURRENT);
+  meta.extraction_version = storedBy;
   fs.writeFileSync(file, JSON.stringify(meta));
 };
 
@@ -346,7 +348,7 @@ test('nguồn lưu bởi bản trích xuất 1 (x2) được trích xuất lại
   const reimported = importedSource(page);
   await region.getByLabel(/^Cập nhật dữ kiện từ nguồn/).setInputFiles(docxWithScripts()); // the same file again: the server extracts it with version 2
   const again = await (await reimported).json();
-  expect(again.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/^source_reextracted: Nguồn được trích xuất lại \(bản 1 → 2\)/)]));
+  expect(again.warnings).toEqual(expect.arrayContaining([expect.stringMatching(new RegExp(`^source_reextracted: Nguồn được trích xuất lại \\(bản 1 → ${CURRENT}\\)`))]));
   expect(again.units.map(unit => unit.unit_id)).toEqual(before.items.slice(1).map(item => item.refs[0].id)); // the same facts, by id
   const row = region.getByRole('listitem', { name: 'Dữ kiện: Cho hàm số y = x2 + 1.' });
   await expect(row).toContainText('Chữ cũ: Cho hàm số y = x2 + 1.');
@@ -389,7 +391,7 @@ test('nguồn bản 1 chưa nhập lại: máy chủ tự trích xuất lại t�
   expect(task.targets[0].source_facts).toEqual([]); // nothing of version 1 goes on to the model
   expect(task.targets[0].rejected_items.map(entry => [entry.item_id, entry.code])).toEqual([[request.item_ids[1], 'fact_changed'], [request.item_ids[2], 'fact_changed']]);
   const meta = storedMeta(source);
-  expect(meta.extraction_version).toBe(2); // brought up to date from the original file the server keeps
+  expect(meta.extraction_version).toBe(CURRENT); // brought up to date from the original file the server keeps
   expect(meta.previous_extractions.map(entry => entry.version)).toEqual([1]);
   expect(meta.response.units.map(unit => unit.text)).toEqual(['Cho hàm số y = x$^{2}$ + 1.', 'Số hạng u$_{1}$ = 3.']);
   const refused = scenes.getByRole('group', { name: 'Mục chưa dựng Cảnh vì dữ kiện nguồn' });
@@ -475,4 +477,52 @@ test('nguồn đổi khi tác vụ Cảnh đang chờ: bước đó dừng trư�
   expect(again.task.targets[0].rejected_items).toBeUndefined();
   await again.scenes.getByRole('button', { name: 'Áp dụng Cảnh AI' }).click({ timeout: 15000 });
   await expect(again.scenes.getByText('Đã áp dụng 3 kết quả Cảnh do AI tạo')).toBeVisible();
+});
+
+// S5.1b (W10.2): version 3 reads Word styles. A source version 2 stored (it read the styled x² as "x2") is extracted again by the server itself on
+// the first check: the old facts are refused, the person sees the new text and takes it through the UI. A figure with no text around it says so.
+test('nguồn bản 2 (số mũ khai trong style Word bị đọc phẳng): máy chủ tự trích xuất lại bằng bản 3, dữ kiện cũ bị từ chối, phục hồi qua UI; hình không có chữ quanh hình nói rõ (S5.1b)', async ({ page }) => {
+  await page.route(/\/api\/v1\/self-study\/sources$/, servedByVersionOne, { times: 1 }); // what version 2 read: the style was invisible to it
+  const source = await confirmedLessonFromSource(page, 'Số mũ khai trong style', docxWithStyledScripts());
+  serverUpgraded(source, 2);
+
+  const { scenes, task, request } = await requestScenes(page);
+  expect(request.source_facts.map(fact => fact.text)).toEqual(['Cho hàm số y = x2 + 1.', 'Số hạng u1 = 3.']);
+  expect(task.targets[0].source_facts).toEqual([]); // nothing version 2 read goes on to the model
+  expect(task.targets[0].rejected_items.map(entry => [entry.item_id, entry.code])).toEqual([[request.item_ids[1], 'fact_changed'], [request.item_ids[2], 'fact_changed']]);
+  const meta = storedMeta(source);
+  expect(meta.extraction_version).toBe(CURRENT);
+  expect(meta.previous_extractions.map(entry => entry.version)).toEqual([2]);
+  expect(meta.response.units.map(unit => unit.text)).toEqual(['Cho hàm số y = x$^{2}$ + 1.', 'Số hạng u$_{1}$ = 3.']);
+  expect(meta.response.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/^source_reextracted: Nguồn được trích xuất lại \(bản 2 → 3\): 0 hình đã đối chiếu được giữ nguyên, 0 hình cần đối chiếu lại/)]));
+
+  const refused = scenes.getByRole('group', { name: 'Mục chưa dựng Cảnh vì dữ kiện nguồn' });
+  await refused.getByRole('button', { name: 'Sửa tiếp để xử lý nguồn' }).click();
+  const region = page.getByRole('region', { name: 'Dữ kiện đã gắn vào Mục 2' });
+  await region.getByLabel(/^Cập nhật dữ kiện từ nguồn/).setInputFiles(docxWithStyledScripts());
+  const row = region.getByRole('listitem', { name: 'Dữ kiện: Cho hàm số y = x2 + 1.' });
+  await expect(row).toContainText('Chữ cũ: Cho hàm số y = x2 + 1.');
+  await expect(row).toContainText('Chữ mới: Cho hàm số y = x$^{2}$ + 1.');
+  await row.getByLabel('Chấp nhận chữ mới').check();
+  await region.getByRole('button', { name: 'Áp dụng lựa chọn cho Mục 2' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã cập nhật dữ kiện của Mục 2' })).toBeVisible();
+  await saved(page);
+  await page.getByRole('button', { name: 'Xác nhận Dàn ý' }).click();
+  await expect(page.getByText('Dàn ý đã xác nhận', { exact: true })).toBeVisible();
+  await saved(page);
+  const again = await requestScenes(page);
+  expect(again.task.targets[0].source_facts.map(fact => fact.text)).toEqual(['Cho hàm số y = x$^{2}$ + 1.']);
+  expect(again.task.targets[0].rejected_items.map(entry => entry.code)).toEqual(['fact_changed']); // Mục 3 was not updated by the person
+  await again.scenes.getByRole('button', { name: 'Áp dụng Cảnh AI' }).click({ timeout: 15000 });
+  await saved(page);
+
+  // The picture stands alone in its paragraph: no text around it. That is said where the person confirms its conditions and in its source view.
+  const sources = page.getByRole('region', { name: 'Nguồn tài liệu' });
+  await sources.getByLabel('Chọn tệp nguồn').setInputFiles(docxWithStyledScripts());
+  const card = sources.getByLabel('Nguồn nguon-so-mu-kieu.docx').getByRole('listitem', { name: /^Hình / });
+  const missing = 'Không trích được chữ quanh hình này. Thiếu chữ không có nghĩa là hình không có điều kiện';
+  await expect(card).toContainText(missing);
+  await card.getByRole('button', { name: /Mở nguồn gốc Hình/ }).click();
+  await expect(card.getByRole('dialog')).toContainText(missing);
+  await expect(card.getByRole('dialog')).not.toContainText('Đoạn quanh hình');
 });

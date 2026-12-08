@@ -251,6 +251,9 @@ class TaskService:
                     source_facts.verify_facts(owner_id, data["source_facts"])
             except source_facts.FactRejected as error:
                 return row["revision"], error
+            except Exception:  # the check itself failed (a disk fault, S5.1b): refused like a refused fact, never queued on an unchecked input
+                return row["revision"], source_facts.FactRejected(
+                    "Máy chủ chưa kiểm lại được dữ kiện nguồn vì lỗi khi đọc nguồn đã lưu; tác vụ giữ nguyên, hãy bấm Retry sau.", "source_check_failed")
         return row["revision"], None
 
     def _apply_action(self, conn, row, action, additional_calls, checked=None):

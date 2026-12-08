@@ -174,9 +174,9 @@ def test_a_source_stored_by_version_one_is_extracted_again_keeping_its_snapshot_
     again = sources.import_source(OWNER, "mu.docx", content)
     assert [u["text"] for u in again["units"]] == ["Cho hàm số y = x$^{2}$ + 1.", "Số hạng u$_{1}$ = 3.", "Đoạn không có số mũ.", "Hình P1"]
     assert [u["unit_id"] for u in again["units"]] == [u["unit_id"] for u in first["units"]]  # the same places: the same ids, only the text is new
-    assert any(w.startswith("source_reextracted: Nguồn được trích xuất lại (bản 1 → 2)") for w in again["warnings"])
+    assert any(w.startswith(f"source_reextracted: Nguồn được trích xuất lại (bản 1 → {sources.EXTRACTION_VERSION})") for w in again["warnings"])
     now = meta(source_id)
-    assert now["extraction_version"] == 2
+    assert now["extraction_version"] == sources.EXTRACTION_VERSION
     assert now["previous_extractions"] == [{"version": 1, "render_snapshot": first["source"]["render_snapshot"]}]
     assert set(stored["assets"]) <= set(now["assets"])  # nothing of version 1 is overwritten or dropped
     for asset in (first["source"]["render_snapshot"]["asset_id"], figure["crop"]["asset_id"]):
@@ -544,3 +544,389 @@ def test_retry_checks_the_steps_still_waiting_too_not_only_the_one_that_failed(n
     refused = act(client, task, "retry")
     assert refused.status_code == 409 and "fact_changed" in refused.json()["detail"]["message"]
     assert client.get(f"{BASE}/tasks/{task['task_id']}").json() == task and provider.given == []
+
+
+# ---------------------------------------------------------------- S5.1b (W10.2): Word styles, w:position, the text around a figure, version 3
+
+from docx.enum.style import WD_STYLE_TYPE  # noqa: E402
+from docx.oxml.ns import qn  # noqa: E402
+from lxml import etree  # noqa: E402
+
+from lessonai.parsers import source_extract  # noqa: E402
+
+
+def styled_docx(build):
+    """A DOCX whose raised/lowered text is declared in styles.xml (as Word writes "Superscript" character styles), not on the run."""
+    def with_styles(document):
+        styles = document.styles
+        raised = styles.add_style("SoMu", WD_STYLE_TYPE.CHARACTER)
+        raised.font.superscript = True
+        styles.add_style("SoMuNhan", WD_STYLE_TYPE.CHARACTER).base_style = raised  # inherits the superscript through basedOn
+        styles.add_style("ChiSoDoan", WD_STYLE_TYPE.PARAGRAPH).font.subscript = True
+        build(document)
+    return docx_bytes(with_styles)
+
+
+def styled_run(paragraph, text, style_id):
+    run = paragraph.add_run(text)
+    run._r.get_or_add_rPr().insert(0, run._r.makeelement(qn("w:rStyle"), {qn("w:val"): style_id}))
+    return run
+
+
+def on_baseline(run):
+    """The run's own w:vertAlign="baseline" (python-docx removes the element instead of writing it)."""
+    run._r.get_or_add_rPr().append(run._r.makeelement(qn("w:vertAlign"), {qn("w:val"): "baseline"}))
+    return run
+
+
+def texts(content):
+    return [(unit["text"], unit["status"]) for unit in source_extract.extract_docx(content)["units"]]
+
+
+def test_a_superscript_or_subscript_declared_in_a_word_style_is_kept_like_one_on_the_run():
+    def build(document):
+        paragraph = document.add_paragraph("Cho y = x")
+        styled_run(paragraph, "2", "SoMu")
+        paragraph.add_run(" + 1.")
+        paragraph = document.add_paragraph("Cho y = x")
+        styled_run(paragraph, "3", "SoMuNhan")
+        paragraph = document.add_paragraph("chỉ số cả đoạn", style="ChiSoDoan")
+        paragraph = document.add_paragraph("Đoạn ChiSoDoan, run trực tiếp baseline: ", style="ChiSoDoan")
+        on_baseline(paragraph.runs[0])  # the run's own value wins over its style
+        paragraph = document.add_paragraph("x")
+        on_baseline(styled_run(paragraph, "4", "SoMu"))
+    assert texts(styled_docx(build)) == [("Cho y = x$^{2}$ + 1.", "clear"), ("Cho y = x$^{3}$", "clear"), ("$_{chỉ số cả đoạn}$", "clear"),
+                                         ("Đoạn ChiSoDoan, run trực tiếp baseline:", "clear"), ("x4", "clear")]
+
+
+def test_a_basedon_loop_or_an_unknown_style_id_ends_the_chain_and_document_defaults_apply_last():
+    def looped(document):
+        styles = document.styles
+        first, second = styles.add_style("VongA", WD_STYLE_TYPE.CHARACTER), styles.add_style("VongB", WD_STYLE_TYPE.CHARACTER)
+        second.font.superscript = True
+        first.base_style, second.base_style = second, first  # VongA -> VongB -> VongA: Word would never write it, a broken file may
+        paragraph = document.add_paragraph("y = x")
+        styled_run(paragraph, "2", "VongA")
+        paragraph = document.add_paragraph("u")
+        styled_run(paragraph, "1", "KhongCoStyleNay")  # an id styles.xml does not have: no style, the run reads as written
+        document.add_paragraph("Đoạn có style lạ", style=None)._p.get_or_add_pPr().insert(0, document.element.makeelement(qn("w:pStyle"), {qn("w:val"): "KhongCo"}))
+    assert texts(docx_bytes(looped)) == [("y = x$^{2}$", "clear"), ("u1", "clear"), ("Đoạn có style lạ", "clear")]
+
+    def lowered_by_default(document):
+        defaults = document.styles.element.find(f"{qn('w:docDefaults')}/{qn('w:rPrDefault')}/{qn('w:rPr')}")
+        defaults.append(defaults.makeelement(qn("w:vertAlign"), {qn("w:val"): "subscript"}))
+        document.add_paragraph("chân")
+        on_baseline(document.add_paragraph().add_run("thường"))
+        document.add_paragraph("thường", style="ChiSoDoan").runs[0].font.superscript = True  # the run's own value before any default
+    assert texts(styled_docx(lowered_by_default)) == [("$_{chân}$", "clear"), ("thường", "clear"), ("$^{thường}$", "clear")]
+
+    def raised_normal(document):  # the default paragraph style applies to a paragraph naming no style, or a style the file lacks
+        document.styles["Normal"].font.superscript = True
+        document.add_paragraph("không tên")
+        document.add_paragraph("tên lạ")._p.get_or_add_pPr().insert(0, document.element.makeelement(qn("w:pStyle"), {qn("w:val"): "KhongCo"}))
+        document.add_paragraph("có tên", style="ChiSoDoan")  # a style of its own: its subscript, not Normal's superscript
+    assert texts(styled_docx(raised_normal)) == [("$^{không tên}$", "clear"), ("$^{tên lạ}$", "clear"), ("$_{có tên}$", "clear")]
+
+
+def positioned(run, half_points):
+    run._r.get_or_add_rPr().append(run._r.makeelement(qn("w:position"), {qn("w:val"): str(half_points)}))
+    return run
+
+
+def test_text_raised_or_lowered_by_w_position_or_a_table_style_is_unclear_and_never_rewritten_as_latex():
+    def build(document):
+        paragraph = document.add_paragraph("Cho y = x")
+        positioned(paragraph.add_run("2"), 6)  # raised 3 pt: an exponent Word users make by hand
+        paragraph.add_run(" + 1.")
+        paragraph = document.add_paragraph("Vị trí 0 không nâng hạ: ")
+        positioned(paragraph.add_run("a"), 0)
+        positioned(document.add_paragraph().add_run("   "), -4)  # only blanks are lowered: no text moves
+        lowered = document.styles.add_style("HaThap", WD_STYLE_TYPE.CHARACTER).element.get_or_add_rPr()
+        lowered.append(lowered.makeelement(qn("w:position"), {qn("w:val"): "-4"}))
+        paragraph = document.add_paragraph("u")
+        styled_run(paragraph, "1", "HaThap")  # the same shift declared in a style
+        table = document.add_table(rows=1, cols=2)
+        table.cell(0, 0).text, table.cell(0, 1).text = "x", "y"
+        positioned(table.cell(0, 1).paragraphs[0].add_run("2"), 6)
+        raised = document.styles.add_style("BangSoMu", WD_STYLE_TYPE.TABLE)
+        raised.font.superscript = True  # a table style that raises the text of its cells
+        styled = document.add_table(rows=1, cols=2)
+        styled.style = raised
+        styled.cell(0, 0).text, styled.cell(0, 1).text = "a", "b"
+        plain = document.add_table(rows=1, cols=2)
+        plain.cell(0, 0).text, plain.cell(0, 1).text = "c", "d"
+    units = source_extract.extract_docx(docx_bytes(build))["units"]
+    assert [(unit["kind"], unit["text"], unit["status"]) for unit in units] == [
+        ("paragraph", "Cho y = x2 + 1.", "unclear"), ("paragraph", "Vị trí 0 không nâng hạ: a", "clear"), ("paragraph", "u1", "unclear"),
+        ("table", "x | y2", "unclear"), ("table", "a | b", "unclear"), ("table", "c | d", "clear")]
+    for unit in (units[0], units[2], units[3], units[4]):
+        assert "nâng lên hoặc hạ xuống" in unit["reason"] and "đối chiếu" in unit["reason"] and "$" not in unit["text"]
+
+
+OMML = "http://schemas.openxmlformats.org/officeDocument/2006/math"
+LONG = "Cho hàm số y = f(x) xác định và liên tục trên đoạn [−2; 3], có đồ thị như hình bên; biết f(−2) = 1, f(3) = 4 và hàm số đồng biến trên khoảng (0; 3) với mọi x."
+
+
+def picture_paragraph(document, build_text):
+    paragraph = document.add_paragraph()
+    build_text(paragraph)
+    paragraph.add_run().add_picture(io.BytesIO(one_picture()), width=docx.shared.Inches(1))
+    return paragraph
+
+
+def test_the_text_around_a_docx_figure_is_its_paragraph_as_read_whole_or_none_when_that_paragraph_is_not_clear():
+    def build(document):
+        def scripted(paragraph):
+            paragraph.add_run("Đồ thị y = x")
+            paragraph.add_run("2").font.superscript = True
+        picture_paragraph(document, scripted)
+        picture_paragraph(document, lambda paragraph: paragraph.add_run(LONG))  # longer than the old 120-character cut
+        def formula(paragraph):
+            paragraph.add_run("Hình của ")
+            paragraph._p.append(etree.fromstring(f'<m:oMath xmlns:m="{OMML}"><m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>x</m:t></m:r></m:den></m:f></m:oMath>'))
+        picture_paragraph(document, formula)
+        picture_paragraph(document, lambda paragraph: positioned(paragraph.add_run("Hình u1"), 6))  # shifted text: unclear
+        picture_paragraph(document, lambda paragraph: paragraph.add_run("Hình có ký hiệu  cũ"))  # a Symbol-font glyph: unclear
+        def embedded(paragraph):
+            paragraph.add_run("Hình có MathType ")._r.append(paragraph._p.makeelement(qn("w:object"), {}))
+        picture_paragraph(document, embedded)
+        picture_paragraph(document, lambda paragraph: None)  # the picture alone in its paragraph
+        raised = document.styles.add_style("BangSoMu", WD_STYLE_TYPE.TABLE)
+        raised.font.superscript = True
+        for style in (None, raised):  # a picture in a cell: the cell's paragraph, unless the table's style shifts its text
+            table = document.add_table(rows=1, cols=1)
+            table.style = style
+            cell = table.cell(0, 0)
+            cell.paragraphs[0].add_run("Hình trong bảng")
+            cell.paragraphs[0].add_run().add_picture(io.BytesIO(one_picture()), width=docx.shared.Inches(1))
+    figures = source_extract.extract_docx(docx_bytes(build))["figures"]
+    assert [figure["nearby_text"] for figure in figures] == ["Đồ thị y = x$^{2}$", LONG, "Hình của $\\frac{1}{x}$", None, None, None, None, "Hình trong bảng", None]
+
+
+@needs_soffice
+def test_a_pdf_figure_never_has_text_around_it():
+    pdf, _ = office_render.render_pdf(scripted_docx_with_a_figure(), ".docx")
+    extracted = source_extract.extract_pdf(pdf)
+    assert extracted["figures"] and [figure["nearby_text"] for figure in extracted["figures"]] == [None]  # the page text was its first 120 characters
+    assert "Hình P1" in extracted["units"][0]["text"]
+
+
+# 156 characters: version 2 cut the slide text at 160, inside the exponent that follows and before the condition
+HEAD = "Cho hàm số bậc ba y = f(x) xác định trên ℝ, có đồ thị như hình bên, đi qua các điểm A(0; 1), B(1; 3), C(−1; −1) và D(2; 9); hệ số của số hạng bậc cao bằng a"
+
+
+def slide_with_picture(presentation, *paragraphs):
+    slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+    frame = slide.shapes.add_textbox(Inches(0.5), Inches(0.5), Inches(9), Inches(2)).text_frame
+    for at, runs in enumerate(paragraphs):
+        paragraph = frame.paragraphs[0] if at == 0 else frame.add_paragraph()
+        for content, baseline in runs:
+            run = paragraph.add_run()
+            run.text = content
+            if baseline:
+                run.font._rPr.set("baseline", baseline)
+    slide.shapes.add_picture(io.BytesIO(one_picture()), Inches(1), Inches(3))
+
+
+def test_the_text_around_a_pptx_figure_is_its_whole_slide_text_and_none_when_any_of_it_is_not_clear():
+    head = HEAD
+    presentation = Presentation()
+    slide_with_picture(presentation, [(head, None), ("3", "30000"), (" với điều kiện a > 0.", None)], [("Tìm giá trị của a.", None)])
+    slide_with_picture(presentation, [("Ký hiệu cũ  trên slide", None)], [("Đồ thị bên.", None)])
+    stream = io.BytesIO()
+    presentation.save(stream)
+    first, second = source_extract.extract_pptx(stream.getvalue())["figures"]
+    assert len(head) < 160 < len(first["nearby_text"])  # the old cut fell inside the span and dropped the condition
+    assert first["nearby_text"] == f"{head}$^{{3}}$ với điều kiện a > 0. Tìm giá trị của a."
+    assert second["nearby_text"] is None
+
+
+def quoted(gateway):
+    prompt = json.loads(gateway.calls[0]["prompt"])
+    return next(value for key, value in prompt.items() if "dữ kiện nguồn" in key)
+
+
+def test_a_figure_without_text_around_it_is_a_fact_only_once_resolved_and_the_model_is_told_that_text_is_missing(no_render):
+    from test_self_study_outline_executor import STEP, SpyGateway
+    from test_self_study_scenes import ROUTE, Spy, step
+    from lessonai.services.self_study.outline_executor import OutlineExecutor
+    from lessonai.services.self_study.scenes import SceneExecutor
+    from lessonai.services.self_study.tasks import plan_steps
+
+    presentation = Presentation()
+    slide_with_picture(presentation, [("Đồ thị  cũ", None)])  # its slide text is not clear: the figure has no text around it
+    stream = io.BytesIO()
+    presentation.save(stream)
+    client = enrolled()
+    body = upload(client, "hinh.pptx", stream.getvalue())
+    [ref] = body["references"]
+    assert ref["nearby_text"] is None and ref["status"] == "needs_condition_review"
+    assert source_facts.facts_of_response(body) == []  # missing text is no sign the figure has no conditions: it waits like any other
+    request = {"request_id": str(uuid.uuid4()), "original_sha256": body["source"]["content_sha256"], "reference": ref}
+    place_only = client.post(f"{BASE}/sources/{body['source']['source_id']}/resolve", json={**request, "conditions_confirmed": False})
+    assert place_only.status_code == 200 and place_only.json()["status"] == "needs_condition_review"
+    assert source_facts.facts_of_response(sources.stored_response(the_owner(), body["source"]["source_id"])) == []
+    confirmed = client.post(f"{BASE}/sources/{body['source']['source_id']}/resolve", json={**request, "request_id": str(uuid.uuid4()), "conditions_confirmed": True})
+    assert confirmed.json()["status"] == "resolved"
+    [fact] = source_facts.facts_of_response(sources.stored_response(the_owner(), body["source"]["source_id"]))
+    assert (fact["kind"], fact["text"]) == ("figure", "")
+
+    outline = client.post(f"{BASE}/tasks", json=outline_body([fact]))
+    assert outline.status_code == 202, outline.text
+    [outline_step] = plan_steps(outline.json()["targets"])
+    gateway = SpyGateway(answer={"items": [{"title": "Đồ thị", "points": ["ý"], "fact_ids": [fact["fact_id"]]}]})
+    OutlineExecutor(gateway).run({**STEP, "input": outline_step["input"]}, ROUTE)
+    scenes = client.post(f"{BASE}/tasks", json=scenes_body({"m1": [fact]}))
+    assert scenes.status_code == 202, scenes.text
+    spy = Spy()
+    SceneExecutor(spy).run(step(**plan_steps(scenes.json()["targets"])[0]["input"]), ROUTE)
+    for given in (quoted(gateway), quoted(spy)):
+        [entry] = given
+        assert entry["loại"] == "figure" and entry["nội dung"] is None  # never an empty text that reads like "nothing to know about this figure"
+        assert entry["ghi chú"] == source_facts_note()
+
+
+def source_facts_note():
+    return ("Không trích được chữ quanh hình này. Thiếu chữ không có nghĩa là hình không có điều kiện: điều kiện nằm trong hình ở tài liệu gốc, "
+            "người dùng đã đối chiếu; không suy đoán hay tự thêm điều kiện của hình.")
+
+
+def as_stored_by_version_two(source_id, unit_texts=None, nearby_texts=None):
+    """meta.json as version 2 left it: what it read for these units and figures (no Word styles, the slide text cut at 160 characters)."""
+    folder = folder_of(source_id)
+    meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
+    meta["extraction_version"] = 2
+    for unit in meta["response"]["units"]:
+        unit["text"] = (unit_texts or {}).get(unit["text"], unit["text"])
+    for ref in meta["response"]["references"]:
+        ref["nearby_text"] = (nearby_texts or {}).get(ref["nearby_text"], ref["nearby_text"])
+    (folder / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    return meta["response"]
+
+
+def test_a_source_stored_by_version_two_is_extracted_again_on_its_first_check_its_old_facts_are_refused_and_the_figures_to_check_again_are_counted(no_render):
+    def build(document):
+        paragraph = document.add_paragraph("Cho y = x")
+        styled_run(paragraph, "2", "SoMu")
+        document.add_paragraph(PLAIN)
+    client = enrolled()
+    text_source = upload(client, "kieu.docx", styled_docx(build))
+    assert [unit["text"] for unit in text_source["units"]] == ["Cho y = x$^{2}$", PLAIN]
+    old_text = as_stored_by_version_two(text_source["source"]["source_id"], unit_texts={"Cho y = x$^{2}$": "Cho y = x2"})
+
+    head = HEAD
+    presentation = Presentation()
+    slide_with_picture(presentation, [(head, None), ("3", "30000"), (" với điều kiện a > 0.", None)])
+    stream = io.BytesIO()
+    presentation.save(stream)
+    figure_source = upload(client, "hinh.pptx", stream.getvalue())
+    [ref] = figure_source["references"]
+    assert client.post(f"{BASE}/sources/{figure_source['source']['source_id']}/resolve", json={
+        "request_id": str(uuid.uuid4()), "original_sha256": figure_source["source"]["content_sha256"], "reference": ref, "conditions_confirmed": True}).json()["status"] == "resolved"
+    cut = ref["nearby_text"][:160]  # version 2's cut: inside the `$^{3}$` span, before the condition
+    assert len(HEAD) == 156 and cut == f"{HEAD}$^{{3" and "a > 0" not in cut
+    old_figure = as_stored_by_version_two(figure_source["source"]["source_id"], nearby_texts={ref["nearby_text"]: cut})
+
+    old = {fact["text"]: fact for fact in source_facts.facts_of_response(old_text)}
+    [old_figure_fact] = [fact for fact in source_facts.facts_of_response(old_figure) if fact["kind"] == "figure"]
+    assert list(old) == ["Cho y = x2", PLAIN] and old_figure_fact["text"] == cut
+    created = client.post(f"{BASE}/tasks", json=scenes_body({"m1": [old["Cho y = x2"]], "m2": [old[PLAIN]], "m3": [old_figure_fact]}))
+    assert created.status_code == 202, created.text
+    [target] = created.json()["targets"]
+    assert [(entry["item_id"], entry["code"]) for entry in target["rejected_items"]] == [("m1", "fact_changed"), ("m3", "fact_not_found")]
+    assert [fact["text"] for fact in target["source_facts"]] == [PLAIN]  # only the paragraph version 3 reads the same goes on
+
+    text_meta = json.loads((folder_of(text_source["source"]["source_id"]) / "meta.json").read_text(encoding="utf-8"))
+    figure_meta = json.loads((folder_of(figure_source["source"]["source_id"]) / "meta.json").read_text(encoding="utf-8"))
+    assert text_meta["extraction_version"] == figure_meta["extraction_version"] == sources.EXTRACTION_VERSION == 3
+    assert [unit["text"] for unit in text_meta["response"]["units"]] == ["Cho y = x$^{2}$", PLAIN]
+    assert any(w == "source_reextracted: Nguồn được trích xuất lại (bản 2 → 3): 0 hình đã đối chiếu được giữ nguyên, 1 hình cần đối chiếu lại. Bài học đã tạo không bị đổi."
+               for w in figure_meta["response"]["warnings"])
+    [again] = figure_meta["response"]["references"]
+    assert again["status"] == "needs_condition_review" and again["nearby_text"] == f"{head}$^{{3}}$ với điều kiện a > 0."  # #95 unchanged: its text moved, so it is checked again
+
+
+def test_workbench_ingest_reads_word_styles_too_and_leaves_positioned_text_as_written():
+    """S5.1b, a deliberate change of the Workbench import (`POST /api/v1/ingest/parse-document` shares `_get_docx_paragraph_text`): a superscript
+    or subscript declared in a style comes out as `$^{…}$`/`$_{…}$`; text moved by `w:position` stays as written (the Workbench has no unclear state)."""
+    def build(document):
+        paragraph = document.add_paragraph("Cho y = x")
+        styled_run(paragraph, "2", "SoMu")
+        document.add_paragraph("chỉ số", style="ChiSoDoan")
+        positioned(document.add_paragraph("Vị trí u").add_run("1"), -4)
+        document.add_paragraph("Đoạn thường không đổi.")
+        table = document.add_table(rows=1, cols=2)
+        table.cell(0, 0).text = "a"
+        styled_run(table.cell(0, 1).paragraphs[0], "2", "SoMu")
+    reply = TestClient(create_app()).post("/api/v1/ingest/parse-document", files={"file": ("kieu.docx", styled_docx(build), "application/octet-stream")})
+    assert reply.status_code == 200, reply.text
+    assert reply.json()["paragraphs"] == ["Cho y = x$^{2}$", "$_{chỉ số}$", "Vị trí u1", "Đoạn thường không đổi."]
+    assert reply.json()["tables"] == [[["a", "$^{2}$"]]]  # a cell's paragraph reads its styles the same way
+
+
+def test_an_unexpected_fault_while_checking_a_steps_facts_stops_it_before_any_call_as_source_check_failed(no_render, monkeypatch):
+    """S5.1a's `source_check_failed`: the re-check itself fails (here the disk refuses to read the stored source), not a refused fact."""
+    client = enrolled()
+    body = upload(client, "mu.docx", plain_and_scripted_docx())
+    [fact] = [fact for fact in source_facts.facts_of_response(body) if fact["text"] == PLAIN]
+    created = client.post(f"{BASE}/tasks", json=scenes_body({"m1": [fact]})).json()
+    real = sources.stored_source
+
+    def unreadable(*args, **kwargs):
+        raise PermissionError("không đọc được meta.json")
+
+    monkeypatch.setattr(sources, "stored_source", unreadable)
+    provider = Recorder()
+    drain(provider)
+    task = client.get(f"{BASE}/tasks/{created['task_id']}").json()
+    assert task["state"] == "paused" and task["pause_reason"] == "source_changed"
+    assert [(step["state"], step["error_code"]) for step in task["steps"]] == [("failed", "source_check_failed")]
+    assert provider.given == [] and task["budget"]["used"] == 0  # nothing reserved, sent or counted
+    from lessonai.api.routes import self_study as routes
+    with routes.get_service().store.read() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM attempts").fetchone()[0] == 0
+
+    refused = act(client, task, "retry")  # the fault is still there: the retry is refused and the task stays exactly as it was
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "source_changed"
+    assert "source_check_failed" in refused.json()["detail"]["message"] and "Retry" in refused.json()["detail"]["message"]
+    assert client.get(f"{BASE}/tasks/{task['task_id']}").json() == task and provider.given == []
+
+    monkeypatch.setattr(sources, "stored_source", real)  # the fault is gone: the same retry runs on with the server's own fact
+    resumed = act(client, task, "retry")
+    assert resumed.status_code == 200 and resumed.json()["state"] == "queued"
+    drain(provider)
+    assert [[given["text"] for given in facts] for facts in provider.given] == [[PLAIN]]
+    assert client.get(f"{BASE}/tasks/{task['task_id']}").json()["state"] == "completed"
+
+
+def test_only_text_that_moves_makes_a_paragraph_unclear_and_every_part_of_a_table_style_counts():
+    def build(document):
+        paragraph = document.add_paragraph("a")
+        positioned(paragraph.add_run(" "), 6)  # a moved blank: nothing to misread
+        paragraph.add_run("b")
+        paragraph = document.add_paragraph("Hình MathType ")  # Word lowers the run of an equation object, which holds no text (426 such runs in corpus file 01)
+        positioned(paragraph.add_run(), -10)._r.append(paragraph._p.makeelement(qn("w:object"), {}))
+        paragraph = document.add_paragraph("Liên kết ")
+        link = paragraph._p.makeelement(qn("w:hyperlink"), {})
+        run = paragraph.add_run("x1")
+        positioned(run, -4)
+        link.append(run._r)
+        paragraph._p.append(link)  # a run inside a hyperlink is read like any other
+        positioned(document.add_paragraph("Strict ").add_run("y2"), "3pt")  # OOXML Strict writes a measure with its unit: not a number, so taken as moved
+        for name, rpr_parent in (("BangDongDau", "tblStylePr"), ("BangViTri", None)):
+            style = document.styles.add_style(name, WD_STYLE_TYPE.TABLE)
+            holder = style.element
+            if rpr_parent:  # only the first row of the table is raised (conditional formatting)
+                holder = holder.makeelement(qn("w:tblStylePr"), {qn("w:type"): "firstRow"})
+                style.element.append(holder)
+            rpr = holder.makeelement(qn("w:rPr"), {})
+            rpr.append(rpr.makeelement(qn("w:vertAlign"), {qn("w:val"): "superscript"}) if rpr_parent else rpr.makeelement(qn("w:position"), {qn("w:val"): "6"}))
+            holder.append(rpr)
+            table = document.add_table(rows=1, cols=1)
+            table.style = style
+            table.cell(0, 0).text = name
+    units = source_extract.extract_docx(docx_bytes(build))["units"]
+    assert [(unit["text"], unit["status"]) for unit in units] == [("a b", "clear"), ("Hình MathType", "unclear"), ("Liên kết x1", "unclear"),
+                                                                  ("Strict y2", "unclear"), ("BangDongDau", "unclear"), ("BangViTri", "unclear")]
+    assert units[1]["reason"] == source_extract.EMBEDDED_NOTE  # unclear for its object, not for a moved text it does not have
+    assert [unit["reason"] for unit in units[2:]] == [source_extract.SHIFT_NOTE] * 4

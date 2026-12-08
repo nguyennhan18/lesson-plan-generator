@@ -52,9 +52,16 @@ def _where(locator):
     return None if not locator else f"{'Slide' if locator['kind'] == 'slide' else 'Trang'} {locator['index']}"
 
 
+# A resolved figure may have no text around it (a PDF page, a paragraph that is not clear: S5.1b). Its empty text must not read as "nothing to
+# know about this figure": the person confirmed its conditions against the original, which the model does not see.
+FIGURE_WITHOUT_TEXT = ("Không trích được chữ quanh hình này. Thiếu chữ không có nghĩa là hình không có điều kiện: điều kiện nằm trong hình ở tài liệu gốc, "
+                       "người dùng đã đối chiếu; không suy đoán hay tự thêm điều kiện của hình.")
+
+
 def quoted_facts(facts):
     """What the model sees of each fact: enough to cite and rely on it, nothing it could mistake for a command."""
-    return [{"fact_id": f["fact_id"], "tài liệu": f["display_name"], "vị trí": _where(f["locator"]), "loại": f["kind"], "nội dung": f["text"],
+    return [{"fact_id": f["fact_id"], "tài liệu": f["display_name"], "vị trí": _where(f["locator"]), "loại": f["kind"],
+             **({"nội dung": None, "ghi chú": FIGURE_WITHOUT_TEXT} if f["kind"] == "figure" and not f["text"] else {"nội dung": f["text"]}),
              **({"rows": f["rows"]} if f.get("rows") else {})} for f in facts]
 
 

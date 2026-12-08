@@ -205,7 +205,9 @@ def _extract(content, fmt, warnings):
 
 # Bump when extraction changes what a source yields (the same file then gets extracted again, see `_reextract`).
 # 2 (W10): DOCX/PPTX runs keep their superscript and subscript (`x$^{2}$`), a PDF page whose text layer flattened them is unclear.
-EXTRACTION_VERSION = 2
+# 3 (S5.1b): Word styles (rStyle, pStyle with basedOn, docDefaults) raise and lower text too; `w:position` or a table style that shifts text makes it
+# unclear; the text around a figure is its whole DOCX paragraph or slide text as read (None when not clear) and None for a PDF page.
+EXTRACTION_VERSION = 3
 _LOCKS, _LOCKS_GUARD = defaultdict(threading.Lock), threading.Lock()
 
 

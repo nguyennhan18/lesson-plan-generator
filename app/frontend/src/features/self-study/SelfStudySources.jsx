@@ -35,6 +35,9 @@ function useAssetUrl(sourceId, assetId) {
   return found;
 }
 
+// A figure with no text around it (a PDF page, a paragraph or slide text that is not clear: S5.1b). Missing text must never read as "no conditions".
+const NO_NEARBY_TEXT = 'Không trích được chữ quanh hình này. Thiếu chữ không có nghĩa là hình không có điều kiện: hãy đọc điều kiện trên trang hoặc slide gốc.';
+
 const GONE = 'Không mở được: máy chủ không còn tệp này và trình duyệt chưa có bản sao. Nhập lại đúng tệp nguồn ở mục "Nguồn tài liệu" để lưu bản sao, hoặc nhập tệp sao lưu có kèm nguồn.';
 
 /** The original place of a figure: the page or slide as displayed with the crop outlined, so the person can check axes, labels and conditions. */
@@ -47,7 +50,7 @@ export function SourceViewer({ figure, onClose }) {
   return (
     <div className="ss-viewer" role="dialog" aria-label={`Nguồn gốc của hình ${figure.display_name ?? ''}`.trim()}>
       <p><strong>{figure.display_name}</strong> · {where(figure.locator)}</p>
-      {figure.nearby_text && <p className="ss-note">{`Đoạn quanh hình: ${figure.nearby_text}`}</p>}
+      {figure.nearby_text ? <p className="ss-note">{`Đoạn quanh hình: ${figure.nearby_text}`}</p> : figure.figure_kind && <p className="ss-note">{NO_NEARBY_TEXT}</p>}
       {pageAsset
         ? (
           <div style={{ position: 'relative', display: 'inline-block', maxWidth: '100%' }}>
@@ -107,6 +110,7 @@ function RefCard({ source, reference, onResolved, onAttach, scenes, disabled }) 
       <p><strong>{where(reference.locator)}</strong> · {STATUS_TEXT[reference.status]}</p>
       {reference.crop && <img alt={`Vùng cắt ${label}`} src={sourceAssetUrl(source.source_id, reference.crop.asset_id)} style={{ maxWidth: '12rem' }} />}
       {reference.reason && <p className="ss-note">{reference.reason}</p>}
+      {!reference.nearby_text && <p className="ss-note">{NO_NEARBY_TEXT}</p>}
       <button type="button" className="wb-btn wb-btn--quiet" onClick={() => setViewer(!viewer)}>{viewer ? 'Đóng nguồn' : `Mở nguồn gốc ${label}`}</button>
       {viewer && <SourceViewer figure={{ ...reference, source_id: source.source_id, display_name: source.display_name, original_asset_id: source.original_asset_id }} />}
       {reference.status !== 'resolved' && (

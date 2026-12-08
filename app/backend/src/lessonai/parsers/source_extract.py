@@ -14,12 +14,14 @@ import docx
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_raw
 from docx.oxml.ns import qn as docx_qn
+from docx.text.paragraph import Paragraph
 from PIL import Image
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.oxml.ns import qn
 
-from lessonai.parsers.docx_parser import _get_docx_paragraph_text, _iter_block_items, _table_to_rows
+from lessonai.parsers.docx_parser import _get_docx_paragraph_text, _iter_block_items, _table_to_rows, document_styles
+from lessonai.parsers.office_math import docx_shifted_text
 from lessonai.parsers.pptx_parser import parse_pptx
 
 VECTOR_MIN_SHAPES = 3  # a top-level group needs this many drawn shapes to be offered as a vector figure
@@ -51,6 +53,8 @@ def _unit_status(text=None, rows=None):
 
 
 EMBEDDED_NOTE = "Có công thức hoặc đối tượng nhúng (ví dụ MathType) mà văn bản không đọc được; hãy đối chiếu với nguồn."
+SHIFT_NOTE = ("Có chữ được nâng lên hoặc hạ xuống bằng vị trí chữ hoặc kiểu bảng (có thể là số mũ, chỉ số dưới) mà văn bản không giữ được; "
+              "hãy đối chiếu với nguồn.")
 
 
 def _embedded_objects(element):
@@ -149,12 +153,16 @@ def extract_pptx(content, pdf_bytes=None):
     width, height = presentation.slide_width, presentation.slide_height
     pdf = pdfium.PdfDocument(pdf_bytes) if pdf_bytes else None
     for index, slide in enumerate(presentation.slides, start=1):
-        slide_text = " ".join(unit["text"] for unit in units if unit["locator"]["index"] == index and unit["kind"] == "paragraph")
+        paragraphs = [unit for unit in units if unit["locator"]["index"] == index and unit["kind"] == "paragraph"]
+        slide_text = " ".join(unit["text"] for unit in paragraphs)
         has_text = bool(slide_text) or any(unit["locator"]["index"] == index for unit in units)
+        # The text around a figure is the slide's paragraphs whole: a cut could split a `$...$` span or drop a condition (S5.1b). None when any
+        # of them is not clear, as for a DOCX paragraph: what the reader could not read never becomes part of the figure's fact.
+        nearby = None if any(unit["status"] != "clear" for unit in paragraphs) else slide_text or None
         for kind, shape, parents in _walk(slide.shapes, []):
             box = _shape_box(shape, parents)
             figure = {"figure_kind": kind, "locator": {"kind": "slide", "index": index}, "candidates": [], "box": None, "image": None,
-                      "crop_png": None, "page_index": index, "nearby_text": slide_text[:160] or None}
+                      "crop_png": None, "page_index": index, "nearby_text": nearby}
             if box is None:
                 figure.update(status="needs_location_review", reason="Hình bị xoay hoặc lật nên không xác định được vùng chính xác.")
                 figures.append(figure)
@@ -195,6 +203,21 @@ def _cut_vector(figure, page, shape, box, slide_width, slide_height):
 
 # ---------------------------------------------------------------- DOCX
 
+def _nearby_text(document, paragraph, styles):
+    """The text of the paragraph a picture sits in, read exactly as its unit is (formulas and scripts included) and whole (S5.1b). None when that
+    text is not clear (it would carry what the reader could not read into the figure's fact) or the paragraph holds an embedded object."""
+    text = _get_docx_paragraph_text(Paragraph(paragraph, document._body))
+    tables = [table for table in paragraph.iterancestors(docx_qn("w:tbl")) if styles.table_shifted(table)]
+    if not text or _embedded_objects(paragraph) or docx_shifted_text(paragraph, styles) or tables or _unit_status(text)[0] != "clear":
+        return None
+    return text
+
+
+def _notes(embedded, shifted):
+    """Why a DOCX paragraph or table is not clear: embedded objects carry no text, shifted text lost its place (S5.1b)."""
+    return [note for found, note in ((embedded, EMBEDDED_NOTE), (shifted, SHIFT_NOTE)) if found]
+
+
 def _fingerprint(image):
     rgb = image.convert("RGB")
     return rgb.size, _sha256(rgb.tobytes())
@@ -207,26 +230,30 @@ def extract_docx(content, pdf_bytes=None, pdf_sha256=None):
     except Exception as error:
         raise SourceUnreadable("Không đọc được tệp DOCX.") from error
     units = []
+    styles = document_styles(document.part)
     body_index = {child: number for number, child in enumerate(document.element.body.iterchildren())}
     for item in _iter_block_items(document):
         if hasattr(item, "rows"):
             rows = _table_to_rows(item)
             if rows:
-                units.append(_unit("table", None, rows=rows, embedded=_embedded_objects(item._tbl), address=f"body:{body_index[item._tbl]}"))
+                shifted = styles.table_shifted(item._tbl) or any(docx_shifted_text(p, styles) for p in item._tbl.iter(docx_qn("w:p")))
+                notes = _notes(_embedded_objects(item._tbl), shifted)
+                units.append(_unit("table", None, rows=rows, embedded=len(notes), note=" ".join(notes), address=f"body:{body_index[item._tbl]}"))
         else:
             text = _get_docx_paragraph_text(item)
             embedded = _embedded_objects(item._p)
             if text or embedded:
-                units.append(_unit("paragraph", None, text=text, embedded=embedded, address=f"body:{body_index[item._p]}"))
+                notes = _notes(embedded, docx_shifted_text(item._p, styles))
+                units.append(_unit("paragraph", None, text=text, embedded=len(notes), note=" ".join(notes), address=f"body:{body_index[item._p]}"))
     pictures = []
     for paragraph in document.element.body.iter(docx_qn("w:p")):
-        text = "".join(node.text or "" for node in paragraph.iter(docx_qn("w:t")))[:120]
-        for blip in paragraph.iter(docx_qn("a:blip")):
-            relation = blip.get(docx_qn("r:embed"))
-            if relation not in document.part.related_parts:
-                continue
-            anchored = any(True for _ in paragraph.iter(docx_qn("wp:anchor")))
-            pictures.append({"blob": document.part.related_parts[relation].blob, "nearby_text": text or None, "layout": "anchor" if anchored else "inline"})
+        relations = [blip.get(docx_qn("r:embed")) for blip in paragraph.iter(docx_qn("a:blip"))]
+        relations = [relation for relation in relations if relation in document.part.related_parts]
+        if not relations:
+            continue
+        nearby = _nearby_text(document, paragraph, styles)
+        layout = "anchor" if any(True for _ in paragraph.iter(docx_qn("wp:anchor"))) else "inline"
+        pictures += [{"blob": document.part.related_parts[relation].blob, "nearby_text": nearby, "layout": layout} for relation in relations]
     matches = {}
     if pdf_bytes:
         rendered = pdfium.PdfDocument(pdf_bytes)
@@ -355,7 +382,7 @@ def extract_pdf(content):
             obj.get_bitmap().to_pil().save(stream, "PNG")
             figures.append({"figure_kind": "raster", "locator": locator, "candidates": [], "image": None, "crop_png": stream.getvalue(), "page_index": number,
                             "box": {"x": left / width, "y": 1 - top / height, "width": (right - left) / width, "height": (top - bottom) / height},
-                            "status": "needs_condition_review", "reason": CONDITION_NOTE, "nearby_text": text[:120] or None})
+                            "status": "needs_condition_review", "reason": CONDITION_NOTE, "nearby_text": None})  # the page is no paragraph of the figure (S5.1b)
     if not any_text:
         raise NoTextLayer("PDF này không có lớp văn bản (có thể là bản quét). Quét/OCR nằm ngoài phạm vi nên chưa nhập được.")
     return {"units": units, "figures": figures, "page_count": len(pdf),
