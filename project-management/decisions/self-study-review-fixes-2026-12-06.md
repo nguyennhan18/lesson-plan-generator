@@ -162,6 +162,7 @@ Lý do **P1 trước P2**: W10 tăng `EXTRACTION_VERSION`, nên mọi nguồn đ
 - AC3: khi gói không đầy đủ (vì `not_stored`, `incomplete` hoặc `too_large`), **người dùng phải xác nhận trong hộp thoại trong ứng dụng trước khi tệp được ghi ra**; từ chối thì không ghi tệp nào. Áp dụng cho cả hai đường xuất.
 - AC4: phía nhập kiểm độ dài base64 **trước khi giải mã** và từ chối gói vượt trần với thông báo rõ; không ghi một phần.
 - AC5: `schema_version` của gói không đổi; không thêm route.
+- **Thực hiện (S6, `47ffd9e`, 2026-12-09).** AC1–AC5 xong. Quyết định thiết kế trong phạm vi AC: trần 24 MiB tính trên tổng byte mọi học liệu của một nguồn; trần 48 MiB áp theo thứ tự `source_id`, nguồn không vừa bị bỏ nguyên và nguồn nhỏ hơn đứng sau vẫn có thể vào; nhập từ chối cả gói theo độ dài base64 trước khi giải mã. Sửa kèm một lỗi có sẵn: regex `BASE64` tràn stack với học liệu lớn, làm gói ở sát trần không nhập lại được. Backend không bị ảnh hưởng nên không thêm test backend. Bằng chứng, đột biến và hạn chế ở Update Log và "Hạn chế của S6" của PROGRESS.
 
 ### P4 — điều tra ca chập chờn (W12)
 
@@ -195,7 +196,7 @@ Một phiên = một gói = một nhóm commit theo chủ đề. Mỗi phiên b�
 | S5 ✅ | W10 | ≤ 10 mã và test, thực tế 10 (3 mã, 4 test Python, 3 tệp E2E) cộng 5 tài liệu | S3, S4 |
 | S5.1a ✅ | W10.1 | ≤ 15 tệp kể cả tài liệu, thực tế 15 | S5 |
 | S5.1b ✅ | W10.2 | ≤ 15 tệp kể cả tài liệu, thực tế 15 | S5.1a |
-| S6 | W11 | ≤ 8 | S5.1b |
+| S6 ✅ | W11 | ≤ 8 (thực tế 5: 3 mã frontend gồm 1 thành phần mới, 1 test Node, 1 tệp E2E) cộng 5 tài liệu | S5.1b |
 | S7 | W12 | báo cáo + (nếu AC2 bật) mã | S1–S6 |
 | S8 | W13 | 4 | S1–S7 |
 
