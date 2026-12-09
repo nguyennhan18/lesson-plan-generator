@@ -20,7 +20,14 @@ const ASSET_ID = /^[0-9A-Za-z]{1,64}$/;
 const FORMATS = new Set(['docx', 'pptx', 'pdf_text']);
 // Pictures and the three source formats only. SVG is a document that can carry script, so it is never accepted.
 const MEDIA_TYPES = /^(image\/(png|jpeg|gif|webp|bmp)|application\/pdf|application\/vnd\.openxmlformats-officedocument\.(wordprocessingml\.document|presentationml\.presentation))$/;
-const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+// Valid base64 is a multiple of four characters, with at most two "=" at the end. Written as a flat character run, not a repeated
+// group of four: the group form overflows the regexp stack on a file of a few tens of MiB, which a pack at its ceiling is.
+const BASE64_CHARS = /^[A-Za-z0-9+/]*={0,2}$/;
+const isBase64 = text => text.length % 4 === 0 && BASE64_CHARS.test(text);
+
+// W11 (R2): the ceilings of a backup file, counted in real bytes (before base64) over every asset a source carries.
+export const MAX_SOURCE_BYTES = 24 * 1024 * 1024;
+export const MAX_PACK_BYTES = 48 * 1024 * 1024;
 
 export async function sha256Bytes(bytes) {
   const digest = await crypto.subtle.digest('SHA-256', bytes);
@@ -32,6 +39,10 @@ export function bytesToBase64(bytes) {
   for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
   return btoa(text);
 }
+
+/** Bytes a base64 text stands for, read from its length alone (nothing is decoded). */
+const base64Size = text => Math.floor(text.length / 4) * 3 + (text.endsWith('==') ? -2 : text.endsWith('=') ? -1 : 0);
+const mib = bytes => (bytes / (1024 * 1024)).toFixed(1).replace('.', ',');
 
 const base64ToBytes = text => Uint8Array.from(atob(text), char => char.charCodeAt(0));
 
@@ -190,14 +201,27 @@ const gap = (cite, row) => {
   return [...cite.assetIds].every(id => kept.has(id)) ? null : 'incomplete';
 };
 const missingEntry = (cite, reason) => ({ source_id: cite.source_id, display_name: cite.display_name || cite.source_id, reason });
+const WHY_MISSING = {
+  not_stored: 'chưa có bản sao trên máy này',
+  incomplete: 'mới có một phần bản sao trên máy này',
+  too_large: `vượt trần dung lượng của tệp sao lưu (${MAX_SOURCE_BYTES / 1024 / 1024} MiB mỗi nguồn, ${MAX_PACK_BYTES / 1024 / 1024} MiB cả tệp)`,
+};
+
+/** One line per source a backup leaves out (or carries only in part), for the user to read before the file is written. */
+export const describeMissingSources = missing => missing.map(entry => `${entry.display_name || entry.source_id}: ${WHY_MISSING[entry.reason] ?? 'không nằm (đủ) trong tệp'}`);
+
+const sourceBytes = row => row.assets.reduce((sum, asset) => sum + asset.bytes.length, 0);
 const bySourceId = (a, b) => a.source_id.localeCompare(b.source_id);
 
 /** What goes into the backup for these lessons: the cited sources kept on this browser, and a report of the ones that are not whole. */
 export async function buildSourcePack(records) {
   const sources = [], assets = [], missing = [];
+  let carried = 0; // real bytes already in the pack; sources are taken in source_id order and one that no longer fits is left out whole, a smaller one after it may still go in
   for (const cite of [...citedSources(records).values()].sort(bySourceId)) {
     const row = await readRow(cite.source_id).catch(() => null);
     const reason = gap(cite, row);
+    if (row && (sourceBytes(row) > MAX_SOURCE_BYTES || carried + sourceBytes(row) > MAX_PACK_BYTES)) { missing.push(missingEntry(cite, 'too_large')); continue; } // one entry per source: too large says more than incomplete
+    if (row) carried += sourceBytes(row);
     if (reason) missing.push(missingEntry(cite, reason));
     if (!row) continue;
     const snapshot = row.source.render_snapshot;
@@ -214,6 +238,23 @@ export async function buildSourcePack(records) {
 
 // ---- reading a pack ----
 
+/** The ceilings of W11 (R2), judged from the length of each `data_base64` before any of it is decoded; a pack over them is refused whole. */
+function refuseOversizedPack(data) {
+  const names = new Map((data.sources ?? []).filter(isRecord).map(source => [source.source_id, source.display_name || source.source_id]));
+  const perSource = new Map();
+  let total = 0;
+  for (const asset of data.assets ?? []) {
+    if (!isRecord(asset) || typeof asset.data_base64 !== 'string') continue; // a malformed entry is refused by the checks that follow
+    const bytes = base64Size(asset.data_base64);
+    total += bytes;
+    perSource.set(asset.source_id, (perSource.get(asset.source_id) ?? 0) + bytes);
+  }
+  for (const [sourceId, bytes] of perSource) {
+    if (bytes > MAX_SOURCE_BYTES) fail(`nguồn "${names.get(sourceId) ?? sourceId}" nặng ${mib(bytes)} MiB, vượt trần ${MAX_SOURCE_BYTES / 1024 / 1024} MiB cho mỗi nguồn. Chưa ghi gì.`);
+  }
+  if (total > MAX_PACK_BYTES) fail(`các nguồn trong tệp nặng ${mib(total)} MiB, vượt trần ${MAX_PACK_BYTES / 1024 / 1024} MiB cho cả gói. Chưa ghi gì.`);
+}
+
 /**
  * The `sources` and `assets` of a backup, checked as far as can be done without hashing: shapes, ids, duplicates, links between
  * sources and assets, and the lessons' own claims about the files they cite. Missing lists are an older pack (no sources).
@@ -221,6 +262,7 @@ export async function buildSourcePack(records) {
  */
 export function parseSourcePack(data, records) {
   for (const name of ['sources', 'assets']) if (data[name] !== undefined && !Array.isArray(data[name])) fail(`${name} phải là danh sách.`);
+  refuseOversizedPack(data);
   const packs = new Map();
   for (const source of data.sources ?? []) {
     checkSource(source);
@@ -234,7 +276,7 @@ export function parseSourcePack(data, records) {
     if (!pack) fail(`liên kết hỏng: học liệu "${asset.asset_id}" thuộc nguồn không có trong tệp.`);
     if (pack.assets.some(entry => entry.asset_id === asset.asset_id)) fail(`học liệu "${asset.asset_id}" của nguồn "${asset.source_id}" bị trùng.`);
     if (!SHA256.test(asset.sha256 ?? '')) fail(`học liệu "${asset.asset_id}" thiếu hash hợp lệ.`);
-    if (typeof asset.data_base64 !== 'string' || !BASE64.test(asset.data_base64)) fail(`học liệu "${asset.asset_id}" không phải base64 hợp lệ.`);
+    if (typeof asset.data_base64 !== 'string' || !isBase64(asset.data_base64)) fail(`học liệu "${asset.asset_id}" không phải base64 hợp lệ.`);
     pack.assets.push({ asset_id: asset.asset_id, media_type: asset.media_type, sha256: asset.sha256, bytes: base64ToBytes(asset.data_base64) });
   }
   for (const { source, assets } of packs.values()) {

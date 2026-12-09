@@ -113,3 +113,109 @@ test('gói bị sửa byte hoặc hash bị từ chối: không có Bài học n
   await expect(fresh.getByRole('button', { name: 'Đồ thị hàm bậc hai' })).toHaveCount(0);
   await context.close();
 });
+
+// ---- W11 (R2): a backup that cannot carry every cited source asks first, and the file is written only after the user says yes ----
+
+const MiB = 1024 * 1024;
+
+/** Change the copies of the cited sources kept in this browser, as a profile that lost them or holds a huge one would look. */
+async function editStoredSources(page, how) {
+  await page.evaluate(async how => {
+    const db = await new Promise((resolve, reject) => { const open = indexedDB.open('lessonai-self-study'); open.onsuccess = () => resolve(open.result); open.onerror = () => reject(open.error); });
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('source_assets', 'readwrite');
+      const store = tx.objectStore('source_assets');
+      const all = store.getAll();
+      all.onsuccess = () => {
+        for (const row of all.result) {
+          if (how === 'drop') store.delete(row.source_id);
+          else { row.assets.push({ asset_id: 'enormous', media_type: 'image/png', sha256: '0'.repeat(64), bytes: new Uint8Array(25 * 1024 * 1024) }); store.put(row); }
+        }
+      };
+      tx.oncomplete = resolve; tx.onerror = tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+  }, how);
+}
+
+const downloadsOf = page => { const seen = []; page.on('download', download => seen.push(download)); return seen; };
+
+for (const [how, name, reason] of [['drop', 'không còn bản sao trên máy', /chưa có bản sao trên máy này/], ['enormous', 'nguồn vượt 24 MiB', /vượt trần dung lượng.*24 MiB.*48 MiB/]]) {
+  test(`tải sao lưu đầy đủ khi ${name}: hộp thoại nêu nguồn và lý do; hủy thì không có tệp nào; đồng ý thì tệp được ghi, không kèm nguồn đó`, async ({ page }) => {
+    await lessonCitingASource(page);
+    await page.getByRole('button', { name: 'Danh sách' }).click();
+    await editStoredSources(page, how);
+    const downloads = downloadsOf(page);
+
+    await page.getByRole('button', { name: 'Tải sao lưu đầy đủ' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Bản sao lưu chưa đầy đủ' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('nguon-do-thi.pptx');
+    await expect(dialog).toContainText(reason);
+    expect(downloads).toHaveLength(0); // asked first, nothing written yet
+
+    await dialog.getByRole('button', { name: 'Hủy, không tải' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText('Đã hủy, chưa tải tệp nào.')).toBeVisible();
+    expect(downloads).toHaveLength(0);
+
+    await page.getByRole('button', { name: 'Tải sao lưu đầy đủ' }).click();
+    await expect(dialog).toBeVisible();
+    const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Vẫn tải bản sao lưu không đầy đủ' }).click()]);
+    const backup = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
+    expect(backup.lessons).toHaveLength(1);
+    expect(backup.sources).toEqual([]);
+    expect(backup.assets).toEqual([]);
+    await expect(page.getByText(/Đã tải bản sao lưu\. 1 nguồn tài liệu/)).toBeVisible();
+  });
+}
+
+test('Escape trên hộp thoại xác nhận là hủy: không có tệp nào được ghi', async ({ page }) => {
+  await lessonCitingASource(page);
+  await page.getByRole('button', { name: 'Danh sách' }).click();
+  await editStoredSources(page, 'drop');
+  const downloads = downloadsOf(page);
+  await page.getByRole('button', { name: 'Tải sao lưu đầy đủ' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Bản sao lưu chưa đầy đủ' });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('Đã hủy, chưa tải tệp nào.')).toBeVisible();
+  expect(downloads).toHaveLength(0);
+});
+
+test('tải bản sao lưu của một Bài học đang mở cũng hỏi trước khi ghi tệp thiếu nguồn; hủy thì không có tệp nào', async ({ page }) => {
+  await lessonCitingASource(page);
+  await editStoredSources(page, 'enormous');
+  const downloads = downloadsOf(page);
+  await page.getByRole('button', { name: 'Tải bản sao lưu' }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'Bản sao lưu chưa đầy đủ' });
+  await expect(dialog).toContainText('nguon-do-thi.pptx');
+  await dialog.getByRole('button', { name: 'Hủy, không tải' }).click();
+  await expect(page.getByText('Đã hủy, chưa tải tệp nào.')).toBeVisible();
+  expect(downloads).toHaveLength(0);
+
+  await page.getByRole('button', { name: 'Tải bản sao lưu' }).first().click();
+  const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Vẫn tải bản sao lưu không đầy đủ' }).click()]);
+  expect(JSON.parse(fs.readFileSync(await download.path(), 'utf8')).sources).toEqual([]);
+});
+
+test('bản sao lưu đủ nguồn thì tải ngay, không hỏi', async ({ page }) => {
+  await lessonCitingASource(page);
+  await page.getByRole('button', { name: 'Danh sách' }).click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Tải sao lưu đầy đủ' }).click()]);
+  expect(JSON.parse(fs.readFileSync(await download.path(), 'utf8')).sources).toHaveLength(1);
+  await expect(page.getByRole('dialog', { name: 'Bản sao lưu chưa đầy đủ' })).toBeHidden();
+});
+
+test('nhập gói có nguồn vượt trần: từ chối bằng thông báo rõ, trước khi ghi bất cứ thứ gì', async ({ page, browser }) => {
+  await lessonCitingASource(page);
+  const backup = await fullBackup(page);
+  const huge = structuredClone(backup);
+  huge.assets[0].data_base64 = Buffer.alloc(25 * MiB).toString('base64');
+
+  const { context, page: fresh } = await openInFreshBrowser(browser, huge);
+  await expect(fresh.getByRole('alert')).toContainText(/vượt trần 24 MiB/);
+  await expect(fresh.getByRole('button', { name: 'Đồ thị hàm bậc hai' })).toHaveCount(0);
+  await context.close();
+});

@@ -9,6 +9,7 @@ import { buildSourcePack } from '../../shared/storage/selfStudySources.js';
 import { deliverStep } from '../../shared/storage/selfStudyResults.js';
 import { confirmedVersionLabel, confirmedVersions } from '../../shared/storage/selfStudyHistory.js';
 import SelfStudyLearn from './SelfStudyLearn.jsx';
+import { useBackupDownload } from './SelfStudyBackupConfirm.jsx';
 import SelfStudyItemSources from './SelfStudyItemSources.jsx';
 import SelfStudyScenes from './SelfStudyScenes.jsx';
 import SelfStudySources from './SelfStudySources.jsx';
@@ -56,21 +57,15 @@ function ItemEditor({ item, index, count, disabled, rejection, onChange, onMove,
   );
 }
 
-/** One lesson as it is on screen (it may not be saved yet). The sources it cites go along when this browser keeps them (#84); a failure there never blocks the download. */
-async function download(record, report = () => {}) {
-  let pack = { sources: [], assets: [], missing: [] };
-  try { pack = await buildSourcePack([record]); } catch (failure) { report(`Đã tải bản sao lưu nhưng không kèm nguồn tài liệu: ${messageOf(failure)}`); }
-  saveText(JSON.stringify(buildBackupBundle([record], [], [], pack), null, 2), `dan-y-tu-hoc-${record.lesson.lesson_id.slice(0, 8)}.json`);
-  if (pack.missing.length) report(`Đã tải bản sao lưu. ${pack.missing.length} nguồn tài liệu của Bài học này chưa có (đủ) bản sao trên máy nên không nằm (đủ) trong tệp: ${pack.missing.map(entry => entry.display_name).join(', ')}.`);
-}
-
-function saveText(text, filename) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(url);
+/** One lesson as it is on screen (it may not be saved yet), ready for `offer` of useBackupDownload. The sources it cites go along when this browser keeps them (#84). */
+async function lessonBackup(record) {
+  const filename = `dan-y-tu-hoc-${record.lesson.lesson_id.slice(0, 8)}.json`;
+  try {
+    const pack = await buildSourcePack([record]);
+    return { text: JSON.stringify(buildBackupBundle([record], [], [], pack), null, 2), filename, missing: pack.missing };
+  } catch (failure) {
+    return { text: JSON.stringify(buildBackupBundle([record], [], [], { sources: [], assets: [] }), null, 2), filename, failure: messageOf(failure) };
+  }
 }
 
 function Editor({ initial, onBack }) {
@@ -89,6 +84,8 @@ function Editor({ initial, onBack }) {
   const [notice, setNotice] = useState('');
   const recordRef = useRef(record);
   recordRef.current = record;
+  const [offerBackup, backupDialog] = useBackupDownload(setNotice);
+  const downloadLesson = async () => offerBackup(await lessonBackup(recordRef.current));
 
   const version = activeVersion(record);
   const locked = version.outline_status === 'confirmed';
@@ -190,7 +187,7 @@ function Editor({ initial, onBack }) {
         <h1>Dàn ý tự học</h1>
         <span className={`ss-status ${saveState === 'unsaved' ? 'ss-status--bad' : ''}`} role="status">{statusText}</span>
         <span className="ss-status">{locked ? 'Dàn ý đã xác nhận' : 'Dàn ý nháp'}</span>
-        <button type="button" className="wb-btn" onClick={() => download(record, setError)}>Tải bản sao lưu</button>
+        <button type="button" className="wb-btn" onClick={downloadLesson}>Tải bản sao lưu</button>
         {learnable.length > 1 && (
           <select aria-label="Bản để học" value={learnId} onChange={event => setChosenVersionId(event.target.value)}>
             {learnable.map(entry => <option key={entry.version_id} value={entry.version_id}>{confirmedVersionLabel(record, entry)}</option>)}
@@ -206,7 +203,7 @@ function Editor({ initial, onBack }) {
         {error && (
           <div className="ss-error" role="alert">
             <p>{error}</p>
-            <button type="button" className="wb-btn" onClick={() => download(record, setError)}>Tải bản sao lưu</button>
+            <button type="button" className="wb-btn" onClick={downloadLesson}>Tải bản sao lưu</button>
             <button type="button" className="wb-btn wb-btn--quiet" onClick={() => setError('')}>Đóng</button>
           </div>
         )}
@@ -249,6 +246,7 @@ function Editor({ initial, onBack }) {
         {locked && <SelfStudySources record={record} onEdit={apply} />}
         {locked && <p className="ss-note">Dàn ý đã xác nhận được giữ nguyên. "Sửa tiếp" tạo một bản nháp mới; bản đã xác nhận vẫn còn.</p>}
       </main>
+      {backupDialog}
     </div>
   );
 }
@@ -262,6 +260,7 @@ export default function SelfStudyOutline({ onClose }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const picker = useRef(null);
+  const [offerBackup, backupDialog] = useBackupDownload(setNotice);
 
   const refresh = useCallback(async () => {
     try {
@@ -297,8 +296,7 @@ export default function SelfStudyOutline({ onClose }) {
   const downloadFull = async () => {
     try {
       const { text, missingSources } = await buildBackup((lessons ?? []).map(entry => entry.lesson_id));
-      saveText(text, 'tu-hoc-day-du.json');
-      setNotice(missingSources.length ? `Đã tải bản sao lưu. ${missingSources.length} nguồn tài liệu được Bài học trích dẫn chưa có (đủ) bản sao trên máy nên không nằm (đủ) trong tệp: ${missingSources.map(entry => `${entry.display_name}${entry.reason === 'incomplete' ? ' (thiếu một phần)' : ''}`).join(', ')}. Nhập lại tệp nguồn ở mục "Nguồn tài liệu" rồi tải lại bản sao lưu để kèm nguồn.` : '');
+      offerBackup({ text, filename: 'tu-hoc-day-du.json', missing: missingSources });
       setError('');
     } catch (failure) {
       setError(messageOf(failure));
@@ -361,6 +359,7 @@ export default function SelfStudyOutline({ onClose }) {
           </ul>
         )}
       </main>
+      {backupDialog}
     </div>
   );
 }
