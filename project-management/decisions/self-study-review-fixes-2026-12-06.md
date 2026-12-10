@@ -171,6 +171,7 @@ Lý do **P1 trước P2**: W10 tăng `EXTRACTION_VERSION`, nên mọi nguồn đ
 - AC1: lưu commit, lệnh, trình duyệt, số lượt đỏ/tổng lượt và trace của ca `e2e/self-study-scenes.spec.js` "hai tab thật cùng áp dụng một kết quả (#87)".
 - AC2 (điều chỉnh): nếu trace cho thấy **mất dữ liệu thật** (kết quả bị ghi hai lần, payload bị ghi sai chỗ, hoặc bản ghi bị mất), thì lỗi đó **bắt buộc sửa** trong gói này kèm test đỏ trước.
 - AC3: không thêm `retry`, không `skip`, không nới assertion. Nếu chỉ là ca đua trong chính test thì sửa test và nêu rõ, không đổi điều kiện nghiệm thu.
+- **Thực hiện (S7, `f4bf8a1`, 2026-12-11).** AC1 xong: commit, lệnh, trình duyệt, số lượt và trace ở `reports/self-study-87-w12-2026-12-10/` (cục bộ) và Update Log của PROGRESS. AC2 không bật: trong thứ tự gây đỏ vẫn đúng một Cảnh, một biên nhận, tab thua không ghi. AC3: đua trong chính test (rào chắn chỉ giữ lần đọc đầu trong hai lần đọc kết quả của mỗi tab); test giữ mọi biên nhận tới khi một tab bị từ chối khi ghi, không đổi điều kiện nghiệm thu. Bất thường Bảng biến thiên: không tái hiện, chưa xác minh; cùng cơ chế quan sát được trên Bàn làm việc khi máy tải nặng, chờ chủ dự án quyết (Known Issues của PROGRESS).
 
 ### P5 — tài liệu (W13)
 
@@ -197,7 +198,7 @@ Một phiên = một gói = một nhóm commit theo chủ đề. Mỗi phiên b�
 | S5.1a ✅ | W10.1 | ≤ 15 tệp kể cả tài liệu, thực tế 15 | S5 |
 | S5.1b ✅ | W10.2 | ≤ 15 tệp kể cả tài liệu, thực tế 15 | S5.1a |
 | S6 ✅ | W11 | ≤ 8 (thực tế 5: 3 mã frontend gồm 1 thành phần mới, 1 test Node, 1 tệp E2E) cộng 5 tài liệu | S5.1b |
-| S7 | W12 | báo cáo + (nếu AC2 bật) mã | S1–S6 |
+| S7 ✅ | W12 | báo cáo + (nếu AC2 bật) mã; thực tế 1 tệp E2E (AC2 không bật) cộng 4 tài liệu | S1–S6 |
 | S8 | W13 | 4 | S1–S7 |
 
 ## 5. Chiến lược kiểm thử
