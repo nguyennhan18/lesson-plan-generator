@@ -168,6 +168,18 @@ test('hai tab thật cùng áp dụng một kết quả (#87): cùng ghi một l
       return route.continue();
     });
   }
+  // A receipt makes the server drop the payload (T03), and a tab reads the result again right before it writes. Unheld, the
+  // faster tab's receipt can overtake the slower tab's last read (W12 measured 1–32 ms of margin), and that tab is then refused
+  // with "result_payload_removed" before it ever writes: another case, not this one. Hold every receipt until one tab has been
+  // refused by the write itself, so both tabs really reach the write (an observable condition, not a sleep).
+  let releaseReceipts;
+  const receiptsHeld = new Promise(resolve => { releaseReceipts = resolve; });
+  for (const tab of [page, other]) {
+    await tab.route('**/api/v1/self-study/tasks/*/results/*/receipt', async route => {
+      await receiptsHeld;
+      return route.continue();
+    });
+  }
   await Promise.all([
     first.getByRole('button', { name: 'Áp dụng Cảnh AI' }).click(),
     second.getByRole('button', { name: 'Áp dụng Cảnh AI' }).click(),
@@ -176,6 +188,7 @@ test('hai tab thật cùng áp dụng một kết quả (#87): cùng ghi một l
   const refused = 'Chưa lưu được vào trình duyệt nên chưa áp dụng';
   const refusals = async () => (await page.getByText(refused).count()) + (await other.getByText(refused).count());
   await expect.poll(refusals, { timeout: 15000 }).toBe(1);
+  releaseReceipts();
   const [winner, loser] = (await page.getByText(refused).count()) === 0 ? [page, other] : [other, page];
   await expect(winner.getByText('Đã áp dụng 1 kết quả Cảnh do AI tạo')).toBeVisible();
   await expect.poll(() => receipts.length, { timeout: 15000 }).toBe(1); // the winner reported; the server then dropped the payload
