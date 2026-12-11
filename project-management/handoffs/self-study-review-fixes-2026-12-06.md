@@ -135,6 +135,11 @@ Kết quả S1: xem mục "Ghi chú từ S1" bên dưới. TDD: test đỏ trư�
 - Lượt E2E cuối S7.1 là **91/91** ở cổng 18080 (tải 11–18); một lượt đỏ chưa giải thích của ca #97 ở lần chạy đầu (1/50, tải ~56) đã ghi ở Update Log.
 - Hạn chế: chưa có test giao diện cho việc `refresh()` bỏ kết quả lượt đọc cũ (chỉ unit test của `latestRead`).
 
+## Ghi chú từ S8 (cho Final Review)
+
+- **S8 (W13) xong ở S8: chỉ tài liệu**; kế hoạch S1–S8 đã chạy hết. Bản bàn giao cho Final Review: [self-study-final-review-2026-12-11.md](self-study-final-review-2026-12-11.md). S8 không chạy lại test; số liệu kiểm thử là của S7.1 (91/91 E2E).
+- Không dòng `MISSING` nào được nâng; US5 giữ `MISSING` kèm ghi chú hiện trạng. #76 chưa ký.
+
 ## Lệnh xác minh mỗi phiên
 
 ```bash

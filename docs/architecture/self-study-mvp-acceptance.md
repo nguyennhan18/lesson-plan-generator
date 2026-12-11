@@ -2,6 +2,8 @@
 
 Nhánh `feature/self-study-mvp`, spec cha #62 (không đóng, không sửa). Tài liệu này ghi điều đã chạy thật ở lượt tích hợp cuối và điều còn thiếu. Test xanh không thay cho các cổng người thật (M1–M5, giáo viên ký, thiết bị): các mục đó vẫn `MISSING`.
 
+**Cập nhật S8 (W13, 2026-12-11, đối chiếu với mã tại `dfc8b9f`).** Hồ sơ này đã được đồng bộ với các gói khắc phục S1–S7.1 (mục 5 và 6). **Nghiệm thu #76 chưa được ký**: đây là hồ sơ để Final Review, không phải chữ ký nghiệm thu; không dòng `MISSING` nào được nâng và không cổng người thật nào được đánh PASS.
+
 ## 1. Ba kịch bản bắt buộc (Playwright, backend thật, provider thử nghiệm, không gọi LLM)
 
 Tệp: `app/frontend/e2e/self-study-acceptance.spec.js`. Chạy bằng `LESSONAI_TEST_PYTHON=<python của venv> LESSONAI_TEST_PORT=18080 npx playwright test e2e/self-study-acceptance.spec.js` sau `npm run build`.
@@ -31,27 +33,27 @@ Số lượt là số thật đếm qua bộ đếm của tác vụ. Mọi số 
 
 Trạng thái: **Đạt** = có tính năng và bằng chứng tự động; **Một phần** = làm một phần, phần còn lại nêu rõ; **MISSING** = chưa làm hoặc chưa có bằng chứng người thật.
 
-Final Code Review ngày 2026-12-06 tìm được lỗi đã tái hiện làm một số dòng dưới đây **không còn đúng**: các dòng đó đang bị treo cho tới khi gói khắc phục tương ứng xong, xem mục 5. Bảng này chỉ được sửa lại khi gói W13 chạy, và không dòng `MISSING` nào được nâng lên.
+Final Code Review ngày 2026-12-06 tìm được lỗi đã tái hiện làm một số dòng dưới đây **không còn đúng** tại thời điểm đó. Các gói khắc phục W1–W12 đã xong (mục 5); bảng này được đồng bộ lại ở S8 (W13): **cột Trạng thái giữ nguyên, không dòng `MISSING` nào được nâng lên**, chỉ cột Ghi chú được sửa cho đúng hiện trạng mã. "Đạt" và "Một phần" ở đây nghĩa là có tính năng và bằng chứng **tự động** (tệp tổng hợp, provider giả, IndexedDB trong Chrome thật); không dòng nào là nghiệm thu thực tế với giáo viên hay tài liệu thật (xem mục 6).
 
 | US | Ticket / AC | Trạng thái | Ghi chú |
 | --- | --- | --- | --- |
-| 1 Tạo Bài học từ chủ đề hoặc tài liệu | T04, T05.2 (#67), T10.1 (#77), T10.2 (#72) | Một phần | Từ chủ đề: có (Dàn ý nhập tay hoặc do AI). Từ tài liệu: nhập nguồn rồi gắn hình/chữ vào Cảnh; chưa có luồng tự dựng Dàn ý từ tài liệu. |
+| 1 Tạo Bài học từ chủ đề hoặc tài liệu | T04, T05.2 (#67), T10.1 (#77), T10.2 (#72), #82, #86 | Một phần | Từ chủ đề: có (Dàn ý nhập tay hoặc do AI). Từ tài liệu: nhập nguồn rồi gắn hình/chữ vào Cảnh; từ #82 bước Dàn ý và (#86) bước Cảnh nhận **dữ kiện đã đối chiếu** của nguồn (máy chủ dựng lại từ nguồn của chính owner, vào prompt như dữ liệu trích dẫn, không tạo bằng chứng chấm điểm), và từ S3/S4 (căn cước theo tài liệu, từ chối theo Mục, cập nhật/gỡ nguồn khỏi Mục) khôi phục sang owner khác hoặc trích xuất lại không làm cả yêu cầu bị từ chối. Chạy trên tệp tổng hợp; **MISSING**: tài liệu giáo viên thật (AC03 #77, AC05 #72/#75). |
 | 2 Khai báo mục tiêu, trình độ, kiến thức đã biết, ngôn ngữ | T04 | Đạt | Trường `goals`, `prerequisite_notes`, `duration_minutes`, `language`. |
 | 3 Kiểm tra nền tảng ngắn và sửa giả định | T05.2 | Đạt | Tùy chọn `foundation_check`, giả định hiển thị để sửa. |
 | 4 Xem, sửa, xác nhận Dàn ý | T04 | Đạt | Xác nhận khóa bản, "Sửa tiếp" tạo bản nháp mới. |
-| 5 Bài học độc lập hoặc Khóa học có thứ tự và tiên quyết | — | MISSING | Chưa có thực thể Khóa học, thứ tự hay tiên quyết ràng buộc; `prerequisite_notes` chỉ là ghi chú chữ. Bản sao lưu để `courses: []`. |
+| 5 Bài học độc lập hoặc Khóa học có thứ tự và tiên quyết | #81, #74, #83 | MISSING | **Giữ MISSING** (không tự nâng). Hiện trạng mã: có thực thể Khóa học độc lập với Bài học (`courseModel.js`: thứ tự, `addPrerequisite`/`removePrerequisite`, kiểm vòng), UI thứ tự và phạm vi tạo (`SelfStudyCourses.jsx`, `SelfStudyCourse.jsx`) và gói sao lưu mang `courses`/lịch sử (#83). **Chưa có UI sửa tiên quyết** và chưa có nghiệm thu thực tế; tiên quyết chưa ràng buộc việc học. Chủ dự án quyết có xếp lại thành "Một phần" hay không. |
 | 6 Tạo một bài, nhóm bài, toàn bộ; tạo lại riêng một Cảnh | T06 (#68), T12 (#74) | Đạt | "Toàn khóa học" là tất cả Bài học đã xác nhận Dàn ý trên máy. |
 | 7 Trực quan → định nghĩa → ví dụ → luyện tập → vận dụng | T06 | Đạt | Thứ tự mặc định, người tạo đổi được. |
 | 8 Chủ động chuyển phần, gợi ý từng mức, lời giải, thử lại | T07 (#69) | Đạt | |
 | 9 Quay lại đúng phần/bước | T07, kịch bản 1 | Đạt | Sau workspace và sau tải lại trang. |
 | 10 Lưu từng lượt trả lời, mở gợi ý/lời giải | T07 | Đạt | Kho lịch sử riêng, chỉ thêm vào. |
 | 11 Câu tương đương | T07, T08 | Đạt | Mở sau khi xem lời giải câu gốc. |
-| 12 Chỉ được đánh giá bằng đáp án có căn cứ | T08 (#70) | Đạt, có giới hạn | Máy chỉ chứng minh mệnh đề gắn với đáp án, chưa tự biết mệnh đề đó có đúng là đáp án của đề; UI nêu nguyên văn điều đã chứng minh. |
+| 12 Chỉ được đánh giá bằng đáp án có căn cứ | T08 (#70), W1, W2 | Đạt, có giới hạn | Máy chỉ chứng minh mệnh đề gắn với đáp án, chưa tự biết mệnh đề đó có đúng là đáp án của đề; UI nêu nguyên văn điều đã chứng minh. Từ S1: câu bị chặn không gỡ được ở client (sửa tay giữ `blocked`); phương án nhiễu không khai mệnh đề mà có công thức được thử qua Cổng toán, đúng thì chặn câu ("nhiều hơn một đáp án đúng"), không kiểm chứng được thì câu xuống Luyện tập. Hệ quả: câu có công thức nhiễu máy không đọc được (ví dụ `\frac`) mất bằng chứng máy. |
 | 13 Luyện câu chưa xác minh, không đúng/sai/0 điểm | T08 | Đạt | |
 | 14 Tách Đánh giá khỏi Luyện tập | T08 | Đạt | |
 | 15 Biết bài do AI tạo và giáo viên đã duyệt chưa | T09 (#71) | Đạt, có giới hạn | Chưa có vai trò giáo viên riêng; phiên chủ máy cục bộ là "giáo viên". |
-| 16 Hình nguồn truy về tài liệu và trang gốc | T10.1, T10.2 | Một phần | Có và kiểm bằng tệp tổng hợp (PPTX ảnh nhúng và vector, DOCX hình lặp). **MISSING**: mẫu DOCX Toán thật và PDF thật có hình; PDF không phát hiện hình vector. |
-| 17 Đối chiếu công thức chưa rõ trước khi dùng | T10.1, T10.2 | Một phần | Đoạn "Chưa rõ" chỉ vào Cảnh sau khi người dùng sửa theo nguồn; kiểm bằng tệp tổng hợp, chưa có mẫu thật. |
+| 16 Hình nguồn truy về tài liệu và trang gốc | T10.1, T10.2, #84, #95 | Một phần | Có và kiểm bằng tệp tổng hợp (PPTX ảnh nhúng và vector, DOCX hình lặp). Từ #84 gói sao lưu mang nguồn nên hình, trang và tệp gốc mở được trên trình duyệt mới khi máy chủ không còn tệp (trần 24/48 MiB, xem mục 4). **MISSING**: mẫu DOCX Toán thật và PDF thật có hình; PDF không phát hiện hình vector. |
+| 17 Đối chiếu công thức chưa rõ trước khi dùng | T10.1, T10.2, W10 | Một phần | Đoạn "Chưa rõ" chỉ vào Cảnh sau khi người dùng sửa theo nguồn. Từ S5/S5.1b (`EXTRACTION_VERSION = 3`): số mũ/chỉ số dưới của DOCX/PPTX (kể cả khai trong style Word) được giữ thành `$^{…}$`/`$_{…}$`; chữ bị làm phẳng hoặc dời chỗ (PDF, `w:position`, bảng có style nâng/hạ) là `unclear`, không đoán LaTeX; chữ của bản trích xuất cũ không vào prompt. Kiểm bằng tệp tổng hợp, **chưa có mẫu thật** (kho mẫu 0 `vertAlign` trong `styles.xml`). |
 | 18 Xác nhận hàm, miền xét, điều kiện trước khi tính | T11 (#73) | Đạt, có giới hạn | Miền xét được ghi lại; Cổng toán chỉ xét đa thức/phân thức theo x trên ℝ. |
 | 19 Tách trạng thái xác nhận đề và kết quả máy | T11 | Đạt | |
 | 20 Tự nối lại theo dõi tác vụ | T05.2 (#67), kịch bản 3 | Đạt | |
@@ -65,25 +67,64 @@ Final Code Review ngày 2026-12-06 tìm được lỗi đã tái hiện làm m�
 - Cổng người thật vẫn mở và không được đánh PASS ở đây: M1–M5, giáo viên ký toán/sư phạm, nghiệm thu thiết bị thật, người duyệt nguồn RAG.
 - Mẫu thật: DOCX Toán có ảnh nổi/neo, PDF có lớp chữ kèm hình, Bài giảng v2/v3 giáo viên đã ẩn danh. Thiếu mẫu nên AC05 của T10.2/T13 chạy trên tệp tổng hợp.
 - Số đo của mô hình thật (token, độ trễ, lỗi, chi phí) và hồ sơ đường cơ sở Đợt 0: chưa có.
-- Khóa học có thứ tự/tiên quyết (US5) và dựng Dàn ý từ tài liệu (US1): chủ dự án quyết định có nằm trong MVP hay tách vé mới.
-- Nguồn tài liệu lưu ở `config_dir()/self_study_sources` và lịch sử học (`lessonai-self-study-history`) chưa nằm trong gói sao lưu JSON; mất thư mục nguồn thì ảnh nguồn của Cảnh cũ không mở được (UI báo lỗi, không dựng ảnh giả).
-- Bộ đếm bền riêng cho lượt sinh ảnh AI (hiện chỉ chặn và log).
+- Khóa học có thứ tự/tiên quyết (US5): UI sửa tiên quyết chưa làm; chủ dự án quyết định có nằm trong MVP hay tách vé mới. (Dựng Dàn ý từ tài liệu đã có từ #82, chạy trên tệp tổng hợp.)
+- *Đã làm sau bản đầu của hồ sơ này:* nguồn tài liệu và lịch sử học nay nằm trong gói sao lưu JSON (#83 lịch sử và Khóa học, #84 nguồn và học liệu, trần 24 MiB mỗi nguồn và 48 MiB toàn gói từ W11, báo `too_large` và hỏi xác nhận trước khi ghi gói không đầy đủ). Còn lại: nguồn quá lớn không có cách vào gói; mất cả thư mục nguồn của máy chủ lẫn gói thì ảnh nguồn không mở được (UI báo lỗi, không dựng ảnh giả).
+- Bộ đếm bền riêng cho lượt sinh ảnh AI: chủ dự án quyết (T03/ADR 0016) **không** đặt bộ đếm bền độc lập; #76 phải kiểm zero lượt ảnh AI trên mọi đường tự học bằng chặn `image_generation_blocked` và biên mạng.
 - Cấu hình khóa công khai giáo viên và thu hồi thủ công (T09).
 
 ## 5. Findings chặn nghiệm thu (Final Code Review 2026-12-06)
 
 Review toàn bộ MVP tự học trên `feature/self-study-mvp` tại `fad9220`. Danh sách đầy đủ, nguyên nhân, bằng chứng và kế hoạch khắc phục W1–W13 nằm ở [quyết định 2026-12-06](../../project-management/decisions/self-study-review-fixes-2026-12-06.md). Mục này chỉ ghi phần ảnh hưởng tới nghiệm thu. Không dòng nào ở mục 3 được nâng trạng thái vì mục này.
 
-**Nghiệm thu tích hợp (#76) không được ký khi các gói P0–P2 chưa xong.** Lý do: các lỗi dưới đây làm nội dung sai được trình bày như đã kiểm chứng, nên "đạt" của kịch bản tự động hiện không phản ánh hành vi thật.
+**Nghiệm thu tích hợp (#76) không được ký khi các gói P0–P2 chưa xong.** Lý do: các lỗi dưới đây làm nội dung sai được trình bày như đã kiểm chứng, nên "đạt" của kịch bản tự động khi đó không phản ánh hành vi thật. **Cập nhật S8: P0–P2 (W1–W10.2), P3 (W11) và P4 (W12) đã xong; điều kiện chặn này đã hết, nhưng #76 vẫn chưa ký**: chưa có quyết định ký của chủ dự án và các AC cần tài liệu giáo viên thật còn `MISSING`. Cột đầu của bảng dưới là hiện trạng lúc review; cột "Đã sửa" bổ sung ở S8.
 
-| Dòng US bị treo | Finding | Điều đã quan sát được |
-| --- | --- | --- |
-| US12, US13, US14 (đang ghi "Đạt") | R1 (W2) | `assess_question` bỏ qua phương án nhiễu **không khai mệnh đề**, nên câu có hai đáp án đúng vẫn được cấp bằng chứng máy và vào Đánh giá. Cùng lỗi đó bị chặn khi phương án có khai mệnh đề. |
-| US12, US15, US19, US23 (đang ghi "Đạt" hoặc "Đạt, có giới hạn") | B2 (W1) | `updateQuestion` xoá `blocked`/`problems` khi sửa tay, mở lại đường nộp đáp án và Xác nhận chuyên môn cho câu đã bị chứng minh sai. |
-| US16, US17 (đang ghi "Một phần") | B1 (W10) | Số mũ và chỉ số dưới của DOCX/PPTX bị san phẳng nhưng đoạn vẫn `clear`, nên dữ kiện sai về mặt toán vào prompt và vào Learn như chữ gốc. |
-| US4, US9, US10 (đang ghi "Đạt") | B6 (W7) | "Sửa tiếp" làm mất đường vào Learn của bản đã xác nhận; lịch sử học của bản cũ không mở lại được. |
-| US1, US16, US17 (đang ghi "Một phần") | B3 (W8/W9) | Căn cước nguồn gắn owner và căn cước dữ kiện sinh mới mỗi lần trích xuất: khôi phục sang owner khác hoặc trích xuất lại làm cả yêu cầu bị từ chối `422`, chưa có nút gỡ nguồn khỏi Mục. |
-| US20, US21, US22 (đang ghi "Đạt") | B4, B5, R5 (W3–W6) | Áp dụng kết quả không lọc theo loại bước (ghi sai chỗ, mất payload); `resolve` đọc–sửa–ghi ngoài khoá (`FileNotFoundError` thật); `get_service` không khoá nên có thể tốn thêm lượt gọi sau restart. |
-| Mục 4 (sao lưu) | R2 (W11) | Gói sao lưu không có trần dung lượng và ghi tệp trước khi báo nguồn thiếu. Trần đã duyệt: 24 MiB mỗi nguồn, 48 MiB toàn gói, kèm xác nhận của người dùng trước khi ghi gói không đầy đủ. **Đã làm ở S6 (`47ffd9e`, 2026-12-09)**: `too_large` qua kênh `missing`, kiểm độ dài base64 trước khi giải mã, hộp thoại xác nhận ở cả hai đường xuất; chi tiết và hạn chế ở PROGRESS. |
+| Dòng US bị treo | Finding | Điều đã quan sát được | Đã sửa (S8) |
+| --- | --- | --- | --- |
+| US12, US13, US14 (đang ghi "Đạt") | R1 (W2) | `assess_question` bỏ qua phương án nhiễu **không khai mệnh đề**, nên câu có hai đáp án đúng vẫn được cấp bằng chứng máy và vào Đánh giá. Cùng lỗi đó bị chặn khi phương án có khai mệnh đề. | Đã sửa ở S1 (`90c98ae`, `4a9dafd`, `a193dda`): nhiễu có công thức được thử qua Cổng toán; đúng thì chặn câu, không kiểm chứng được thì Luyện tập. |
+| US12, US15, US19, US23 (đang ghi "Đạt" hoặc "Đạt, có giới hạn") | B2 (W1) | `updateQuestion` xoá `blocked`/`problems` khi sửa tay, mở lại đường nộp đáp án và Xác nhận chuyên môn cho câu đã bị chứng minh sai. | Đã sửa ở S1: sửa tay giữ `blocked`/`problems`; không có đường gỡ chặn ở client. |
+| US16, US17 (đang ghi "Một phần") | B1 (W10) | Số mũ và chỉ số dưới của DOCX/PPTX bị san phẳng nhưng đoạn vẫn `clear`, nên dữ kiện sai về mặt toán vào prompt và vào Learn như chữ gốc. | Đã sửa ở S5, S5.1a, S5.1b (`a5d53d3`, `acc2858`, `f7e7931`): giữ số mũ/chỉ số dưới, `unclear` cho chữ bị làm phẳng/dời, chữ bản cũ không vào prompt. Chưa có mẫu thật. |
+| US4, US9, US10 (đang ghi "Đạt") | B6 (W7) | "Sửa tiếp" làm mất đường vào Learn của bản đã xác nhận; lịch sử học của bản cũ không mở lại được. | Đã sửa ở S2 (`e29d571`…`8575fa8`): `learnVersion` trả bản đã xác nhận mới nhất, chọn được bản để học. |
+| US1, US16, US17 (đang ghi "Một phần") | B3 (W8/W9) | Căn cước nguồn gắn owner và căn cước dữ kiện sinh mới mỗi lần trích xuất: khôi phục sang owner khác hoặc trích xuất lại làm cả yêu cầu bị từ chối `422`, chưa có nút gỡ nguồn khỏi Mục. | Đã sửa: backend S3 (`b474b7d`), UI S4 (`a5e59ca`): căn cước theo tài liệu, `fact_aliases`, từ chối theo Mục, cập nhật/gỡ nguồn khỏi Mục. |
+| US20, US21, US22 (đang ghi "Đạt") | B4, B5, R5 (W3–W6) | Áp dụng kết quả không lọc theo loại bước (ghi sai chỗ, mất payload); `resolve` đọc–sửa–ghi ngoài khoá (`FileNotFoundError` thật); `get_service` không khoá nên có thể tốn thêm lượt gọi sau restart. | Đã sửa ở S1 (B4), S2 (B5, R5; B8 cùng gói), S2.1 (`d505e17`, `get_store` một lần). |
+| Mục 4 (sao lưu) | R2 (W11) | Gói sao lưu không có trần dung lượng và ghi tệp trước khi báo nguồn thiếu. Trần đã duyệt: 24 MiB mỗi nguồn, 48 MiB toàn gói, kèm xác nhận của người dùng trước khi ghi gói không đầy đủ. **Đã làm ở S6 (`47ffd9e`, 2026-12-09)**: `too_large` qua kênh `missing`, kiểm độ dài base64 trước khi giải mã, hộp thoại xác nhận ở cả hai đường xuất; chi tiết và hạn chế ở PROGRESS. | Đã sửa ở S6 (`47ffd9e`). |
 
 **Không đổi bởi review này:** mọi cổng do người thật ký (M1–M5, chữ ký giáo viên Toán/sư phạm, nghiệm thu thiết bị, người duyệt nguồn RAG) vẫn `MISSING`; AC03 của #77, AC05 của #72/#75 và ngưỡng #94 trên PDF thật thứ hai vẫn `MISSING` vì chưa có tài liệu giáo viên thật. Ca E2E nhiều tab của #87 đã được điều tra ở S7 (W12, `f4bf8a1`, 2026-12-11): đua trong chính test, không mất dữ liệu; test đã sửa, chi tiết ở PROGRESS.
+
+## 6. Hiện trạng sau S1–S7.1 (đối chiếu S8, HEAD `dfc8b9f`)
+
+Bốn nhóm, không trộn. Không nhóm nào là nghiệm thu thực tế.
+
+### 6.1 Đã triển khai (có trong mã) và đã kiểm thử tự động
+- Khắc phục Final Code Review: B2, R1, B4 (S1); B5, B6, B8, R5 (S2); `get_store` (S2.1); B3 (S3 backend, S4 UI); B1 (S5, S5.1a, S5.1b); R2 (S6). Hợp đồng ở [T03](self-study-mvp-t03.md), mục "Khắc phục sau Final Code Review".
+- #87: ca E2E hai tab sửa trong test (S7). #97: `refresh()` không xoá cảnh báo của thao tác khác (S7.1). Khung chờ riêng 25 s cho hai assertion chờ Bảng biến thiên do máy chủ dựng (S7.1).
+- Kiểm thử tự động cuối (S7.1, 2026-12-11): backend `-m 'not corpus_integration'` 566 passed, 4 deselected; `make lint` 1 kept, 0 broken; `npm test` 353/353; `npm run build` đạt; E2E Playwright (provider giả, cổng 18080) 91 passed, 0 failed, gồm `self-study-acceptance.spec.js` (3 kịch bản mục 1). S8 chỉ đổi tài liệu và **không chạy lại** các bộ này.
+
+### 6.2 Đã triển khai nhưng chỉ kiểm bằng dữ liệu tổng hợp, chưa nghiệm thu thực tế
+- Trích xuất DOCX/PPTX/PDF (số mũ, chữ quanh hình, hình, vị trí) trên tệp tổng hợp; chưa có DOCX Toán thật (ảnh nổi/neo, style nâng/hạ), PDF thật có lớp chữ kèm hình, và PDF thật thứ hai cho ngưỡng #94. **AC03 #77, AC05 #72/#75, #94: `MISSING`.**
+- Chuyển Bài giảng v2/v3 (#75) chạy trên IndexedDB giả hoặc dữ liệu tổng hợp; chưa có dữ liệu giáo viên thật ẩn danh.
+- Mọi hành vi của mô hình thật (chất lượng Cảnh, token, độ trễ, chi phí): chưa đo, chưa gọi LLM thật ở bất kỳ phiên nào.
+- Trần sao lưu 24/48 MiB chưa đo trên tài liệu giáo viên thật.
+
+### 6.3 Cổng người thật: vẫn `MISSING`
+- M1–M5 (nguồn RAG do người duyệt, chữ ký giáo viên Toán/sư phạm, thiết bị trình chiếu và Office thật, bàn giao). Chưa ai ký; hồ sơ này không điền trường duyệt hay ký nào.
+- **Nghiệm thu #76 chưa ký.**
+
+### 6.4 Backlog và hạn chế còn mở (không chặn, chủ dự án quyết)
+- Bảng biến thiên: giảm số tiến trình `spawn` (5 nối tiếp); nguyên nhân lượt đỏ S1 của `self-study-render.spec.js:140` **chưa xác minh**; `graph/sample` chưa có khung chờ riêng.
+- #97: một lượt đỏ chưa giải thích của ca E2E mới (1/50, tải máy ~56, không có trace); chưa có test giao diện cho việc `refresh()` bỏ lượt đọc cũ (chỉ unit test của `latestRead`).
+- Tab thua của #87 hiện nguyên văn lỗi máy chủ khi payload đã dọn; UI chưa đồng bộ kết quả giữa các tab.
+- UI sửa tiên quyết của Khóa học (US5); "byte giống hệt thì cùng ảnh" cho EMF/WMF (#95); R3 (`/render` chạy lại `gate_scene`), R4 (quét 10 tác vụ), R6 (`onblocked`/`onversionchange`), R7 (`cap` vượt `max_cap`), thu hồi bảng khoá nguồn, con trỏ dữ kiện, địa chỉ cấu trúc thật cho PPTX, route kiểm lại câu hỏi phía máy chủ sau khi sửa tay.
+- Danh sách đầy đủ các hạn chế theo gói: Known Issues của `project-management/PROGRESS.md`.
+
+### 6.5 Bằng chứng và quyết định
+| Gói | Commit | Quyết định thiết kế chính |
+| --- | --- | --- |
+| S1 (W1–W3) | `90c98ae`, `4a9dafd`, `a193dda` | Câu bị chặn không gỡ được ở client; nhiễu không khai mệnh đề bị thử qua Cổng toán; áp dụng kết quả theo `expectedKind`. |
+| S2 (W4–W7), S2.1 | `e29d571`, `f902f6d`, `ff43f2a`, `8575fa8`, `d505e17` | `resolve` trong khoá; `rememberSource` một giao dịch; một `TaskService` mỗi store; `learnVersion`. |
+| S3, S4 (W8, W9) | `b474b7d`, `a5e59ca` | `source_id` theo SHA-256, `fact_aliases`, từ chối theo Mục, khoá `(owner, source_id)`; đổi nguồn của Mục không đổi Cảnh hay xác nhận chuyên môn. |
+| S5, S5.1a, S5.1b (W10) | `a5d53d3`, `acc2858`, `f7e7931` | `EXTRACTION_VERSION = 3`; chữ bản cũ không vào prompt (`source_changed`); chữ quanh hình; quy tắc "tất cả hoặc không" của #95 giữ nguyên. |
+| S6 (W11) | `47ffd9e` | Trần 24 MiB mỗi nguồn, 48 MiB toàn gói, `too_large`, xác nhận trước khi ghi gói thiếu. |
+| S7 (W12) | `f4bf8a1` | #87 là đua trong test; AC2 (sửa sản phẩm) không bật vì không mất dữ liệu. |
+| S7.1 | `474947b`, `1cf0401` | #97 sửa đúng nguyên nhân; khung chờ riêng dựa trên hạn 5 s × 5 tiến trình của máy chủ, không nới timeout toàn bộ. |
+
+Bằng chứng chi tiết (lệnh, số lượt, đột biến, trace) nằm ở Update Log của PROGRESS; các thư mục `reports/` chỉ có trên máy (ADR 0012).

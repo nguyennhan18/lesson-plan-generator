@@ -182,6 +182,7 @@ Lý do **P1 trước P2**: W10 tăng `EXTRACTION_VERSION`, nên mọi nguồn đ
 - AC3: PROGRESS Current Status trỏ đúng snapshot sau các gói, Known Issues bỏ mục đã sửa và giữ mục còn lại.
 - AC4: AGENTS §10 ghi đúng hành vi mới của nhập Office, nguồn và sao lưu.
 - AC5: M1–M5, AC03 #77, AC05 #72/#75, #94 (PDF thật thứ hai) vẫn `MISSING`.
+- **Thực hiện (S8, 2026-12-11, HEAD trước phiên `dfc8b9f`).** AC1: T03 có mục "Khắc phục sau Final Code Review" (căn cước theo tài liệu, `fact_aliases`, từ chối theo Mục, khóa `(owner, source_id)`, trần sao lưu, phương án nhiễu, B2/B4/B8/R5/B6, #97) và hai câu cũ về "từ chối cả yêu cầu" được đánh dấu. AC2: bảng 24 US đối chiếu với mã; **cột Trạng thái giữ nguyên, không dòng nào được nâng** (US5 vẫn `MISSING` dù mô hình Khóa học, UI thứ tự/phạm vi và sao lưu đã có, vì chưa có UI sửa tiên quyết và chưa nghiệm thu thực tế; chủ dự án quyết có xếp lại không); chỉ cột Ghi chú và các mục 4–6 được sửa. AC3: Current Status trỏ S7.1/`dfc8b9f` và tách bốn nhóm (mục 6 hồ sơ T14); Known Issues rút gọn các mục đã sửa (#87, #97, Bảng biến thiên) và giữ các hạn chế, hai điều chưa xác minh (bất thường S1, một lượt đỏ của ca #97) và backlog. AC4: AGENTS §10 có mục mới về nhập Office/nguồn/sao lưu và quy ước E2E. AC5: giữ nguyên. **Không chạy lại test** (chỉ đổi tài liệu); số liệu kiểm thử là của S7.1. #76 chưa được ký.
 
 ## 4. Chia phiên (duyệt 2026-12-06, tối đa 15 tệp mỗi phiên)
 
@@ -199,7 +200,7 @@ Một phiên = một gói = một nhóm commit theo chủ đề. Mỗi phiên b�
 | S5.1b ✅ | W10.2 | ≤ 15 tệp kể cả tài liệu, thực tế 15 | S5.1a |
 | S6 ✅ | W11 | ≤ 8 (thực tế 5: 3 mã frontend gồm 1 thành phần mới, 1 test Node, 1 tệp E2E) cộng 5 tài liệu | S5.1b |
 | S7 ✅ | W12 | báo cáo + (nếu AC2 bật) mã; thực tế 1 tệp E2E (AC2 không bật) cộng 4 tài liệu | S1–S6 |
-| S8 | W13 | 4 | S1–S7 |
+| S8 ✅ | W13 | 4 tài liệu theo kế hoạch; thực tế 4 cộng tệp quyết định này và hai tệp bàn giao (7 tệp) | S1–S7.1 |
 
 ## 5. Chiến lược kiểm thử
 
