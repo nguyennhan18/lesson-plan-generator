@@ -22,7 +22,7 @@ async function version() {
   return { version_id: 'v1', items: [{ item_id: 'i1', title: 'Mục' }], scenes };
 }
 const questionsOf = scene => scene.blocks.filter(block => block.kind === 'question').map(block => block.question);
-const PROVEN = 'Câu kiểm chứng được: đạo hàm của $x^2$ là';
+const PROVEN = 'Cho hàm số $y=x^2$. Đạo hàm của hàm số là'; // FF1.1: a proved question's prompt is only the function and the words of its kind
 const byPrompt = (scene, prompt) => questionsOf(scene).find(question => question.prompt === prompt);
 
 test('Cảnh có lỗi Toán đã biết hoặc mệnh đề ngoài phạm vi bị loại khỏi Learn; Cảnh độc lập vẫn học được', async () => {

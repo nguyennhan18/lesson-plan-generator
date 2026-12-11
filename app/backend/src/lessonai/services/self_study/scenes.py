@@ -48,9 +48,10 @@ SYSTEM_PROMPT = (
     "Dữ liệu của visual.data phải đúng khuôn, nếu không hình bị chặn: "
     + "; ".join(f"{kind}: {json.dumps(data, ensure_ascii=False)}" for kind, data in VISUAL_DATA_EXAMPLES.items()) + ". "
     "Để máy kiểm chứng đáp án, đặt claim vào phương án đúng của câu single_choice: claim.function là hàm số (variable, parameters, expression), "
-    f"claim.kind là một trong {', '.join(KIND_WORDS)}, claim.expression là biểu thức kết quả. Khi có claim, đề phải ghi hàm số trong $...$ và nêu đúng loại câu hỏi, "
+    f"claim.kind là một trong {', '.join(KIND_WORDS)}, claim.expression là biểu thức kết quả. Khi có claim, đề phải ghi hàm số trong $...$ và nêu đúng loại câu hỏi; đề chỉ gồm hàm số trong $...$ và lời hỏi đúng loại đó "
+    "(ví dụ «Đạo hàm của hàm số $y=...$ là»), không thêm bậc, điểm, khoảng, số lượng, giá trị hay lời dẫn khác, "
     "không có conditions, và text của phương án đúng là chính biểu thức đó trong $...$; mọi phương án (kể cả phương án nhiễu) chỉ gồm đúng một biểu thức trong $...$, "
-    "không thêm lời, không viết công thức ngoài $...$, không ghi vế trái như y= hay f(x)= (phương án khác dạng này không được máy kiểm nên câu chỉ còn là luyện tập). Ví dụ đầy đủ: "
+    "không thêm lời, không viết công thức ngoài $...$, không ghi vế trái như y= hay f(x)= (trừ asymptotes ghi đúng dạng x=... và y=...) (phương án khác dạng này không được máy kiểm nên câu chỉ còn là luyện tập). Ví dụ đầy đủ: "
     f"{json.dumps(QUESTION_EXAMPLE, ensure_ascii=False)}. "
     "Chỉ dùng chữ, LaTeX và các block trên. Không đề xuất ảnh, hình do AI tạo hay công cụ. Không khẳng định nguồn hay kết quả đã được kiểm chứng."
 )

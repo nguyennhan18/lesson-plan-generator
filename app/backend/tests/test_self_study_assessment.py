@@ -402,3 +402,167 @@ def test_a_declared_distractor_claim_about_another_quantity_never_blocks_either(
     block = kind_quiz(*STATIONARY, "0", ["$y=0$"])
     block["question"]["options"][0]["claim"] = {**block["question"]["options"][1]["claim"], "expression": "y=0"}
     kept_for_practice(built(block))
+
+
+# ---- FF1.1: the ANSWER must show the quantity the question asks for, as the gate reads it; never only the value after `=` ----
+
+WORDS_ONLY = ["Không có", "Không xác định được", "Hàm số không có tính chất này"]
+
+
+@pytest.mark.parametrize("shown", ["y=0", "f(0)=0", "y_{CT}=0", "x_0=0"], ids=["gia-tri-y", "f-tai-0", "y-cuc-tieu", "x-chi-so"])
+def test_an_answer_naming_another_quantity_gets_no_machine_proof(shown):  # the gate proves each as the stationary point 0 (FF1 probe)
+    kept_for_practice(built(kind_quiz(*STATIONARY, shown, WORDS_ONLY)))
+
+
+def answer_shown(block, text):
+    """`block` with its answer option (b) showing `text` instead of its claim between dollars; the claim is unchanged."""
+    block["question"]["options"][1]["text"] = text
+    return block
+
+
+@pytest.mark.parametrize("text", ["Giá trị cực tiểu bằng $0$", "Hoành độ là $0$ và tung độ là $0$", "$0$, $0$", "0", "Đáp án b: 0"],
+                         ids=["loi-dai-luong-khac", "hai-cong-thuc-noi-loi", "hai-cong-thuc", "chu-thuan", "nhan-va-chu-thuan"])
+def test_an_answer_whose_words_or_plain_text_may_say_another_quantity_gets_no_machine_proof(text):  # FF1.1: same reading as a distractor
+    kept_for_practice(built(answer_shown(kind_quiz(*STATIONARY, "0", WORDS_ONLY), text)))
+
+
+@pytest.mark.parametrize("text", ["$0$", "Đáp án b: $0$", "B. $0$.", "b) \\(0\\)", "$$0$$"], ids=["chi-cong-thuc", "nhan", "nhan-cham", "nhan-ngoac", "hai-dau-do-la"])
+def test_an_answer_that_is_one_delimited_formula_with_only_its_own_label_keeps_the_proof(text):
+    assert len(evidence_of(built(answer_shown(kind_quiz(*STATIONARY, "0", WORDS_ONLY), text)))) == 1
+
+
+# FF1.1 on the real gate, per kind: every usual writing of the answer the gate reads as the asked quantity keeps its proof, every writing
+# the gate proves only by its value (another left side, a relation) gets none, and an answer the gate proves wrong is still blocked
+# (unchanged order: the gate's verdict on the claim comes before binding). A pair is (claim, what the option shows).
+ANSWER_KINDS = {
+    "derivative": dict(quiz=KINDS["derivative"]["quiz"][:3], valid=[("2*x", "2x"), ("2*x", "2 \\cdot x"), "x+x"], wrong="3x"),
+    "stationary_points": dict(quiz=KINDS["stationary_points"]["quiz"][:3], valid=["1", "x=1", ("x=1", "x = 1")],
+                              other=["y=1", "f(0)=1", "y_{CT}=1", "x_0=1"], wrong="-1"),  # all true of y=x^2-2x+1 read by their value 1
+    "real_roots": dict(quiz=KINDS["real_roots"]["quiz"][:3], valid=["-1, 1", "x=-1, x=1", "±1"], other=["y=-1, y=1", "x_1=-1, x_2=1", "x=-1, y=1"], wrong="x=1"),
+    "extrema": dict(quiz=KINDS["extrema"]["quiz"][:3], valid=["max(-1, 2), min(1, -2)", "min(1, -2), max(-1, 2)"], wrong="max(1, 2), min(-1, -2)"),
+    "exclusions": dict(quiz=KINDS["exclusions"]["quiz"][:3], valid=["1", "x=1"], other=["y=1", "x≠1", "x=1, y=1"], wrong="x=0"),
+    "asymptotes": dict(quiz=("x/(x-1)", "asymptotes", "Các đường tiệm cận của đồ thị hàm số $y=x/(x-1)$ là"), valid=["x=1, y=1", "y=1, x=1"], wrong="x=-1, y=1"),
+    "derivative_sign": dict(quiz=("x^2", "derivative_sign", "Xét dấu đạo hàm của hàm số $y=x^2$"), valid=["-, 0, +", "-, +"], wrong="+, 0, -"),
+}
+
+
+def kind_answer(kind, writing):
+    """The kind's quiz whose answer claims and shows `writing` (a string, or a (claim, shown) pair); the distractors are words only."""
+    claimed, shown = writing if isinstance(writing, tuple) else (writing, writing)
+    return answer_shown(kind_quiz(*ANSWER_KINDS[kind]["quiz"], claimed, WORDS_ONLY), f"${shown}$")
+
+
+@pytest.mark.parametrize("kind, writing", [(kind, w) for kind in ANSWER_KINDS for w in ANSWER_KINDS[kind]["valid"]])
+def test_each_kind_keeps_the_proof_for_every_usual_writing_of_the_asked_quantity(kind, writing):
+    assert len(evidence_of(built(kind_answer(kind, writing)))) == 1
+
+
+@pytest.mark.parametrize("kind, writing", [(kind, w) for kind in ANSWER_KINDS for w in ANSWER_KINDS[kind].get("other", [])])
+def test_each_kind_gives_no_proof_to_an_answer_the_gate_proves_only_by_its_value(kind, writing):
+    kept_for_practice(built(kind_answer(kind, writing)))
+
+
+@pytest.mark.parametrize("kind", ANSWER_KINDS)
+def test_each_kind_still_blocks_an_answer_the_gate_proves_wrong(kind):  # the existing blocked rule
+    question = blocked_question(built(kind_answer(kind, ANSWER_KINDS[kind]["wrong"])))
+    assert "sai" in question["problems"][0]
+
+
+@pytest.mark.parametrize("kind, same, wrong", [("asymptotes", "$y=1, x=1$", "$x=2, y=1$"), ("derivative_sign", "$-, +$", "$+, 0, -$")])
+def test_asymptotes_and_derivative_sign_judge_a_bare_distractor_the_way_the_gate_reads_it(kind, same, wrong):  # `y=` IS an asymptote
+    question = blocked_question(built(kind_quiz(*ANSWER_KINDS[kind]["quiz"], ANSWER_KINDS[kind]["valid"][0], [same])))
+    assert "nhiều hơn một" in question["problems"][0]
+    assert len(evidence_of(built(kind_quiz(*ANSWER_KINDS[kind]["quiz"], ANSWER_KINDS[kind]["valid"][0], [wrong])))) == 1
+
+
+@pytest.mark.parametrize("kind, shown", [("derivative", "$y'=2x$"), ("derivative", "$x=2x$"), ("extrema", "$x=-1$"), ("derivative_sign", "$x=0$")])
+def test_a_relation_in_a_kind_that_reads_one_expression_never_proves_or_blocks(kind, shown):
+    kept_for_practice(built(kind_quiz(*ANSWER_KINDS[kind]["quiz"], ANSWER_KINDS[kind]["valid"][0] if isinstance(ANSWER_KINDS[kind]["valid"][0], str) else "x+x", [shown])))
+
+
+# ---- FF1.1: the PROMPT must ask exactly the quantity the claim proves: the function's own formula and the words of that kind of
+# question, nothing else (whole-prompt allow list, owner decision 2026-12-11). Checked at binding_problem, no gate needed. ----
+
+from lessonai.services.self_study.assessment import binding_problem
+
+PROMPT_KINDS = {  # (function, kind, answer claim) per kind
+    "derivative": ("x^2", "derivative", "2*x"), "real_roots": ("x^2-1", "real_roots", "-1, 1"),
+    "stationary_points": ("x^2-2x+1", "stationary_points", "1"), "extrema": ("x^3-3x", "extrema", "max(-1, 2), min(1, -2)"),
+    "exclusions": ("x/(x-1)", "exclusions", "1"), "asymptotes": ("x/(x-1)", "asymptotes", "x=1, y=1"),
+    "derivative_sign": ("x^2", "derivative_sign", "-, 0, +"), "only_max": ("-x^2", "extrema", "max(0, 0)"),
+}
+
+
+def binding(kind, prompt):
+    function, claim_kind, answer = PROMPT_KINDS[kind]
+    question = kind_quiz(function, claim_kind, prompt, answer, WORDS_ONLY)["question"]
+    return binding_problem(question, question["options"][1]["claim"])
+
+
+ASKS_EXACTLY = [
+    ("derivative", "Đạo hàm của $x^2$ là"), ("derivative", "Cho hàm số $f(x)=x^2$. Đạo hàm $f'(x)$ bằng"), ("derivative", "Cho $y = x^{2}$, tính đạo hàm."),
+    ("derivative", "Đạo hàm của $x^2$?"), ("derivative", "Tìm đạo hàm của hàm số $y=x^2$."), ("derivative", "Hãy tính đạo hàm của hàm số đã cho $y=x^2$:"),
+    ("derivative", "Cho hàm số $y=x^2$. Đạo hàm $y'$ của hàm số là"),
+    ("real_roots", "Các nghiệm thực của $f(x)=x^2-1$ là"), ("real_roots", "Tìm tất cả các nghiệm của $f(x)=x^2-1$."),
+    ("stationary_points", "Điểm dừng của hàm số $y=x^2-2x+1$ là"), ("stationary_points", "Hàm số $y=x^2-2x+1$ có các điểm dừng nào?"),
+    ("extrema", "Các điểm cực trị của hàm số $y=x^3-3x$ là"), ("extrema", "Đồ thị hàm số $y=x^3-3x$ có các điểm cực trị là"),
+    ("only_max", "Điểm cực đại của hàm số $y=-x^2$ là"),
+    ("exclusions", "Hàm số $y=x/(x-1)$ không xác định tại"), ("asymptotes", "Các đường tiệm cận của đồ thị hàm số $y=x/(x-1)$ là"),
+    ("derivative_sign", "Xét dấu đạo hàm của hàm số $y=x^2$"), ("derivative_sign", "Dấu của đạo hàm của hàm số $y=x^2$ là"),
+    ("derivative", "Đạo hàm của hàm số \\(y=x^2\\) là"),  # any explicit delimiter, as for options
+]
+
+
+@pytest.mark.parametrize("kind, prompt", ASKS_EXACTLY)
+def test_a_prompt_that_asks_exactly_what_the_claim_proves_binds(kind, prompt):
+    assert binding(kind, prompt) is None
+
+
+def test_the_allow_list_reads_vietnamese_in_either_unicode_form():  # a decomposed (NFD) "Điểm dừng" is the same words
+    import unicodedata
+    assert binding("stationary_points", unicodedata.normalize("NFD", "Điểm dừng của hàm số $y=x^2-2x+1$ là")) is None
+
+
+ASKS_ANOTHER_QUANTITY = [
+    ("derivative", "Đạo hàm bậc hai của $y=x^2$ là"), ("derivative", "Đạo hàm cấp hai của $x^2$ là"),
+    ("derivative", "Đạo hàm của $y=x^2$ tại $x=1$ là"), ("derivative", "Đạo hàm của $y=x^2$ tại điểm có hoành độ bằng một là"),
+    ("derivative", "Giá trị đạo hàm của $x^2$ là"), ("derivative", "Đạo hàm của $x^2$ trên khoảng $(0;1)$ là"),
+    ("derivative", "Câu 1: Đạo hàm của $x^2$ là"), ("derivative", "Cho $x>0$. Đạo hàm của $x^2$ là"), ("derivative", "Đạo hàm của $x^2$ khi x dương là"),
+    ("derivative", "Câu hỏi về Đạo hàm: đạo hàm của $x^2$ là"), ("derivative", "Nguyên hàm của đạo hàm của $x^2$ là"),
+    ("real_roots", "Số nghiệm của $f(x)=x^2-1$ là"), ("real_roots", "Tổng các nghiệm của $f(x)=x^2-1$ là"), ("real_roots", "Nghiệm dương của $f(x)=x^2-1$ là"),
+    ("real_roots", "Nghiệm của phương trình $f'(x)=0$ với $f(x)=x^2-1$ là"), ("real_roots", "Nghiệm lớn nhất của $f(x)=x^2-1$ là"),
+    ("stationary_points", "Số điểm dừng của hàm số $y=x^2-2x+1$ là"), ("stationary_points", "Giá trị của hàm số tại điểm dừng của $y=x^2-2x+1$ là"),
+    ("extrema", "Điểm cực đại của hàm số $y=x^3-3x$ là"), ("extrema", "Giá trị cực đại của hàm số $y=x^3-3x$ là"), ("extrema", "Số điểm cực trị của hàm số $y=x^3-3x$ là"),
+    ("only_max", "Điểm cực tiểu của hàm số $y=-x^2$ là"),
+    ("exclusions", "Tập xác định của hàm số $y=x/(x-1)$ là"),
+    ("asymptotes", "Tiệm cận đứng của đồ thị hàm số $y=x/(x-1)$ là"), ("asymptotes", "Phương trình đường tiệm cận ngang của đồ thị hàm số $y=x/(x-1)$ là"),
+    ("derivative_sign", "Hàm số $y=x^2$ đồng biến trên khoảng"), ("derivative_sign", "Hàm số $y=x^2$ nghịch biến trên khoảng nào?"),
+    ("derivative", "Cho hàm số $y=x^2$."),  # names the function, asks nothing
+    ("real_roots", "Cho hàm số $f(x)=x^2-1$. Các nghiệm của $f'(x)$ là"),  # f' is a name only in a derivative question
+    ("derivative_sign", "Tính đồng biến của hàm số $y=x^2$ là"),  # an interval question, not a sign row
+    ("derivative", "Đạo hàm của hàm số $y = x^2$ + 1 là"),  # part of the function outside the delimiters: another function
+    ("only_max", "Hàm số $y=-x^2$ có cực đại tại"),  # asks the abscissa, while the option shows the point
+]
+
+
+@pytest.mark.parametrize("kind, prompt", ASKS_ANOTHER_QUANTITY)
+def test_a_prompt_that_asks_anything_else_than_the_claim_does_not_bind(kind, prompt):
+    assert binding(kind, prompt)
+
+
+@pytest.mark.parametrize("kind, declared", [("stationary_points", "x=1"), ("asymptotes", "y=1, x=1")])
+def test_a_declared_distractor_claim_naming_the_asked_quantity_is_a_second_answer_and_blocks(kind, declared):  # per-kind sides on the claim path
+    block = kind_quiz(*ANSWER_KINDS[kind]["quiz"], ANSWER_KINDS[kind]["valid"][0], WORDS_ONLY)
+    block["question"]["options"][0]["claim"] = {**block["question"]["options"][1]["claim"], "expression": declared}
+    question = blocked_question(built(block))
+    assert "nhiều hơn một" in question["problems"][0]
+
+
+@pytest.mark.parametrize("kind, answer, prompt", [
+    ("derivative", "y'=2x", "Đạo hàm của hàm số $y=x^2$ là"), ("extrema", "x=-1", "Các điểm cực trị của hàm số $y=x^3-3x$ là"),
+    ("derivative_sign", "x=0", "Xét dấu đạo hàm của hàm số $y=x^2$"),
+])
+def test_binding_alone_refuses_a_relation_where_the_kind_reads_one_expression(kind, answer, prompt):  # not left to the gate's parser
+    function, claim_kind, _ = PROMPT_KINDS[kind]
+    question = kind_quiz(function, claim_kind, prompt, answer, WORDS_ONLY)["question"]
+    assert binding_problem(question, question["options"][1]["claim"]) == "Phương án đúng nói về một đại lượng khác điều Cổng toán kiểm."

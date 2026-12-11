@@ -81,7 +81,7 @@
      "kind": "question",
      "question": {
       "question_kind": "single_choice",
-      "prompt": "Câu kiểm chứng được: đạo hàm của $x^2$ là",
+      "prompt": "Cho hàm số $y=x^2$. Đạo hàm của hàm số là",
       "conditions": [],
       "hints": [
        "Nhớ quy tắc lũy thừa"
@@ -562,7 +562,7 @@
    "ready"
   ],
   "questions": {
-   "Câu kiểm chứng được: đạo hàm của $x^2$ là": "verified",
+   "Cho hàm số $y=x^2$. Đạo hàm của hàm số là": "verified",
    "Câu có đáp án sai": "blocked",
    "Câu chỉ thiếu căn cứ": "practice",
    "Câu có đáp án ngoài phạm vi": "blocked",
@@ -685,7 +685,7 @@
      "question": {
       "question_id": "id-5",
       "kind": "single_choice",
-      "prompt": "Câu kiểm chứng được: đạo hàm của $x^2$ là",
+      "prompt": "Cho hàm số $y=x^2$. Đạo hàm của hàm số là",
       "conditions": [],
       "hints": [
        "Nhớ quy tắc lũy thừa"

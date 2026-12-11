@@ -7,6 +7,7 @@ does not stay valid.
 """
 import json
 import re
+import unicodedata
 import uuid
 from datetime import datetime, timezone
 
@@ -43,12 +44,17 @@ def known_error(outcome):
     return None
 
 
-# What the prompt must say for a claim of this kind to be the question's own claim (#70); a kind not listed never binds.
+# The words that ask for the quantity a claim of this kind proves (#70, FF1.1). A kind not listed never binds. A prompt binds only when it
+# says one of them and nothing but them, the words in _NEUTRAL and the function itself: "tập xác định" (a set, not the excluded values),
+# "đồng biến" (an interval, not a sign row), "bậc hai", "tại", "số", "tổng", "giá trị", "đứng" ask something else.
 KIND_WORDS = {
-    "derivative": ("đạo hàm",), "real_roots": ("nghiệm",), "stationary_points": ("điểm dừng",),
-    "derivative_sign": ("xét dấu", "dấu của đạo hàm", "đồng biến", "nghịch biến"), "extrema": ("cực trị", "cực đại", "cực tiểu"),
-    "exclusions": ("tập xác định", "không xác định"), "asymptotes": ("tiệm cận",),
+    "derivative": ("đạo hàm",), "real_roots": ("nghiệm thực", "nghiệm"), "stationary_points": ("điểm dừng",),
+    "derivative_sign": ("xét dấu", "dấu của đạo hàm"),
+    "extrema": ("điểm cực trị", "cực trị", "điểm cực đại", "cực đại", "điểm cực tiểu", "cực tiểu"),
+    "exclusions": ("không xác định tại", "không xác định"), "asymptotes": ("đường tiệm cận", "tiệm cận"),
 }
+_KIND_EXTRA = {"derivative_sign": ("đạo hàm",)}  # allowed around the kind's words, not enough alone ("Xét dấu đạo hàm")
+_NEUTRAL = ("cho", "hàm số", "đã cho", "của", "là", "bằng", "tìm", "tính", "hãy", "các", "tất cả", "đồ thị", "có", "nào")
 
 
 def _math(text):
@@ -64,10 +70,41 @@ def _math(text):
         text = simpler
 
 
-def _formulas(text):
-    """The $...$ parts of a text, or the whole text when it has none."""
-    parts = re.findall(r"\$([^$]+)\$", str(text))
-    return [_math(part) for part in (parts or [text])]
+def _asked_words(claim):
+    """The kind's words this claim can answer: an extrema list with a minimum does not answer "cực đại", one with a maximum not "cực tiểu"."""
+    words = KIND_WORDS.get(claim["kind"], ())
+    if claim["kind"] == "extrema":
+        expression = str(claim["expression"])
+        if re.search(r"(min|ct)\s*\(", expression, re.IGNORECASE):
+            words = tuple(word for word in words if "cực đại" not in word)
+        if re.search(r"(max|cđ|cd)\s*\(", expression, re.IGNORECASE):
+            words = tuple(word for word in words if "cực tiểu" not in word)
+    return words
+
+
+def _prompt_problem(prompt, claim):
+    """Why the prompt does not ask exactly the quantity the claim proves (FF1.1), or None. Every formula must be the function itself (or,
+    for a derivative, its name y', f'(x)); no math outside delimiters; every word must be the kind's words or a neutral one, and the kind's
+    words must be there. Anything else may change what is asked (a point, an order, a count, an interval), so it is never proof."""
+    function, kind = claim["function"], claim["kind"]
+    written, variable = function["expression"], function.get("variable", "x")
+    forms = {_math(form) for form in (written, f"f({variable})={written}", f"y={written}")}
+    names = {_math(form) for form in (f"f'({variable})", "y'")} if kind == "derivative" else set()
+    formulas = {_math("".join(groups)) for groups in _DELIMITED.findall(prompt)}
+    if not forms & formulas:
+        return "Đề không ghi đúng hàm số của mệnh đề máy kiểm."
+    rest = _DELIMITED.sub(" ", prompt)
+    if formulas - forms - names or _LOOSE_MATH.search(rest):
+        return "Đề có công thức hoặc ký hiệu Toán khác hàm số; máy không biết đề có hỏi đúng đại lượng đã kiểm."
+    asked = [tuple(word.split()) for word in _asked_words(claim)]
+    allowed = sorted(asked + [tuple(word.split()) for word in _KIND_EXTRA.get(kind, ()) + _NEUTRAL], key=len, reverse=True)
+    words, at, asks = re.findall(rf"{_NOT_LETTER}+", rest.lower()), 0, False
+    while at < len(words):
+        phrase = next((phrase for phrase in allowed if tuple(words[at:at + len(phrase)]) == phrase), None)
+        if phrase is None:
+            return "Đề hỏi thêm hoặc hỏi khác loại mệnh đề máy kiểm."
+        asks, at = asks or phrase in asked, at + len(phrase)
+    return None if asks else "Đề không hỏi đúng loại mệnh đề máy kiểm."
 
 
 def binding_problem(question, claim):
@@ -75,22 +112,24 @@ def binding_problem(question, claim):
 
     Conservative on purpose: anything the server cannot match exactly leaves the question unverified (practice), never
     blocked and never scored. The gate proves claims over all real values, so a question with its own domain or conditions
-    is outside what the proof covers."""
+    is outside what the proof covers. FF1.1: the prompt asks exactly the claim's quantity (`_prompt_problem`), and the answer
+    option is ONE delimited formula, the claimed one, that reads as that quantity for its kind (`_reads_as_asked`), not only
+    by the value after an `=`. This only withholds proof; whether the claim is false is the gate's verdict, judged before."""
     if question.get("conditions"):
         return "Câu có miền hoặc điều kiện riêng; Cổng toán chỉ chứng minh trên toàn tập số thực."
-    function, prompt = claim["function"], str(question.get("prompt", ""))
-    written, variable = function["expression"], function.get("variable", "x")
-    forms = {_math(form) for form in (written, f"f({variable})={written}", f"y={written}")}
-    if not forms & {_math(part) for part in re.findall(r"\$([^$]+)\$", prompt)}:
-        return "Đề không ghi đúng hàm số của mệnh đề máy kiểm."
-    if not any(word in prompt.lower() for word in KIND_WORDS.get(claim["kind"], ())):
-        return "Đề không hỏi đúng loại mệnh đề máy kiểm."
+    variable = claim["function"].get("variable", "x")
+    problem = _prompt_problem(unicodedata.normalize("NFC", str(question.get("prompt", ""))), claim)
+    if problem:
+        return problem
     answer = next((option for option in question.get("options") or [] if option.get("option_id") == question.get("answer_option_id")), None)
-    if answer is None or _formulas(answer.get("text", "")) != [_math(claim["expression"])]:
+    formulas, _, bare = _shown(answer) if answer else ([], False, False)
+    if not bare or _math(formulas[0]) != _math(claim["expression"]):  # one delimited formula and only its own label, like a distractor
         return "Phương án đúng không hiển thị đúng biểu thức máy đã kiểm."
+    if not _reads_as_asked(_math(claim["expression"]), claim["kind"], variable):
+        return "Phương án đúng nói về một đại lượng khác điều Cổng toán kiểm."
     for option in question.get("options") or []:
         other = option.get("claim")
-        if other and (other["function"] != function or other["kind"] != claim["kind"]):
+        if other and (other["function"] != claim["function"] or other["kind"] != claim["kind"]):
             return "Các phương án không cùng hỏi về một hàm và một loại mệnh đề."
     return None
 
@@ -122,13 +161,21 @@ def _shown(option):
     return formulas, bool(_LOOSE_MATH.search(rest)), len(formulas) == 1 and not rest.strip(" \t\n.,;:")
 
 
-def _about_the_variable(formula, variable):
-    """False when a shown formula is a relation about something else than the variable itself (FF1/F4): an inequality, or an `=` whose
-    left side is not exactly the variable (`y=0`, `f(0)=0`, `x_0=0`). The gate checks the value and not that left side, so its verdict
-    would not say whether the option names the quantity the question asks for. Nothing is rewritten: such an option is not tried."""
+# The kinds whose gate check reads a value and skips any left side (measured in FF1); asymptotes read both sides themselves.
+_VALUE_KINDS = ("real_roots", "stationary_points", "exclusions")
+
+
+def _reads_as_asked(formula, kind, variable):
+    """False when a shown formula (after `_math`) may name another quantity than the one the gate checks for this kind (FF1/F4, FF1.1).
+    Roots, stationary points, exclusions: the gate reads values and skips a left side (`y=0`, `f(0)=0`, `x_0=0` and `x≠1` are proven as
+    the value), so only a bare value or `x=value` says what it proves. Asymptotes: the gate reads `x=…` and `y=…` itself. Any other kind
+    is one expression with no relation at all. Nothing is rewritten: such a formula is never proof and never a second answer."""
     if re.search(r"[<>\u2264\u2265\u2260]", formula):  # the gate reads `x≠1` as the exclusion 1 (measured)
         return False
-    return all("=" not in piece or re.fullmatch(rf"{re.escape(variable)}=[^=]+", piece) for piece in formula.split(","))
+    sides = {"asymptotes": rf"(?:{re.escape(variable)}|y)"}.get(kind, re.escape(variable) if kind in _VALUE_KINDS else None)
+    if sides is None:
+        return "=" not in formula
+    return all("=" not in piece or re.fullmatch(rf"{sides}=[^=]+", piece) for piece in formula.split(","))
 
 
 def assess_question(question):
@@ -161,7 +208,7 @@ def assess_question(question):
             if outcome["status"] == "verified" and binding_problem(question, claim) is None:
                 proof = {"check": {"function": claim["function"], "kind": claim["kind"], "expression": claim["expression"]},
                          "claim_hash": outcome["claim_hash"], "statement": outcome["record"]["statement"], "scope": outcome["record"]["scope"]}
-        elif outcome["status"] == "verified" and same_subject(claim) and _about_the_variable(_math(claim["expression"]), claim["function"].get("variable", "x")):
+        elif outcome["status"] == "verified" and same_subject(claim) and _reads_as_asked(_math(claim["expression"]), claim["kind"], claim["function"].get("variable", "x")):
             return DOUBLE_ANSWER, None  # true about another function, or about another quantity (`y=0`, F4), is not a second answer
     if proof is None or key is None:
         return None, proof
@@ -175,7 +222,7 @@ def assess_question(question):
             proof = None
             continue
         formula = _math(formulas[0])
-        if not _about_the_variable(formula, key["function"].get("variable", "x")):
+        if not _reads_as_asked(formula, key["kind"], key["function"].get("variable", "x")):
             proof = None  # not the quantity the gate would check: never blocks, never proves (F4)
             continue
         outcome = check_claim(key["function"], key["kind"], formula)

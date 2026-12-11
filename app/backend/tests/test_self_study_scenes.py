@@ -513,3 +513,52 @@ def test_model_content_reaches_the_stored_result_with_the_question_state_the_dis
 
 def test_the_prompt_asks_every_option_to_be_one_formula_between_dollars():  # FF1: fewer questions lose their proof; the gate does not rely on it
     assert "mọi phương án (kể cả phương án nhiễu) chỉ gồm đúng một biểu thức trong $...$" in SYSTEM_PROMPT
+
+
+def stored_questions(tmp_path, executor, item=ITEM):
+    """Run one scenes step through the task service with `executor` and return the stored result's question states, in order."""
+    store = TaskStore(tmp_path / "t.sqlite3")
+    service = TaskService(store)
+    owner = store.create_owner()
+    target = {"kind": "scenes", "lesson_id": LESSON, "outline_version_id": VERSION, "item_ids": [item["item_id"]], "items": [item], "source_facts": []}
+    task = service.create_task(owner, {"targets": [target], "initial_cap": 2, "request_id": str(uuid.uuid4())})
+    while service.run_next(CompositeExecutor({"scenes": executor})):
+        pass
+    (done,) = service.get_task(owner, task["task_id"])["steps"]
+    (built_scene,) = service.get_result(owner, task["task_id"], done["result_id"])["payload"]
+    questions = [block["question"] for block in built_scene["blocks"] if block["kind"] == "question"]
+    return ["blocked" if q.get("blocked") else "proved" if any(e["kind"] == "machine_proof" for e in q["evidence"]) else "practice" for q in questions]
+
+
+@pytest.mark.parametrize("title", ["Quy tắc dây chuyền", "Đạo hàm cấp hai", "Lỗi toán: số nghiệm"])
+def test_the_fake_provider_still_gives_one_machine_proved_question_whatever_the_item_title(tmp_path, title):  # FF1.1: E2E relies on it
+    from lessonai.services.self_study.runtime import FakeSceneExecutor
+    expected = ["proved", "practice"] + (["blocked"] if "lỗi toán" in title.lower() else [])
+    assert stored_questions(tmp_path, FakeSceneExecutor(), {**ITEM, "title": title}) == expected
+
+
+def asked_quiz(prompt, answer_text, expression="2*x", function="x^2", kind="derivative"):
+    """A model's single-choice question whose answer b claims `expression` about `function` and shows `answer_text`; distractors are words."""
+    claim = {"function": {"variable": "x", "parameters": [], "expression": function}, "kind": kind, "expression": expression}
+    options = [{"option_id": "a", "text": "Không có"}, {"option_id": "b", "text": answer_text, "claim": claim},
+               {"option_id": "c", "text": "Không xác định được"}, {"option_id": "d", "text": "Hàm số không có tính chất này"}]
+    return {"kind": "question", "question": {"question_kind": "single_choice", "prompt": prompt, "conditions": [], "hints": [],
+                                             "solution_steps": ["Lập luận"], "options": options, "answer_option_id": "b"}}
+
+
+@pytest.mark.parametrize("block, state", [
+    (asked_quiz("Đạo hàm của hàm số $y=x^2$ là", "Phương án B: $2x$"), "proved"),
+    (asked_quiz("Đạo hàm bậc hai của hàm số $y=x^2$ là", "Phương án B: $2x$"), "practice"),          # asks another derivative
+    (asked_quiz("Đạo hàm của hàm số $y=x^2$ tại $x=1$ là", "Phương án B: $2x$"), "practice"),        # asks a value at a point
+    (asked_quiz("Đạo hàm của hàm số $y=x^2$ là", "Phương án B: đạo hàm bằng $2x$"), "practice"),     # words around the answer
+    (asked_quiz("Điểm dừng của hàm số $y=x^2$ là", "$y=0$", "y=0", kind="stationary_points"), "practice"),  # another left side
+    (asked_quiz("Tập xác định của hàm số $y=x/(x-1)$ là", "$1$", "1", "x/(x-1)", "exclusions"), "practice"),  # a set, not the value
+    (asked_quiz("Đạo hàm bậc hai của hàm số $y=x^2$ là", "Phương án B: $3x$", "3*x"), "blocked"),   # proven wrong: blocked as before
+], ids=["dung-dai-luong", "bac-hai", "tai-diem", "loi-quanh-dap-an", "ve-trai-khac", "tap-xac-dinh", "sai-van-chan"])
+def test_model_content_asking_or_answering_another_quantity_reaches_the_stored_result_without_proof(tmp_path, block, state):  # FF1.1
+    assert stored_questions(tmp_path, SceneExecutor(Spy(scenes=[scene("practice", [block])]))) == [state]
+
+
+def test_the_prompt_asks_a_claimed_question_to_say_only_the_function_and_its_kind():  # FF1.1: fewer proofs lost; the gate does not rely on it
+    assert "đề chỉ gồm hàm số trong $...$ và lời hỏi đúng loại đó" in SYSTEM_PROMPT
+    assert "trừ asymptotes ghi đúng dạng x=... và y=..." in SYSTEM_PROMPT  # the asymptote check reads both left sides
