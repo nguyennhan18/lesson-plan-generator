@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { allowRecovery } from './recovery.js';
+import { SERVER_FIGURE_TIMEOUT } from './serverFigure.js';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -146,7 +147,7 @@ test('bảng biến thiên, khối đa diện và Oxyz hiện qua renderer thậ
   const learn = await openLearn(page, 'Bốn loại hình');
   await allowRecovery(page);
   const table = learn.getByRole('table', { name: 'Bảng biến thiên' });
-  await expect(table).toBeVisible();
+  await expect(table).toBeVisible({ timeout: SERVER_FIGURE_TIMEOUT }); // the server computes it (see serverFigure.js)
   await expect(table.getByTestId('wb-bbt-row-yp')).toContainText('0'); // hai điểm dừng x = −1 và x = 1
   await expect(table.getByTestId('wb-bbt-row-x')).toContainText('−1');
   await learn.getByRole('navigation', { name: 'Các phần' }).getByRole('button', { name: 'Khối lập phương' }).click();
@@ -156,6 +157,23 @@ test('bảng biến thiên, khối đa diện và Oxyz hiện qua renderer thậ
   await expect(learn.getByTestId('wb-oxyz-widget')).toBeVisible();
   await expect(learn.getByTestId('wb-oxyz-point-A')).toBeVisible();
   await expect(learn.getByTestId('wb-solid-widget')).toHaveCount(0);
+});
+
+// #97/S7.1: the table is computed by the server and a loaded machine can take longer than the default 5 s assertion wait. The
+// answer is slowed by 7 s here (route, real backend behind it) so the wait is the dedicated one, not luck with the machine.
+test('bảng biến thiên do máy chủ dựng chậm hơn 5 s vẫn hiện đúng, không báo lỗi', async ({ page }) => {
+  await page.route('**/api/v1/self-study/visuals/render', async route => {
+    await new Promise(resolve => setTimeout(resolve, 7000));
+    await route.continue();
+  });
+  await seed(page, 'Bảng biến thiên chậm', [scene('s-bbt-slow', 'Bảng biến thiên', [visual('bbt', { expression: 'x^3-3*x', domain: '' })])]);
+  const learn = await openLearn(page, 'Bảng biến thiên chậm');
+  await allowRecovery(page);
+  await expect(learn.getByText(/Đang dựng Bảng biến thiên/)).toBeVisible();
+  const table = learn.getByRole('table', { name: 'Bảng biến thiên' });
+  await expect(table).toBeVisible({ timeout: SERVER_FIGURE_TIMEOUT });
+  await expect(table.getByTestId('wb-bbt-row-x')).toContainText('−1');
+  await expect(learn.getByRole('alert')).toHaveCount(0);
 });
 
 test('Cảnh blocked không mount renderer và không gửi yêu cầu; câu bị chặn riêng vẫn bị chặn, hình độc lập vẫn dựng', async ({ page }) => {
