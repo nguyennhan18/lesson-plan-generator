@@ -566,3 +566,9 @@ def test_binding_alone_refuses_a_relation_where_the_kind_reads_one_expression(ki
     function, claim_kind, _ = PROMPT_KINDS[kind]
     question = kind_quiz(function, claim_kind, prompt, answer, WORDS_ONLY)["question"]
     assert binding_problem(question, question["options"][1]["claim"]) == "Phương án đúng nói về một đại lượng khác điều Cổng toán kiểm."
+
+
+@pytest.mark.parametrize("shown", ["y=-1", "f(5)=-1"])
+def test_an_answer_naming_another_quantity_whose_value_the_gate_proves_wrong_is_still_blocked(shown):  # approved order: the gate first
+    question = blocked_question(built(kind_answer("stationary_points", shown)))
+    assert "sai" in question["problems"][0]
