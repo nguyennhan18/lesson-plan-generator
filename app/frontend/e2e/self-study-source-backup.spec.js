@@ -114,6 +114,35 @@ test('gói bị sửa byte hoặc hash bị từ chối: không có Bài học n
   await context.close();
 });
 
+// #97: the list screen reads the saved lessons when it opens, and that read must not wipe the refusal of an import that finished
+// first. The order is forced, not raced: another connection holds the database at version 1, so the screen's first read waits
+// (the app opens version 3), the tampered pack is imported while it waits, and only then is the first read let through.
+test('gói bị từ chối khi lượt đọc đầu của màn hình danh sách còn chờ: lượt đọc xong không xoá cảnh báo (#97)', async ({ page, browser }) => {
+  await lessonCitingASource(page);
+  const backup = await fullBackup(page);
+  const bad = structuredClone(backup);
+  bad.assets[0].sha256 = 'f'.repeat(64);
+
+  const context = await browser.newContext();
+  const fresh = await context.newPage();
+  await fresh.route('**/api/v1/self-study/sources/*/assets/*', route => route.fulfill({ status: 404, contentType: 'application/json', body: '{"detail":{"code":"asset_not_found"}}' }));
+  await fresh.goto('/');
+  await fresh.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('lessonai-self-study', 1);
+    request.onsuccess = () => { window.__hold = request.result; resolve(); };
+    request.onerror = () => reject(request.error);
+  }));
+  await fresh.getByRole('button', { name: 'Soạn Dàn ý tự học' }).click();
+  await expect(fresh.getByText('Đang đọc các Bài học đã lưu…')).toBeVisible(); // the first read is waiting
+  await fresh.getByLabel('Nhập tệp sao lưu JSON').setInputFiles({ name: 'sao-luu.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(bad)) });
+  await expect(fresh.getByRole('alert')).toContainText(/hash/i); // the import refused the pack and said so
+  await fresh.evaluate(() => window.__hold.close()); // the first read now finishes
+  await expect(fresh.getByText('Chưa có Bài học tự học nào trên máy này.')).toBeVisible();
+  await expect(fresh.getByRole('alert')).toContainText(/hash/i); // the refusal is still on screen, and nothing was written
+  await expect(fresh.getByRole('button', { name: 'Đồ thị hàm bậc hai' })).toHaveCount(0);
+  await context.close();
+});
+
 // ---- W11 (R2): a backup that cannot carry every cited source asks first, and the file is written only after the user says yes ----
 
 const MiB = 1024 * 1024;

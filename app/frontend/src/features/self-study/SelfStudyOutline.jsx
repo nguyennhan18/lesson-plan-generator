@@ -8,6 +8,7 @@ import { buildBackupBundle } from '../../shared/storage/selfStudyBackup.js';
 import { buildSourcePack } from '../../shared/storage/selfStudySources.js';
 import { deliverStep } from '../../shared/storage/selfStudyResults.js';
 import { confirmedVersionLabel, confirmedVersions } from '../../shared/storage/selfStudyHistory.js';
+import { latestRead, readFailureMessage } from './listRead.js';
 import SelfStudyLearn from './SelfStudyLearn.jsx';
 import { useBackupDownload } from './SelfStudyBackupConfirm.jsx';
 import SelfStudyItemSources from './SelfStudyItemSources.jsx';
@@ -258,28 +259,33 @@ export default function SelfStudyOutline({ onClose }) {
   const [open, setOpen] = useState(null); // a record in the editor
   const [converting, setConverting] = useState(false);
   const [error, setError] = useState('');
+  const [readError, setReadError] = useState(''); // only a failed read of the list; refresh() never touches `error` (#97)
   const [notice, setNotice] = useState('');
   const picker = useRef(null);
+  const reads = useRef(latestRead());
   const [offerBackup, backupDialog] = useBackupDownload(setNotice);
 
   const refresh = useCallback(async () => {
+    const isCurrent = reads.current.begin();
     try {
       const summaries = await listSelfStudyLessons();
-      setLessons(summaries);
       const records = [];
       for (const summary of summaries.filter(entry => entry.outline_status === 'confirmed')) {
         try { records.push(await loadSelfStudyLesson(summary.lesson_id)); } catch { /* a damaged record is not offered for generation */ }
       }
-      setConfirmedRecords(records);
       const found = [];
       for (const summary of await listCourses()) {
         try { found.push(await loadCourse(summary.course_id)); } catch { /* a damaged Course is not offered */ }
       }
+      if (!isCurrent()) return; // a newer read has started: this one must not put back older data
+      setLessons(summaries);
+      setConfirmedRecords(records);
       setCourses(found);
-      setError('');
+      setReadError('');
     } catch (failure) {
+      if (!isCurrent()) return;
       setLessons([]);
-      setError(`Không đọc được các Bài học đã lưu: ${messageOf(failure)}`);
+      setReadError(readFailureMessage(failure));
     }
   }, []);
   useEffect(() => { refresh(); }, [refresh]);
@@ -342,6 +348,7 @@ export default function SelfStudyOutline({ onClose }) {
       </header>
       <main className="ss-main">
         {error && <div className="ss-error" role="alert"><p>{error}</p></div>}
+        {readError && <div className="ss-error" role="alert"><p>{readError}</p></div>}
         {notice && <p className="ss-note" role="status">{notice}</p>}
         {lessons === null && <p className="ss-note">Đang đọc các Bài học đã lưu…</p>}
         {lessons?.length === 0 && <p className="ss-note">Chưa có Bài học tự học nào trên máy này.</p>}
