@@ -126,6 +126,15 @@ def with_shown(distractors, **claims):
     return block
 
 
+def with_shown_text(texts, **claims):
+    """The usual quiz (answer b proven: derivative of x^2 is 2x) whose other options show exactly `texts` (no wrapping)."""
+    block = quiz(claim("2*x"), claims)
+    for option in block["question"]["options"]:
+        if option["option_id"] in texts:
+            option["text"] = texts[option["option_id"]]
+    return block
+
+
 def test_an_unclaimed_distractor_the_gate_proves_true_also_blocks_the_question():  # R1 / W2.AC2
     question = blocked_question(built(with_shown({"a": "2*x"})))
     assert "nhiều hơn một" in question["problems"][0]
@@ -264,3 +273,132 @@ def test_api_rejects_unknown_fields_and_too_much_evidence(client):
     fingerprint, evidence = proof()
     assert client.post(URL, json={"question_fingerprint": fingerprint, "evidence": [{**evidence, "extra": 1}]}).status_code == 422
     assert client.post(URL, json={"question_fingerprint": fingerprint, "evidence": [evidence] * 11}).status_code == 422
+
+
+# ---- FF1 (F1, F4): what a distractor SHOWS decides; formulas are read only between explicit delimiters, never guessed ----
+
+def kept_for_practice(scene):
+    """Not blocked, no machine proof: the question stays as practice and is never scored."""
+    question = scene["blocks"][0]["question"]
+    assert scene["status"] == "ready" and not question.get("blocked") and question["evidence"] == [], question
+    return question
+
+
+def test_a_distractor_showing_math_without_delimiters_withholds_the_proof():  # F1: "2x" in plain text is not read, so it is not covered
+    kept_for_practice(built(with_shown_text({"a": "2x"})))
+
+
+@pytest.mark.parametrize("shown", ["x", "Đáp án a: x", "2 x", "x²", "x^2", "\\frac{x}{2}", "sin x",
+                                   "Bằng 2", "Bằng ln", "Bằng α", "Bằng √", "Bằng ∞", "Bằng ²", "Bằng −", "Bằng ≤", "Bằng (", "Bằng $"],
+                         ids=["bien", "nhan-va-bien", "so-va-bien", "mu-unicode", "mu", "lenh-latex", "ham-so-cap",
+                              "chi-so", "chi-ten-ham", "chi-chu-hy-lap", "chi-can", "chi-vo-cung", "chi-mu", "chi-dau-tru", "chi-dau-so-sanh", "chi-ngoac", "dau-do-la-le"])
+def test_any_undelimited_math_in_a_distractor_withholds_the_proof(shown):
+    kept_for_practice(built(with_shown_text({"a": shown})))
+
+
+@pytest.mark.parametrize("label", ["Đáp án a", "Đáp án a.", "Phương án A:", "A.", "a)", "Hàm số không có đạo hàm", "Không xác định được"])
+def test_a_distractor_with_only_its_own_label_or_prose_keeps_the_proof(label):  # W2.AC4: no formula shown, nothing to try
+    assert len(evidence_of(built(with_shown_text({"a": label})))) == 1
+
+
+@pytest.mark.parametrize("shown", ["\\(2x\\)", "Đáp án a: \\(2x\\)", "\\[2x\\]", "$$2x$$", "A. $2 x$."], ids=["ngoac-tron", "nhan-ngoac-tron", "ngoac-vuong", "hai-dau-do-la", "nhan-va-cham"])
+def test_a_distractor_the_gate_proves_true_between_any_explicit_delimiters_blocks(shown):  # F1: \\(…\\) no longer slips past
+    question = blocked_question(built(with_shown_text({"a": shown})))
+    assert "nhiều hơn một" in question["problems"][0]
+
+
+def test_a_distractor_is_judged_by_what_it_shows_even_when_its_declared_claim_is_false():  # F1: a claim of 3x does not hide a shown 2x
+    question = blocked_question(built(with_shown_text({"a": "Đáp án a: $2x$"}, a=claim("3*x"))))
+    assert "nhiều hơn một" in question["problems"][0]
+    kept_for_practice(built(with_shown_text({"a": "Đáp án a: 2x"}, a=claim("3*x"))))
+    assert len(evidence_of(built(with_shown_text({"a": "Đáp án a: $3x$"}, a=claim("3*x"))))) == 1  # shows what it declares: unchanged
+
+
+def kind_quiz(function, kind, prompt, answer, distractors):
+    """A quiz whose answer b claims `answer` (shown exactly) about `function` and `kind`; options a, c, d show `distractors`."""
+    fn = {"variable": "x", "parameters": [], "expression": function}
+    texts = dict(zip("acd", distractors))
+    options = [{"option_id": c, "text": f"${answer}$"} if c == "b" else {"option_id": c, "text": texts.get(c, f"Đáp án {c}")} for c in "abcd"]
+    options[1]["claim"] = {"function": fn, "kind": kind, "expression": answer}
+    return {"kind": "question", "question": {"question_kind": "single_choice", "prompt": prompt, "conditions": [], "hints": [],
+                                             "solution_steps": ["Lập luận"], "options": options, "answer_option_id": "b"}}
+
+
+STATIONARY = ("x^2", "stationary_points", "Điểm dừng của hàm số $y=x^2$ là")
+
+
+def test_a_true_value_shown_inside_prose_about_another_quantity_never_blocks():  # F4: the minimum VALUE 0 is not the stationary point 0
+    kept_for_practice(built(kind_quiz(*STATIONARY, "0", ["Giá trị cực tiểu bằng $0$"])))
+
+
+@pytest.mark.parametrize("shown", ["$y=0$", "$f(0)=0$", "$y_{CT}=0$", "$x_0=0$"], ids=["gia-tri-y", "f-tai-0", "y-cuc-tieu", "x-chi-so"])
+def test_a_bare_formula_naming_another_quantity_never_blocks(shown):  # F4: the gate reads the value and not the left side, so it cannot vouch
+    kept_for_practice(built(kind_quiz(*STATIONARY, "0", [shown])))
+
+
+def test_a_bare_formula_naming_the_variable_itself_is_the_same_answer_and_blocks():
+    question = blocked_question(built(kind_quiz(*STATIONARY, "0", ["$x=0$"])))
+    assert "nhiều hơn một" in question["problems"][0]
+
+
+# F4: each kind the gate proves, on the real gate. Per kind: the answer, a distractor that is the same answer written otherwise, a wrong one,
+# and distractors about ANOTHER quantity that has the same value (shown bare with its own name, or inside words).
+KINDS = {
+    "derivative": dict(quiz=("x^2", "derivative", "Đạo hàm của $x^2$ là", "2x"), same="$x+x$", wrong="$x^2$",
+                       other=["$y'=2x$", "Nguyên hàm của hàm khác bằng $2x$"]),
+    "stationary_points": dict(quiz=("x^2-2x+1", "stationary_points", "Điểm dừng của hàm số $y=x^2-2x+1$ là", "1"), same="$x=1$", wrong="$-1$",
+                              other=["$y=0$", "Nghiệm của phương trình $f(x)=0$ là $1$"]),  # the root is also 1, the minimum value is 0
+    "real_roots": dict(quiz=("x^2-1", "real_roots", "Các nghiệm thực của $f(x)=x^2-1$ là", "-1, 1"), same="$1, -1$", wrong="$1$",
+                       other=["$y=-1$", "Giá trị nhỏ nhất của hàm số là $-1$"]),  # the minimum value -1 is also a root
+    "extrema": dict(quiz=("x^3-3x", "extrema", "Các điểm cực trị của hàm số $y=x^3-3x$ là", "max(-1, 2), min(1, -2)"),
+                    same="$min(1, -2), max(-1, 2)$", wrong="$max(1, 2), min(-1, -2)$", other=["$y=2$", "Giá trị cực đại bằng $2$"]),
+    "exclusions": dict(quiz=("x/(x-1)", "exclusions", "Hàm số $y=x/(x-1)$ không xác định tại", "1"), same="$x=1$", wrong="$0$",
+                       other=["$y=1$", "Tiệm cận ngang là đường thẳng $y = 1$"]),  # the horizontal asymptote is y = 1
+}
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_each_kind_gets_machine_proof_when_the_distractors_are_only_words(kind):
+    assert len(evidence_of(built(kind_quiz(*KINDS[kind]["quiz"], ["Không có", "Không xác định được", "Hàm số không có tính chất này"])))) == 1
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_each_kind_blocks_a_bare_distractor_that_is_the_same_answer_written_otherwise(kind):
+    question = blocked_question(built(kind_quiz(*KINDS[kind]["quiz"], [KINDS[kind]["same"]])))
+    assert "nhiều hơn một" in question["problems"][0]
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_each_kind_keeps_the_proof_when_a_bare_distractor_is_proven_wrong(kind):
+    assert len(evidence_of(built(kind_quiz(*KINDS[kind]["quiz"], [KINDS[kind]["wrong"]])))) == 1
+
+
+@pytest.mark.parametrize("kind, shown", [(kind, shown) for kind in KINDS for shown in KINDS[kind]["other"]])
+def test_each_kind_never_blocks_another_quantity_with_the_same_value(kind, shown):
+    kept_for_practice(built(kind_quiz(*KINDS[kind]["quiz"], [shown])))
+
+
+def test_words_joining_formulas_the_gate_finds_wrong_one_by_one_still_withhold_the_proof():  # "1 and -1" IS the root set: never read piecewise
+    kept_for_practice(built(kind_quiz(*KINDS["real_roots"]["quiz"], ["$1$ và $-1$"])))
+
+
+@pytest.mark.parametrize("shown", ["$x≠1$", "$x=1, y=1$", "$x ≤ 1$"], ids=["khac", "kem-tiem-can", "nho-hon-bang"])
+def test_a_relation_or_a_second_quantity_beside_the_value_never_blocks(shown):  # F4: the gate proves `x≠1` and `x=1,y=1` as the exclusion 1
+    kept_for_practice(built(kind_quiz(*KINDS["exclusions"]["quiz"], [shown])))
+
+
+def test_formulas_joined_only_by_punctuation_are_still_not_one_formula():  # "$1$, $-1$" is the root set too
+    kept_for_practice(built(kind_quiz(*KINDS["real_roots"]["quiz"], ["$1$, $-1$"])))
+
+
+@pytest.mark.parametrize("kind, shown", [("derivative", "$2 \\cdot x$"), ("exclusions", "$x = 1$"), ("real_roots", "$x=-1, x=1$"), ("stationary_points", "$x = 1$")],
+                         ids=["nhan-cdot", "co-khoang-trang", "nhieu-nghiem", "diem-dung-khoang-trang"])
+def test_the_same_answer_in_another_usual_writing_still_blocks(kind, shown):  # normal form of the shown formula, each `x = …` piece read alone
+    question = blocked_question(built(kind_quiz(*KINDS[kind]["quiz"], [shown])))
+    assert "nhiều hơn một" in question["problems"][0]
+
+
+def test_a_declared_distractor_claim_about_another_quantity_never_blocks_either():  # F4 on the claim path: `y=0` is not the stationary point 0
+    block = kind_quiz(*STATIONARY, "0", ["$y=0$"])
+    block["question"]["options"][0]["claim"] = {**block["question"]["options"][1]["claim"], "expression": "y=0"}
+    kept_for_practice(built(block))

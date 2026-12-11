@@ -476,3 +476,40 @@ def test_a_fact_never_makes_a_question_verified_only_the_math_gate_does():
     [scene_out] = output.payload
     [block] = [b for b in scene_out["blocks"] if b["kind"] == "question"]
     assert block["question"]["evidence"] == [] and scene_out["source_refs"] == [FACT]  # sourced, yet still practice, not verified
+
+
+def ai_quiz(distractor):
+    """A single-choice question as a model writes it: answer b claims the derivative of x^2 is 2x; option a shows `distractor`."""
+    claim = {"function": {"variable": "x", "parameters": [], "expression": "x^2"}, "kind": "derivative", "expression": "2*x"}
+    options = [{"option_id": "a", "text": distractor}, {"option_id": "b", "text": "Phương án B: $2x$", "claim": claim},
+               {"option_id": "c", "text": "Phương án C: $x$"}, {"option_id": "d", "text": "Phương án D: $x^2+1$"}]
+    return {"kind": "question", "question": {"question_kind": "single_choice", "prompt": "Đạo hàm của $x^2$ là", "conditions": [], "hints": [],
+                                             "solution_steps": ["Áp dụng quy tắc lũy thừa"], "options": options, "answer_option_id": "b"}}
+
+
+@pytest.mark.parametrize("distractor, state", [
+    ("Phương án A: $3x$", "proved"),          # a wrong distractor, shown as a formula: the answer keeps its machine proof
+    ("Phương án A: 2x", "practice"),           # FF1/F1: the same answer in plain text cannot be read, so it is not covered: no proof
+    ("Phương án A: \\(2x\\)", "blocked"),       # FF1/F1: the same answer between \\( \\) is read and proven: two right answers
+    ("Phương án A: $y'=2x$", "practice"),      # FF1/F4: a formula about another quantity never blocks and never proves
+], ids=["nhieu-sai", "chu-thuan", "ngoac-latex", "dai-luong-khac"])
+def test_model_content_reaches_the_stored_result_with_the_question_state_the_distractors_allow(tmp_path, distractor, state):
+    store = TaskStore(tmp_path / "t.sqlite3")
+    service = TaskService(store)
+    owner = store.create_owner()
+    target = {"kind": "scenes", "lesson_id": LESSON, "outline_version_id": VERSION, "item_ids": ["i1"], "items": [ITEM], "source_facts": []}
+    task = service.create_task(owner, {"targets": [target], "initial_cap": 2, "request_id": str(uuid.uuid4())})
+    executor = CompositeExecutor({"scenes": SceneExecutor(Spy(scenes=[scene("practice", [ai_quiz(distractor)])]))})
+    while service.run_next(executor):
+        pass
+    (done,) = service.get_task(owner, task["task_id"])["steps"]
+    (built_scene,) = service.get_result(owner, task["task_id"], done["result_id"])["payload"]
+    question = built_scene["blocks"][0]["question"]
+    proofs = [entry for entry in question["evidence"] if entry["kind"] == "machine_proof"]
+    observed = "blocked" if question.get("blocked") else "proved" if proofs else "practice"
+    assert observed == state, question.get("problems")
+    assert built_scene["status"] == ("needs_review" if state == "blocked" else "ready")
+
+
+def test_the_prompt_asks_every_option_to_be_one_formula_between_dollars():  # FF1: fewer questions lose their proof; the gate does not rely on it
+    assert "mọi phương án (kể cả phương án nhiễu) chỉ gồm đúng một biểu thức trong $...$" in SYSTEM_PROMPT
