@@ -126,6 +126,15 @@ Kết quả S1: xem mục "Ghi chú từ S1" bên dưới. TDD: test đỏ trư�
 - **Lượt E2E đầy đủ cuối S7 là 87/89**: hai ca đỏ ở trên, không chạy lại để lấy màu xanh. S8 chỉ đổi tài liệu; nếu chạy E2E thì so với con số này và ghi tải máy (`uptime`) cùng kết quả, vì hai ca đó nhạy với tải.
 - Cách đo của S7 (dùng lại được): sao chép spec sang `e2e/zz-probe-*.spec.js` bằng script chèn đoạn đo hoặc trễ vào đúng một ca (không sửa tệp gốc), chạy `-g` đúng ca, rồi xoá bản sao; đột biến sản phẩm áp lên tệp thật, `npm run build` sau mỗi đột biến và sau khi khôi phục. Script ở `reports/self-study-87-w12-2026-12-10/` (cục bộ).
 
+## Ghi chú từ S7.1 (cho S8)
+
+- **Phiên kế tiếp vẫn là S8 (W13, tài liệu).** HEAD sau S7.1: `1cf0401` (cộng commit tài liệu của S7.1). S7.1 đổi mã giao diện (`SelfStudyOutline.jsx`, `listRead.js` mới) và test; không đổi backend, API hay `schema_version`.
+- Vé **#97** (cảnh báo nhập sao lưu bị `refresh()` xoá) đã sửa ở `474947b` nhưng vé còn mở: chưa push. Hồ sơ T14 nên ghi nó là đã sửa và có test, **không** nâng dòng `MISSING` nào.
+- Bảng biến thiên: khung chờ riêng `SERVER_FIGURE_TIMEOUT` (25 s, `e2e/serverFigure.js`) cho hai assertion chờ bảng do máy chủ dựng; căn cứ ở Update Log. Nguyên nhân lượt đỏ S1 vẫn **chưa xác minh**; đừng ghi là đã giải thích.
+- Backlog mới: giảm số tiến trình `spawn` của Bảng biến thiên; thông báo dễ hiểu cho tab thua khi payload đã dọn. Chưa làm, không chặn nghiệm thu.
+- Lượt E2E cuối S7.1 là **91/91** ở cổng 18080 (tải 11–18); một lượt đỏ chưa giải thích của ca #97 ở lần chạy đầu (1/50, tải ~56) đã ghi ở Update Log.
+- Hạn chế: chưa có test giao diện cho việc `refresh()` bỏ kết quả lượt đọc cũ (chỉ unit test của `latestRead`).
+
 ## Lệnh xác minh mỗi phiên
 
 ```bash
@@ -143,7 +152,7 @@ Worktree này không có `app/backend/venv`: dùng trình thông dịch của ch
 ## Ràng buộc giữ nguyên cho mọi phiên
 
 - Không subagent, không worktree mới, không gọi LLM thật, không push, không merge.
-- Không tạo vé GitHub trừ khi chủ dự án yêu cầu riêng.
+- Không tạo vé GitHub trừ khi chủ dự án yêu cầu riêng (S7.1 tạo #97 theo yêu cầu).
 - Không xoá, bỏ qua hay nới test để lấy màu xanh; không thêm retry cho ca chập chờn.
 - Không tự đánh PASS các AC còn `MISSING` và không đóng M1–M5.
 - Không đổi `api_contract.json`, `schema_version`, giới hạn upload/worker hay dependency mà không xin duyệt riêng (AGENTS §9).
