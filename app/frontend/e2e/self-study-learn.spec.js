@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { allowRecovery } from './recovery.js';
-import { createPrivateKey, createPublicKey, generateKeyPairSync } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -437,4 +437,71 @@ test('Sửa tiếp không mất đường vào Learn; nhiều bản đã xác nh
   await expect(learn.getByLabel('Bản đang học')).toContainText('Bản 1 ·');
   await expect(learn.getByText('Bước 2/2')).toBeVisible();
   await expect(hint).toBeVisible(); // its history was neither overwritten nor moved to the other version
+});
+
+// FF1.2 (S6): a machine proof issued under an earlier rule and carried in a Backup is judged again by the server's CURRENT rule when Learn opens.
+const canonicalJson = value => JSON.stringify(value, (key, nested) => (nested && typeof nested === 'object' && !Array.isArray(nested) ? Object.fromEntries(Object.keys(nested).sort().map(name => [name, nested[name]])) : nested));
+const fingerprintOf = question => createHash('sha256').update(canonicalJson({
+  prompt: question.prompt, conditions: question.conditions, options: question.options ?? null, answer_option_id: question.answer_option_id ?? null, solution_steps: question.solution_steps,
+}), 'utf8').digest('hex');
+const rowsOf = (page, database, store) => page.evaluate(([name, table]) => new Promise((resolve, reject) => {
+  const open = indexedDB.open(name);
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => { const all = open.result.transaction(table).objectStore(table).getAll(); all.onsuccess = () => { open.result.close(); resolve(JSON.stringify(all.result)); }; };
+}), [database, store]);
+
+test('FF1.2 (S6): bằng chứng máy theo quy tắc cũ trong Backup nhập vào không được công nhận; nội dung, lịch sử học và duyệt còn nguyên', async ({ page, browser }) => {
+  await lessonWithScenes(page);
+  await page.getByRole('button', { name: 'Học', exact: true }).click();
+  const learn = page.getByLabel('Học', { exact: true });
+  await learn.getByRole('button', { name: 'Tiếp' }).click();
+  const quiz = learn.getByRole('region', { name: 'Câu hỏi' });
+  await expect(quiz.getByText('Đánh giá: đáp án đã được Cổng toán kiểm chứng.')).toBeVisible(); // control: a proof the current rule accepts still counts
+  await quiz.getByLabel('Phương án B').check();
+  await quiz.getByRole('button', { name: 'Nộp câu trả lời' }).click();
+  await expect(quiz.getByText(/Lượt 1: Phương án B: \$\S+\$ — tự giải, chưa xem lời giải · Đúng/)).toBeVisible();
+  await learn.getByRole('button', { name: 'Về workspace' }).click();
+  await page.getByRole('button', { name: 'Danh sách' }).click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Tải sao lưu đầy đủ' }).click()]);
+  const backup = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
+
+  // what an older server could have issued: the proof is the same, but the question asks the derivative AT A POINT, which the old rule accepted
+  let changed = 0;
+  for (const version of backup.lesson_versions) for (const scene of version.scenes) for (const block of scene.blocks) {
+    const question = block.kind === 'question' ? block.question : null;
+    if (!question?.evidence?.some(entry => entry.kind === 'machine_proof')) continue;
+    question.prompt = 'Cho hàm số $y=x^2$. Đạo hàm của hàm số tại $x=1$ là';
+    question.question_fingerprint = fingerprintOf(question);
+    for (const entry of question.evidence) entry.question_fingerprint = question.question_fingerprint;
+    for (const attempt of backup.attempts.filter(entry => entry.question_id === question.question_id)) attempt.question_fingerprint = question.question_fingerprint;
+    changed += 1;
+  }
+  expect(changed).toBe(1);
+
+  const context = await browser.newContext();
+  const fresh = await context.newPage();
+  await fresh.goto('/');
+  await fresh.getByRole('button', { name: 'Soạn Dàn ý tự học' }).click();
+  await fresh.getByLabel('Nhập tệp sao lưu JSON').setInputFiles({ name: 'sao-luu.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) });
+  await fresh.getByRole('button', { name: 'Khảo sát hàm số' }).click();
+  const lessonsBefore = await rowsOf(fresh, 'lessonai-self-study', 'lessons');
+  const historyBefore = JSON.parse(await rowsOf(fresh, 'lessonai-self-study-history', 'history'));
+  expect(historyBefore.flatMap(row => row.attempts)).toHaveLength(1);
+
+  await fresh.getByRole('button', { name: 'Học', exact: true }).click();
+  const imported = fresh.getByLabel('Học', { exact: true });
+  await expect(imported.getByText('Bước 2/2')).toBeVisible(); // reopens on the question step, where the history was left
+  await expect(imported.getByText('Cho hàm số')).toBeVisible();
+  await expect(imported.getByText('Luyện tập · Đáp án chưa xác minh')).toBeVisible();      // not counted: the server answered unknown
+  await expect(imported.getByText('Đánh giá: đáp án đã được Cổng toán kiểm chứng.')).toHaveCount(0);
+  const summary = imported.getByRole('region', { name: 'Đánh giá và Luyện tập' });
+  await expect(summary.getByText('Chưa đủ dữ liệu đánh giá')).toBeVisible();
+  await expect(summary.getByText('Luyện tập: 1 lượt làm')).toBeVisible();                    // the answer given before is kept, as practice
+  await expect(imported.getByText(/Lượt 1: Phương án B: \$\S+\$ — tự giải, chưa xem lời giải · Đúng/)).toBeVisible(); // and still says what it was marked at submission
+  await imported.getByRole('button', { name: 'Về workspace' }).click();
+
+  expect(await rowsOf(fresh, 'lessonai-self-study', 'lessons')).toBe(lessonsBefore);        // opening Learn rewrote no content, evidence or confirmation
+  const historyAfter = JSON.parse(await rowsOf(fresh, 'lessonai-self-study-history', 'history'));
+  expect(historyAfter.flatMap(row => row.attempts)).toEqual(historyBefore.flatMap(row => row.attempts));
+  await context.close();
 });

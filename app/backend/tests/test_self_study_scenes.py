@@ -491,8 +491,9 @@ def ai_quiz(distractor):
     ("Phương án A: $3x$", "proved"),          # a wrong distractor, shown as a formula: the answer keeps its machine proof
     ("Phương án A: 2x", "practice"),           # FF1/F1: the same answer in plain text cannot be read, so it is not covered: no proof
     ("Phương án A: \\(2x\\)", "blocked"),       # FF1/F1: the same answer between \\( \\) is read and proven: two right answers
-    ("Phương án A: $y'=2x$", "practice"),      # FF1/F4: a formula about another quantity never blocks and never proves
-], ids=["nhieu-sai", "chu-thuan", "ngoac-latex", "dai-luong-khac"])
+    ("Phương án A: $y''=2x$", "practice"),     # FF1/F4: a formula about another quantity never blocks and never proves
+    ("Phương án A: $y'=2x$", "blocked"),       # FF1.2: `y'=2x` IS the derivative 2x written with its name: the same answer again
+], ids=["nhieu-sai", "chu-thuan", "ngoac-latex", "dai-luong-khac", "ten-dao-ham"])
 def test_model_content_reaches_the_stored_result_with_the_question_state_the_distractors_allow(tmp_path, distractor, state):
     store = TaskStore(tmp_path / "t.sqlite3")
     service = TaskService(store)

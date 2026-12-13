@@ -7,7 +7,7 @@ import SelfStudyVisual from './SelfStudyVisual.jsx';
 import { displayableImage, LEGACY_IMAGE_LABEL } from '../../shared/storage/userImage.js';
 import MathText from '../../shared/math/MathText.jsx';
 import {
-  assessmentSummary, confirmedVersionLabel, emptyHistory, historyWriter, leaveGuard, learnScenes, learnVersion, loadHistory, moveTo, needsLeaveWarning, openHint, openSolution, proofBindsQuestion, questionHistory, resolvePosition, saveNotice, submitAttempt, visibleBlocks,
+  acceptedEvidence, assessmentSummary, confirmedVersionLabel, emptyHistory, historyWriter, leaveGuard, learnScenes, learnVersion, loadHistory, moveTo, needsLeaveWarning, openHint, openSolution, questionHistory, resolvePosition, saveNotice, submitAttempt, visibleBlocks,
 } from '../../shared/storage/selfStudyHistory.js';
 import '../workbench/workbench.css';
 import './selfStudy.css';
@@ -217,12 +217,9 @@ export default function SelfStudyLearn({ record, versionId = null, onClose }) {
           // the stored fingerprint must still describe the text on screen; an altered record is never verified
           if (await questionFingerprint(question) !== question.question_fingerprint) { setVerifyNote('Một câu có nội dung không khớp dấu vân tay đã lưu; câu đó tính là luyện tập.'); continue; }
           const { evidence } = await verifyAssessment(question);
-          // a machine proof and a teacher approval are both counted, and labelled apart; the machine's wins the label when both hold
-          const kindOf = entry => question.evidence.find(stored => stored.evidence_id === entry.evidence_id)?.kind;
-          // a machine proof counts only when what the gate proved is this question's own answer (review #70)
-          const valid = evidence.filter(entry => entry.status === 'valid').map(entry => ({ ...entry, kind: kindOf(entry) }))
-            .filter(entry => entry.kind !== 'machine_proof' || proofBindsQuestion(question, entry.statement))
-            .sort((a, b) => (a.kind === 'machine_proof' ? -1 : 0) - (b.kind === 'machine_proof' ? -1 : 0))[0];
+          // a machine proof and a teacher approval are both counted, and labelled apart; the machine's wins the label when both hold. A machine proof counts
+          // only when the server, which re-judges it against this question, answered valid (FF1.2); nothing about the maths is decided on this side.
+          const valid = acceptedEvidence(question, evidence);
           if (valid) { keys.add(`${question.question_id}:${question.question_fingerprint}`); shown[question.question_id] = valid; }
         } catch { if (alive) setVerifyNote('Chưa kiểm tra lại được bằng chứng đáp án với máy chủ; các câu đó tạm tính là luyện tập.'); }
       }

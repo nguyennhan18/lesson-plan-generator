@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from lessonai.schemas.math_spec_schema import MathClaim, MathFunction
 from lessonai.services.self_study import confirmations
 from lessonai.services.math.math_spec import verify_claim
+from lessonai.services.self_study.tasks import fingerprint
 
 
 _PROVEN = {}  # only a definite verdict is remembered; an unverified one may be a timeout, so it is asked again
@@ -70,6 +71,15 @@ def _math(text):
         text = simpler
 
 
+def _value_of(text, kind, variable):
+    """FF1.2: `y'=2x` and `f'(x)=2x` are the derivative 2x written with its name; only for a derivative, and only these two names, the gate
+    reads the right side. Every other writing (`y'(x)=…`, `y''=…`, `\\frac{dy}{dx}=…`, another letter) is returned as it was."""
+    if kind != "derivative":
+        return str(text)
+    named = re.fullmatch(rf"\s*(?:y\s*'|f\s*'\s*\(\s*{re.escape(variable)}\s*\))\s*=\s*([^=]+)", str(text))
+    return named.group(1).strip() if named else str(text)
+
+
 def _asked_words(claim):
     """The kind's words this claim can answer: an extrema list with a minimum does not answer "cực đại", one with a maximum not "cực tiểu"."""
     words = KIND_WORDS.get(claim["kind"], ())
@@ -107,7 +117,7 @@ def _prompt_problem(prompt, claim):
     return None if asks else "Đề không hỏi đúng loại mệnh đề máy kiểm."
 
 
-def binding_problem(question, claim):
+def binding_problem(question, claim, stored=False):
     """Why a claim the gate may prove is still not proof of THIS question's answer (#70), or None.
 
     Conservative on purpose: anything the server cannot match exactly leaves the question unverified (practice), never
@@ -122,10 +132,11 @@ def binding_problem(question, claim):
     if problem:
         return problem
     answer = next((option for option in question.get("options") or [] if option.get("option_id") == question.get("answer_option_id")), None)
-    formulas, _, bare = _shown(answer) if answer else ([], False, False)
-    if not bare or _math(formulas[0]) != _math(claim["expression"]):  # one delimited formula and only its own label, like a distractor
+    formulas, _, bare = _shown(answer, stored) if answer else ([], False, False)
+    expression = _math(_value_of(claim["expression"], claim["kind"], variable))
+    if not bare or _math(_value_of(formulas[0], claim["kind"], variable)) != expression:  # one delimited formula and only its own label, like a distractor
         return "Phương án đúng không hiển thị đúng biểu thức máy đã kiểm."
-    if not _reads_as_asked(_math(claim["expression"]), claim["kind"], variable):
+    if not _reads_as_asked(expression, claim["kind"], variable):
         return "Phương án đúng nói về một đại lượng khác điều Cổng toán kiểm."
     for option in question.get("options") or []:
         other = option.get("claim")
@@ -146,16 +157,17 @@ _LOOSE_MATH = re.compile(
     rf"|(?<!{_NOT_LETTER})(?:[A-Za-z]|sin|cos|tan|cot|ln|log|exp|sqrt|lim)(?!{_NOT_LETTER})")
 
 
-def _label(option_id):
-    """The option's own label at the start of its text: "Đáp án a", "Phương án A:", "A.", "a)". Only its own id, so a lone letter stays a variable."""
-    letter = re.escape(str(option_id))
+def _label(option_id, stored=False):
+    """The option's own label at the start of its text: "Đáp án a", "Phương án A:", "A.", "a)". Only its own id, so a lone letter stays a variable.
+    A stored question has lost its draft ids (they became UUIDs), so when it is re-checked (`stored`) the label is a letter A–D instead."""
+    letter = "[A-Da-d]" if stored else re.escape(str(option_id))
     return re.compile(rf"^\s*(?:(?:phương án|đáp án)\s+{letter}(?!{_NOT_LETTER})|{letter}\s*[.:)])", re.IGNORECASE)
 
 
-def _shown(option):
+def _shown(option, stored=False):
     """(formulas between delimiters, True when the rest may still hold math, True when the option is ONE formula and nothing else but its
     label). Nothing outside delimiters is read as a formula; words around one are not read either, so they may name another quantity."""
-    text = _label(option.get("option_id", "")).sub("", str(option.get("text", "")), count=1)
+    text = _label(option.get("option_id", ""), stored).sub("", str(option.get("text", "")), count=1)
     formulas = ["".join(groups) for groups in _DELIMITED.findall(text)]
     rest = _DELIMITED.sub(" ", text)
     return formulas, bool(_LOOSE_MATH.search(rest)), len(formulas) == 1 and not rest.strip(" \t\n.,;:")
@@ -178,6 +190,28 @@ def _reads_as_asked(formula, kind, variable):
     return all("=" not in piece or re.fullmatch(rf"{sides}=[^=]+", piece) for piece in formula.split(","))
 
 
+def _plain(claim):
+    """A declared claim with a derivative's name dropped (`y'=2x` -> `2x`), so the gate, the proof and the comparisons see one expression."""
+    return {**claim, "expression": _value_of(claim["expression"], claim["kind"], claim["function"].get("variable", "x"))}
+
+
+def _is_an_answer(question, option, claim):
+    """Whether a declared claim the gate proves true makes THIS option a right answer of THIS question (FF1.2): the question has no domain or
+    conditions of its own, its prompt asks exactly this claim's quantity of this claim's function (`_prompt_problem`), the claim reads as that
+    quantity for its kind, and the option shows nothing but its own label and words, or exactly the claim as one delimited formula. Anything
+    else (another question, a condition, a different shown text) is not a second answer: the claim is a hidden field, the question is what it shows."""
+    if question.get("conditions"):
+        return False
+    variable = claim["function"].get("variable", "x")
+    if _prompt_problem(unicodedata.normalize("NFC", str(question.get("prompt", ""))), claim):
+        return False
+    expression = _math(claim["expression"])
+    formulas, loose, bare = _shown(option)
+    if (formulas or loose) and not (bare and _math(_value_of(formulas[0], claim["kind"], variable)) == expression):
+        return False
+    return _reads_as_asked(expression, claim["kind"], variable)
+
+
 def assess_question(question):
     """(problem, proof) for a drafted single-choice question.
 
@@ -194,6 +228,7 @@ def assess_question(question):
     if question.get("question_kind") != "single_choice":
         return None, None
     answer, proof = question.get("answer_option_id"), None
+    question = {**question, "options": [{**option, "claim": _plain(option["claim"])} if option.get("claim") else option for option in question.get("options") or []]}
     key = next((option.get("claim") for option in question.get("options") or [] if option.get("option_id") == answer), None)
     same_subject = lambda claim: key is None or (claim["function"] == key["function"] and claim["kind"] == key["kind"])
     for option in question.get("options") or []:
@@ -208,29 +243,40 @@ def assess_question(question):
             if outcome["status"] == "verified" and binding_problem(question, claim) is None:
                 proof = {"check": {"function": claim["function"], "kind": claim["kind"], "expression": claim["expression"]},
                          "claim_hash": outcome["claim_hash"], "statement": outcome["record"]["statement"], "scope": outcome["record"]["scope"]}
-        elif outcome["status"] == "verified" and same_subject(claim) and _reads_as_asked(_math(claim["expression"]), claim["kind"], claim["function"].get("variable", "x")):
-            return DOUBLE_ANSWER, None  # true about another function, or about another quantity (`y=0`, F4), is not a second answer
+        elif outcome["status"] == "verified" and same_subject(claim) and _is_an_answer(question, option, claim):
+            return DOUBLE_ANSWER, None  # true about another function, another quantity (`y=0`, F4) or another question, is not a second answer
     if proof is None or key is None:
         return None, proof
-    for option in question.get("options") or []:  # R1/FF1: what every distractor SHOWS is tried on the answer's own function and kind, claim or not
+    verdict = _distractor_verdict(question, key)  # R1/FF1: what every distractor SHOWS is tried on the answer's own function and kind, claim or not
+    if verdict and verdict[0] == "double":
+        return DOUBLE_ANSWER, None
+    return None, None if verdict else proof
+
+
+def _distractor_verdict(question, key, stored=False):
+    """("double", reason) when a distractor shows a formula the gate proves true for the answer's function and kind (a second right answer),
+    ("withheld", reason) when what one shows cannot be judged so the proof would not cover it, None when every distractor is safe. Used when the
+    question is built and again, on the stored text, each time a stored proof is checked (FF1.2): one rule, one place."""
+    answer, withheld = question.get("answer_option_id"), None
+    for option in question.get("options") or []:
         if option.get("option_id") == answer:
             continue
-        formulas, loose, bare = _shown(option)
+        formulas, loose, bare = _shown(option, stored)
         if not formulas and not loose:  # words only: nothing to try, proof stays (W2.AC4)
             continue
         if not bare:  # math outside delimiters (F1), or words around or between formulas that may change what they say (F4): never read
-            proof = None
+            withheld = withheld or ("withheld", "Một phương án nhiễu có Toán ngoài dấu phân cách hoặc lời quanh công thức; máy không đọc được.")
             continue
-        formula = _math(formulas[0])
+        formula = _math(_value_of(formulas[0], key["kind"], key["function"].get("variable", "x")))
         if not _reads_as_asked(formula, key["kind"], key["function"].get("variable", "x")):
-            proof = None  # not the quantity the gate would check: never blocks, never proves (F4)
+            withheld = withheld or ("withheld", "Một phương án nhiễu nói về đại lượng khác điều Cổng toán kiểm.")  # never blocks, never proves (F4)
             continue
         outcome = check_claim(key["function"], key["kind"], formula)
         if outcome["status"] == "verified":
-            return DOUBLE_ANSWER, None
+            return "double", DOUBLE_ANSWER
         if outcome["status"] != "failed":  # shown but unreadable or unprovable: the proof would not cover this option
-            proof = None
-    return None, proof
+            withheld = withheld or ("withheld", "Một phương án nhiễu hiển thị công thức mà Cổng toán không kiểm được.")
+    return withheld
 
 
 def machine_proof(question_id, fingerprint, proof):
@@ -238,9 +284,32 @@ def machine_proof(question_id, fingerprint, proof):
             "issued_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "kind": "machine_proof", **proof}
 
 
+def _question_content(request):
+    """The question as a dict when the request sent it AND its fingerprint is the one in the request, else None (FF1.2).
+    A matching fingerprint only says the content is what was fingerprinted; whether the proof belongs to it is judged separately."""
+    if request.question is None:
+        return None
+    content = request.question.model_dump()
+    return content if fingerprint(content) == request.question_fingerprint else None
+
+
+def _belongs_to_question(question, check):
+    """(status, reason): whether a claim the gate proves is still proof of THIS stored question's answer, by the rules that apply now (FF1.2).
+    The same `binding_problem` and distractor rule as when the question is built; an extra right answer revokes, anything unreadable is unknown."""
+    key = {"function": check.function.model_dump(), "kind": check.kind, "expression": check.expression}
+    problem = binding_problem(question, key, stored=True)
+    if problem:
+        return "unknown", problem
+    verdict = _distractor_verdict(question, key, stored=True)
+    if verdict is None:
+        return "valid", None
+    return ("revoked" if verdict[0] == "double" else "unknown"), verdict[1]
+
+
 def verify_evidence(request):
     """valid only after the gate re-proves the claim for THIS question version; false now -> revoked; otherwise unknown."""
     items = []
+    content = _question_content(request)
     for evidence in request.evidence:
         item = {"evidence_id": evidence.evidence_id, "status": "unknown", "reason": None, "statement": None, "scope": None}
         if evidence.question_fingerprint != request.question_fingerprint:
@@ -256,6 +325,8 @@ def verify_evidence(request):
                 item["reason"] = state["reason"]
         elif evidence.check is None or evidence.claim_hash is None:
             item["reason"] = "Bằng chứng máy thiếu phép kiểm."
+        elif content is None:
+            item["reason"] = "Thiếu nội dung câu hỏi (hoặc dấu vân tay không mô tả nội dung đó) để kiểm lại bằng chứng máy."
         else:
             outcome = check_claim(evidence.check.function.model_dump(), evidence.check.kind, evidence.check.expression)
             if outcome["status"] == "failed":
@@ -264,7 +335,11 @@ def verify_evidence(request):
                 item["reason"] = outcome["reason"]
             elif outcome["claim_hash"] != evidence.claim_hash:
                 item["reason"] = "Bằng chứng không khớp mệnh đề đã kiểm."
-            else:  # what the gate itself just proved, so the screen shows the gate's words, not the stored copy
-                item.update(status="valid", statement=outcome["record"]["statement"], scope=outcome["record"]["scope"])
+            else:
+                status, reason = _belongs_to_question(content, evidence.check)
+                if status == "valid":  # what the gate itself just proved, so the screen shows the gate's words, not the stored copy
+                    item.update(status="valid", statement=outcome["record"]["statement"], scope=outcome["record"]["scope"])
+                else:
+                    item.update(status=status, reason=reason)
         items.append(item)
     return {"evidence": items}

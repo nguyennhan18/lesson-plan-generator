@@ -195,8 +195,27 @@ export function scenesTarget({ lessonId, outlineVersionId, items, sceneId = null
 export const authorizeRender = request => call('POST', `${BASE}/visuals/authorize`, request);
 export const renderVisual = request => call('POST', `${BASE}/visuals/render`, request);
 
-/** valid | revoked | unknown for each piece of evidence; only `valid` (the math gate re-proved it for THIS question version) counts. */
-export const verifyAssessment = question => call('POST', `${BASE}/assessment/verify`, { question_fingerprint: question.question_fingerprint, evidence: question.evidence });
+/**
+ * valid | revoked | unknown for each piece of evidence; only `valid` counts. The server re-proves a machine proof AND re-judges it against the question
+ * (FF1.2: the same rule that built it, kept in one place), so the request carries the question: exactly the fields its fingerprint covers.
+ * A teacher's signature is checked on its own, in a request without the question, so a question the server cannot take (too long, unreadable)
+ * never costs a teacher's approval. Without the question a machine proof is never valid (an older client).
+ */
+export async function verifyAssessment(question) {
+  const machine = (question.evidence ?? []).filter(entry => entry.kind === 'machine_proof');
+  const others = (question.evidence ?? []).filter(entry => entry.kind !== 'machine_proof');
+  const asked = [];
+  if (machine.length) {
+    asked.push({
+      question_fingerprint: question.question_fingerprint, evidence: machine,
+      question: { prompt: question.prompt, conditions: question.conditions, options: question.options ?? null, answer_option_id: question.answer_option_id ?? null, solution_steps: question.solution_steps },
+    });
+  }
+  if (others.length || !machine.length) asked.push({ question_fingerprint: question.question_fingerprint, evidence: others });
+  const answers = [];
+  for (const body of asked) answers.push(...(await call('POST', `${BASE}/assessment/verify`, body)).evidence);
+  return { evidence: answers };
+}
 
 /** Teacher confirmation: only an owner session may write it (the server refuses without one). */
 export const createConfirmation = ({ scope, lessonId, versionId, subjectId, contentFingerprint }) =>

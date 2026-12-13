@@ -3,9 +3,11 @@
 // blocked and never answered or scored, the independent parts stay learnable, and an old approval never lets an error through.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { test } from 'node:test';
+import { afterEach, test } from 'node:test';
 import { activeVersion, questionFingerprint, updateQuestion } from '../src/shared/storage/selfStudy.js';
-import { assessmentSummary, emptyHistory, learnScenes, proofBindsQuestion, submitAttempt, visibleBlocks } from '../src/shared/storage/selfStudyHistory.js';
+import { verifyAssessment } from '../src/shared/api/selfStudyApi.js';
+import * as history from '../src/shared/storage/selfStudyHistory.js';
+import { acceptedEvidence, assessmentSummary, emptyHistory, learnScenes, submitAttempt, visibleBlocks } from '../src/shared/storage/selfStudyHistory.js';
 
 const fixture = JSON.parse(readFileSync(new URL('../../backend/tests/fixtures/self_study_math_parts.json', import.meta.url), 'utf8'));
 
@@ -106,23 +108,89 @@ test('review #68: câu tương đương của một câu bị chặn vẫn hiệ
   assert.ok(visibleBlocks(scene, emptyHistory('L', 'v1')).some(block => block.kind === 'question' && block.question.question_id === 'twin'));
 });
 
-// Review #70: a machine proof is re-checked against the question when Learn counts it, so an old or imported proof whose
-// question does not ask about the proven claim never scores. Same rules as backend binding_problem, locked by the shared fixture.
-const drafted = fixture.drafts.flatMap(scene => scene.blocks.filter(block => block.kind === 'question').map(block => block.question));
-const statementOf = question => {
-  const claim = question.options.find(option => option.option_id === question.answer_option_id)?.claim;
-  return claim && { function: claim.function, kind: claim.kind, expression: claim.expression };
+// FF1.2: the server alone decides whether a stored machine proof still belongs to its question. The frontend holds no copy of that rule: it sends
+// the question, and counts a proof only when the server answers `valid`. The cases and the statuses the server must give are in the shared fixture.
+const binding = JSON.parse(readFileSync(new URL('../../backend/tests/fixtures/self_study_binding_cases.json', import.meta.url), 'utf8')).cases;
+const realFetch = globalThis.fetch;
+afterEach(() => { globalThis.fetch = realFetch; });
+
+test('FF1.2 (AC5): vân tay JS của từng câu dùng chung khớp literal do Python tính, kể cả Unicode và ký tự đặc biệt', async () => {
+  assert.ok(binding.length >= 20);
+  for (const entry of binding) assert.equal(await questionFingerprint(entry.question), entry.fingerprint, entry.name);
+});
+
+const stub = respond => {
+  const calls = [];
+  globalThis.fetch = async (url, init) => { const body = JSON.parse(init.body); calls.push({ url, body }); return new Response(JSON.stringify(respond(body)), { status: 200 }); };
+  return calls;
 };
+const asked = entry => ({ ...entry.question, question_fingerprint: entry.fingerprint, evidence: [{ evidence_id: 'm1', kind: 'machine_proof', question_id: 'q', question_fingerprint: entry.fingerprint, issued_at: 'x', check: entry.check, claim_hash: 'h' }] });
 
-test('review #70: Learn chỉ tính bằng chứng máy khi mệnh đề đã chứng minh đúng là của câu (cùng quy tắc với backend)', () => {
-  const expected = { ...fixture.expected.mismatched, [PROVEN]: 'verified' };
-  const seen = Object.fromEntries(drafted.filter(question => question.prompt in expected && statementOf(question))
-    .map(question => [question.prompt, proofBindsQuestion(question, statementOf(question)) ? 'verified' : 'practice']));
-  assert.deepEqual(seen, expected);
+test('FF1.2 (S4): verifyAssessment gửi nội dung câu đúng các trường đã tạo vân tay, và không gửi gì khác', async () => {
+  const entry = binding[0];
+  const calls = stub(body => ({ evidence: body.evidence.map(item => ({ evidence_id: item.evidence_id, status: 'valid' })) }));
+  await verifyAssessment({ ...asked(entry), hints: ['không gửi'], blocked: false, problems: [], equivalent_of: 'x' });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(Object.keys(calls[0].body).sort(), ['evidence', 'question', 'question_fingerprint']);
+  assert.deepEqual(calls[0].body.question, {
+    prompt: entry.question.prompt, conditions: entry.question.conditions, options: entry.question.options,
+    answer_option_id: entry.question.answer_option_id, solution_steps: entry.question.solution_steps,
+  });
 });
 
-test('review #70: câu cũ "Câu hỏi về …" với phương án "Phương án A–D" không được tính dù máy chứng minh lại được mệnh đề', () => {
-  const legacy = { prompt: 'Câu hỏi về Sự biến thiên', conditions: [], answer_option_id: 'b', options: ['a', 'b', 'c', 'd'].map(id => ({ option_id: id, text: `Phương án ${id.toUpperCase()}` })) };
-  assert.equal(proofBindsQuestion(legacy, { function: { variable: 'x', parameters: [], expression: 'x^2' }, kind: 'derivative', expression: '2*x' }), false);
+test('FF1.2: một câu tự luận không có phương án gửi options và đáp án là null, đúng như vân tay đã tính', async () => {
+  const open = { prompt: 'Tự luận', conditions: [], solution_steps: [], question_fingerprint: await questionFingerprint({ prompt: 'Tự luận', conditions: [], solution_steps: [] }),
+    evidence: [{ evidence_id: 'm1', kind: 'machine_proof' }] };
+  const calls = stub(() => ({ evidence: [] }));
+  await verifyAssessment(open);
+  assert.deepEqual([calls[0].body.question.options, calls[0].body.question.answer_option_id], [null, null]);
 });
 
+test('FF1.2 (xác nhận chuyên môn): chữ ký giáo viên được kiểm trong lượt riêng, không kèm nội dung câu; không lượt nào làm mất kết quả của lượt kia', async () => {
+  const entry = binding[0];
+  const question = asked(entry);
+  question.evidence.push({ evidence_id: 't1', kind: 'teacher_confirmation', signature: 's' });
+  const calls = stub(body => ({ evidence: body.evidence.map(item => ({ evidence_id: item.evidence_id, status: item.kind === 'machine_proof' ? 'unknown' : 'valid' })) }));
+  const { evidence } = await verifyAssessment(question);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls.map(call => ('question' in call.body)), [true, false]);
+  assert.deepEqual(calls.map(call => call.body.evidence.map(item => item.kind)), [['machine_proof'], ['teacher_confirmation']]);
+  assert.deepEqual(evidence.map(item => [item.evidence_id, item.status]), [['m1', 'unknown'], ['t1', 'valid']]);
+  const onlyTeacher = stub(body => ({ evidence: body.evidence.map(item => ({ evidence_id: item.evidence_id, status: 'valid' })) }));
+  await verifyAssessment({ ...question, evidence: [question.evidence[1]] });
+  assert.deepEqual([onlyTeacher.length, 'question' in onlyTeacher[0].body], [1, false]);
+});
+
+const stored = (...kinds) => ({ question_id: 'q', question_fingerprint: 'f', evidence: kinds.map((kind, at) => ({ evidence_id: `e${at}`, kind })) });
+const answered = (question, ...statuses) => acceptedEvidence(question, statuses.map((status, at) => ({ evidence_id: `e${at}`, status, statement: { n: at } })));
+
+test('FF1.2 (S5): Learn chỉ tính bằng chứng khi máy chủ trả valid cho đúng bằng chứng đã lưu', () => {
+  const question = stored('machine_proof');
+  assert.equal(answered(question, 'valid')?.kind, 'machine_proof');
+  for (const status of ['unknown', 'revoked']) assert.equal(answered(question, status), undefined);
+  assert.equal(acceptedEvidence(question, []), undefined);
+  assert.equal(acceptedEvidence(question, [{ evidence_id: 'khong-co-trong-ban-luu', status: 'valid' }]), undefined, 'một bằng chứng máy chủ trả mà câu không có thì không được tính');
+});
+
+test('FF1.2 (S5): giáo viên duyệt vẫn tính khi bằng chứng máy không còn hiệu lực; nhãn máy thắng khi cả hai còn', () => {
+  const question = stored('machine_proof', 'teacher_confirmation');
+  assert.equal(answered(question, 'unknown', 'valid').kind, 'teacher_confirmation');
+  assert.equal(answered(question, 'revoked', 'valid').kind, 'teacher_confirmation');
+  assert.equal(answered(question, 'valid', 'valid').kind, 'machine_proof');
+  assert.equal(answered(question, 'unknown', 'unknown'), undefined);
+});
+
+test('FF1.2 (AC4): chọn bằng chứng không sửa câu, bằng chứng đã lưu hay lịch sử học', () => {
+  const question = stored('machine_proof', 'teacher_confirmation');
+  const before = structuredClone(question);
+  const past = { ...emptyHistory('L', 'v'), attempts: [{ attempt_id: 'a', assessment_at_submission: 'correct' }] };
+  const pastBefore = structuredClone(past);
+  answered(question, 'unknown', 'valid');
+  assert.deepEqual(question, before);
+  assert.deepEqual(past, pastBefore);
+});
+
+test('FF1.2 (AC1): frontend không còn bản sao quy tắc gắn bằng chứng với đề', () => {
+  assert.equal('proofBindsQuestion' in history, false);
+  assert.equal('KIND_WORDS' in history, false);
+});

@@ -1,11 +1,15 @@
 """T08 (#70): a multiple-choice answer counts as verified only when the math gate proves it. No live model."""
+import json
 import uuid
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from lessonai.main import create_app
+from lessonai.services.self_study.assessment import check_claim
 from lessonai.services.self_study.scenes import build_scenes, gate_scene
+from lessonai.services.self_study.tasks import fingerprint
 
 FN = {"variable": "x", "parameters": [], "expression": "x^2"}
 STEP = {"item_id": "i1", "input_fingerprint": "f" * 64}
@@ -218,16 +222,28 @@ def proof():
     return question["question_fingerprint"], question["evidence"][0]
 
 
-def verify(client, fingerprint, evidence):
-    reply = client.post(URL, json={"question_fingerprint": fingerprint, "evidence": evidence})
+def verify(client, fingerprint, evidence, question=None):
+    body = {"question_fingerprint": fingerprint, "evidence": evidence, **({"question": question} if question is not None else {})}
+    reply = client.post(URL, json=body)
     assert reply.status_code == 200, reply.text
     return {item["evidence_id"]: item["status"] for item in reply.json()["evidence"]}
 
 
+def content_of(question):
+    """What the client sends about a stored question: exactly the fields its fingerprint covers (FF1.2)."""
+    return {key: question.get(key) for key in ("prompt", "conditions", "options", "answer_option_id", "solution_steps")}
+
+
+def stored(block=None):
+    """(question_fingerprint, machine_proof, content) of a server-built question, as Learn holds it."""
+    question = built(block or quiz(claim("2*x")))["blocks"][0]["question"]
+    return question["question_fingerprint"], question["evidence"][0], content_of(question)
+
+
 def test_api_returns_valid_only_after_rerunning_the_math_gate(client):
-    fingerprint, evidence = proof()
-    assert verify(client, fingerprint, [evidence]) == {evidence["evidence_id"]: "valid"}
-    shown = client.post(URL, json={"question_fingerprint": fingerprint, "evidence": [{**evidence, "scope": "tự bịa"}]}).json()["evidence"][0]
+    fingerprint, evidence, content = stored()
+    assert verify(client, fingerprint, [evidence], content) == {evidence["evidence_id"]: "valid"}
+    shown = client.post(URL, json={"question_fingerprint": fingerprint, "question": content, "evidence": [{**evidence, "scope": "tự bịa"}]}).json()["evidence"][0]
     assert shown["scope"] != "tự bịa" and shown["statement"]["expression"] == "2*x"  # the screen gets the gate's words, not the stored copy
 
 
@@ -255,11 +271,11 @@ def test_api_rejects_evidence_for_another_version_of_the_question(client):
 
 
 def test_api_does_not_trust_a_forged_or_now_false_claim(client):
-    fingerprint, evidence = proof()
+    fingerprint, evidence, content = stored()
     forged = {**evidence, "check": {**evidence["check"], "expression": "3*x"}}
-    assert verify(client, fingerprint, [forged]) == {evidence["evidence_id"]: "revoked"}  # the gate now says it is false
+    assert verify(client, fingerprint, [forged], content) == {evidence["evidence_id"]: "revoked"}  # the gate now says it is false
     tampered = {**evidence, "claim_hash": "2" * 64}
-    assert verify(client, fingerprint, [tampered]) == {evidence["evidence_id"]: "unknown"}
+    assert verify(client, fingerprint, [tampered], content) == {evidence["evidence_id"]: "unknown"}
 
 
 def test_api_cannot_confirm_a_teacher_record_yet(client):
@@ -345,7 +361,7 @@ def test_a_bare_formula_naming_the_variable_itself_is_the_same_answer_and_blocks
 # and distractors about ANOTHER quantity that has the same value (shown bare with its own name, or inside words).
 KINDS = {
     "derivative": dict(quiz=("x^2", "derivative", "Đạo hàm của $x^2$ là", "2x"), same="$x+x$", wrong="$x^2$",
-                       other=["$y'=2x$", "Nguyên hàm của hàm khác bằng $2x$"]),
+                       other=["$y''=2x$", "Nguyên hàm của hàm khác bằng $2x$"]),
     "stationary_points": dict(quiz=("x^2-2x+1", "stationary_points", "Điểm dừng của hàm số $y=x^2-2x+1$ là", "1"), same="$x=1$", wrong="$-1$",
                               other=["$y=0$", "Nghiệm của phương trình $f(x)=0$ là $1$"]),  # the root is also 1, the minimum value is 0
     "real_roots": dict(quiz=("x^2-1", "real_roots", "Các nghiệm thực của $f(x)=x^2-1$ là", "-1, 1"), same="$1, -1$", wrong="$1$",
@@ -475,7 +491,7 @@ def test_asymptotes_and_derivative_sign_judge_a_bare_distractor_the_way_the_gate
     assert len(evidence_of(built(kind_quiz(*ANSWER_KINDS[kind]["quiz"], ANSWER_KINDS[kind]["valid"][0], [wrong])))) == 1
 
 
-@pytest.mark.parametrize("kind, shown", [("derivative", "$y'=2x$"), ("derivative", "$x=2x$"), ("extrema", "$x=-1$"), ("derivative_sign", "$x=0$")])
+@pytest.mark.parametrize("kind, shown", [("derivative", "$y''=2x$"), ("derivative", "$x=2x$"), ("extrema", "$x=-1$"), ("derivative_sign", "$x=0$")])
 def test_a_relation_in_a_kind_that_reads_one_expression_never_proves_or_blocks(kind, shown):
     kept_for_practice(built(kind_quiz(*ANSWER_KINDS[kind]["quiz"], ANSWER_KINDS[kind]["valid"][0] if isinstance(ANSWER_KINDS[kind]["valid"][0], str) else "x+x", [shown])))
 
@@ -559,7 +575,7 @@ def test_a_declared_distractor_claim_naming_the_asked_quantity_is_a_second_answe
 
 
 @pytest.mark.parametrize("kind, answer, prompt", [
-    ("derivative", "y'=2x", "Đạo hàm của hàm số $y=x^2$ là"), ("extrema", "x=-1", "Các điểm cực trị của hàm số $y=x^3-3x$ là"),
+    ("derivative", "y''=2x", "Đạo hàm của hàm số $y=x^2$ là"), ("extrema", "x=-1", "Các điểm cực trị của hàm số $y=x^3-3x$ là"),
     ("derivative_sign", "x=0", "Xét dấu đạo hàm của hàm số $y=x^2$"),
 ])
 def test_binding_alone_refuses_a_relation_where_the_kind_reads_one_expression(kind, answer, prompt):  # not left to the gate's parser
@@ -572,3 +588,190 @@ def test_binding_alone_refuses_a_relation_where_the_kind_reads_one_expression(ki
 def test_an_answer_naming_another_quantity_whose_value_the_gate_proves_wrong_is_still_blocked(shown):  # approved order: the gate first
     question = blocked_question(built(kind_answer("stationary_points", shown)))
     assert "sai" in question["problems"][0]
+
+
+# ---- FF1.2: the server alone decides whether a stored machine proof still belongs to its question (S1, S2) ----
+
+def test_a_machine_proof_is_valid_only_with_the_question_it_was_issued_for(client):
+    fingerprint, evidence, content = stored()
+    key = evidence["evidence_id"]
+    assert verify(client, fingerprint, [evidence]) == {key: "unknown"}  # an older client sends no question: nothing to check it against
+    assert verify(client, fingerprint, [evidence], content) == {key: "valid"}
+
+
+def test_a_fingerprint_that_does_not_describe_the_sent_content_is_never_valid(client):
+    fingerprint, evidence, content = stored()
+    edited = {**content, "solution_steps": ["Lời giải khác"]}
+    assert verify(client, fingerprint, [evidence], edited) == {evidence["evidence_id"]: "unknown"}
+
+
+# Stored machine proofs and their questions, shared with the frontend test (S4): the server alone judges them, whatever rule issued them.
+BINDING_CASES = json.loads((Path(__file__).parent / "fixtures" / "self_study_binding_cases.json").read_text(encoding="utf-8"))["cases"]
+
+
+def stored_proof(case):
+    check = case["check"]
+    outcome = check_claim(check["function"], check["kind"], check["expression"])
+    assert outcome["status"] == "verified", "the stored proof must be one the gate itself still proves"
+    return {"evidence_id": "e-" + case["name"], "question_id": "q-" + case["name"], "question_fingerprint": case["fingerprint"],
+            "issued_at": "2026-12-03T00:00:00Z", "kind": "machine_proof", "check": check, "claim_hash": outcome["claim_hash"]}
+
+
+@pytest.mark.parametrize("case", BINDING_CASES, ids=lambda case: case["name"])
+def test_the_server_rejudges_a_stored_machine_proof_against_its_own_question(client, case):
+    question = case["question"]
+    assert fingerprint(content_of(question)) == case["fingerprint"], "the literal fingerprint is what the frontend must also compute"
+    evidence = stored_proof(case)
+    assert verify(client, case["fingerprint"], [evidence], content_of(question)) == {evidence["evidence_id"]: case["expected"]}
+
+
+# The question the client sends obeys the limits of the Cảnh draft (prompt 2000, 8 conditions, 12 solution steps, 4 options of 40 / 500) and nothing more.
+OVER_LIMIT = {
+    "prompt quá dài": lambda q: {**q, "prompt": "x" * 2001},
+    "prompt rỗng": lambda q: {**q, "prompt": ""},
+    "quá 8 điều kiện": lambda q: {**q, "conditions": ["$x>0$"] * 9},
+    "quá 12 bước giải": lambda q: {**q, "solution_steps": ["bước"] * 13},
+    "quá 4 phương án": lambda q: {**q, "options": q["options"] + [{"option_id": "e", "text": "$1$"}]},
+    "phương án quá dài": lambda q: {**q, "options": [{**q["options"][0], "text": "x" * 501}, *q["options"][1:]]},
+    "mã phương án quá dài": lambda q: {**q, "options": [{**q["options"][0], "option_id": "i" * 41}, *q["options"][1:]]},
+    "mã đáp án quá dài": lambda q: {**q, "answer_option_id": "i" * 41},
+    "trường lạ": lambda q: {**q, "hints": ["gợi ý"]},
+    "phương án mang claim": lambda q: {**q, "options": [{**q["options"][0], "claim": {"kind": "derivative"}}, *q["options"][1:]]},
+    "thiếu điều kiện": lambda q: {key: value for key, value in q.items() if key != "conditions"},
+    "thiếu lời giải": lambda q: {key: value for key, value in q.items() if key != "solution_steps"},
+}
+
+
+@pytest.mark.parametrize("name", OVER_LIMIT)
+def test_the_question_sent_to_be_rechecked_keeps_the_limits_of_the_scene_draft(client, name):
+    fingerprint_, evidence, content = stored()
+    reply = client.post(URL, json={"question_fingerprint": fingerprint_, "evidence": [evidence], "question": OVER_LIMIT[name](content)})
+    assert reply.status_code == 422, reply.text
+
+
+def test_the_question_at_every_limit_is_still_accepted(client):
+    fingerprint_, evidence, content = stored()
+    edge = {**content, "prompt": content["prompt"] + "y" * (2000 - len(content["prompt"])), "conditions": ["$x>0$"] * 8, "solution_steps": ["bước"] * 12}
+    reply = client.post(URL, json={"question_fingerprint": fingerprint(edge), "evidence": [evidence], "question": edge})
+    assert reply.status_code == 200, reply.text
+    assert reply.json()["evidence"][0]["status"] == "unknown"  # at the limit, but its own fingerprint is not the proof's
+
+
+def test_a_teacher_record_never_needs_the_question(client):
+    fingerprint_, evidence, content = stored()
+    teacher = {"evidence_id": "t1", "question_id": evidence["question_id"], "question_fingerprint": fingerprint_,
+               "issued_at": evidence["issued_at"], "kind": "teacher_confirmation", "signer_key_id": "k", "signature": "s"}
+    with_question = client.post(URL, json={"question_fingerprint": fingerprint_, "evidence": [teacher], "question": content}).json()["evidence"][0]
+    without = client.post(URL, json={"question_fingerprint": fingerprint_, "evidence": [teacher]}).json()["evidence"][0]
+    assert with_question == without  # the signature check alone decides; the question is not read for it
+
+
+# ---- FF1.2: `y'=2x` and `f'(x)=2x` are the derivative 2x written with its name (derivative only; nothing else of the notation is added) ----
+
+def proof_of(scene):
+    question = scene["blocks"][0]["question"]
+    assert scene["status"] == "ready" and not question.get("blocked"), question.get("problems")
+    return question["evidence"][0] if question["evidence"] else None
+
+
+@pytest.mark.parametrize("shown, declared", [("y'=2x", "y'=2x"), ("f'(x)=2x", "f'(x)=2x"), ("y' = 2x", "y' = 2x"), ("y'=2x", "2*x"), ("2x", "y'=2x"), ("f'(x)=2x", "y'=2x")])
+def test_a_derivative_written_with_its_name_gets_machine_proof_for_the_value_the_gate_checks(shown, declared):
+    block = quiz(claim(declared))
+    next(o for o in block["question"]["options"] if o["option_id"] == "b")["text"] = f"${shown}$"
+    proof = proof_of(built(block))
+    assert proof and proof["check"]["expression"].replace(" ", "").replace("*", "") == "2x"  # the gate gets the right side only
+
+
+@pytest.mark.parametrize("declared", ["y'=3x", "f'(x)=3x"])
+def test_a_derivative_with_its_name_that_the_gate_proves_false_is_still_blocked(declared):
+    question = blocked_question(built(quiz(claim(declared))))
+    assert "sai" in question["problems"][0]
+
+
+@pytest.mark.parametrize("shown, expected", [("y'=x", "kept"), ("f'(x)=x", "kept"), ("y'=2x", "blocked"), ("f'(x)=2x", "blocked"), ("y' = 2 x", "blocked")])
+def test_a_distractor_showing_the_derivative_with_its_name_is_judged_by_its_value(shown, expected):
+    scene = built(with_shown({"a": shown}))
+    if expected == "kept":
+        assert proof_of(scene)
+    else:
+        assert "nhiều hơn một" in blocked_question(scene)["problems"][0]
+
+
+@pytest.mark.parametrize("declared", ["y'=2x", "f'(x)=2x"])
+def test_a_declared_distractor_claim_with_its_name_that_is_true_is_a_second_answer(declared):
+    assert "nhiều hơn một" in blocked_question(built(quiz(claim("2*x"), {"a": claim(declared)})))["problems"][0]
+
+
+@pytest.mark.parametrize("shown", ["y''=2", "y'(x)=2x", "\\frac{dy}{dx}=2x", "y^{\\prime}=2x", "Y'=2x", "y'=2x, y''=2", "g'(x)=2x"])
+def test_other_ways_of_writing_a_derivative_keep_today_s_reading_and_are_never_proof(shown):
+    block = quiz(claim("2*x"))
+    next(o for o in block["question"]["options"] if o["option_id"] == "b")["text"] = f"${shown}$"
+    assert proof_of(built(block)) is None  # practice, not blocked: the answer does not show the proven expression
+
+
+@pytest.mark.parametrize("declared", ["y''=2", "y'(x)=2x", "\\frac{dy}{dx}=2x"])
+def test_an_unsupported_notation_declared_as_the_claim_is_still_unreadable(declared):
+    assert "không hợp lệ" in blocked_question(built(quiz(claim(declared))))["problems"][0]
+
+
+def test_the_name_is_dropped_only_for_a_derivative():
+    block = kind_quiz(*STATIONARY, "y'=0", ["$1$"])  # the quantity is the stationary point: `y'=0` is a relation, not its value
+    assert proof_of(built(block)) is None
+
+
+# ---- FF1.2: a declared distractor claim blocks only when the question, claim, function, conditions and shown text agree it is an answer ----
+
+ROOTS = {"variable": "x", "parameters": [], "expression": "x^2-1"}
+ROOTS_CLAIM = {"function": ROOTS, "kind": "real_roots", "expression": "-1, 1"}
+
+
+def roots_quiz(prompt, distractor_text="$-1, 1$", distractor_claim=ROOTS_CLAIM, conditions=None, answer_claim=None, answer_text="$0$"):
+    """The answer (b) shows `answer_text`; option a is a distractor that DECLARES a claim the gate proves true (the roots of x^2-1)."""
+    texts = {"a": distractor_text, "b": answer_text, "c": "$1$", "d": "$2$"}
+    options = [{"option_id": c, "text": texts[c], **({"claim": distractor_claim} if c == "a" else {"claim": answer_claim} if c == "b" and answer_claim else {})} for c in "abcd"]
+    return {"kind": "question", "question": {"question_kind": "single_choice", "prompt": prompt, "conditions": conditions or [], "hints": [],
+                                             "solution_steps": ["Lập luận"], "options": options, "answer_option_id": "b"}}
+
+
+ROOTS_ASKED = "Cho hàm số $y=x^2-1$. Nghiệm của hàm số là"
+
+
+@pytest.mark.parametrize("prompt", ["Cho hàm số $y=x^2-1$. Tổng các nghiệm của hàm số là", "Cho hàm số $y=x^2-1$. Số nghiệm của hàm số là",
+                                    "Cho hàm số $y=x^2-1$. Tích các nghiệm của hàm số là", "Cho hàm số $y=x^2-1$. Nghiệm dương của hàm số là"])
+def test_a_true_distractor_claim_does_not_block_a_question_that_asks_another_quantity(prompt):  # the probe: "Tổng các nghiệm" with distractor `-1, 1`
+    kept_for_practice(built(roots_quiz(prompt)))
+
+
+def test_a_true_distractor_claim_still_blocks_when_the_question_asks_exactly_that_quantity():
+    question = blocked_question(built(roots_quiz(ROOTS_ASKED)))
+    assert "nhiều hơn một" in question["problems"][0]
+
+
+def test_a_true_distractor_claim_does_not_block_a_question_with_its_own_domain_or_conditions():
+    kept_for_practice(built(roots_quiz(ROOTS_ASKED, conditions=["$x>0$"])))
+
+
+def test_a_true_distractor_claim_about_another_function_than_the_prompt_does_not_block():
+    kept_for_practice(built(roots_quiz("Cho hàm số $y=x^2+1$. Nghiệm của hàm số là")))
+
+
+@pytest.mark.parametrize("shown", ["$5$", "Tập nghiệm là $-1, 1$", "$-1, 1$ hoặc không có", "-1, 1"])
+def test_a_true_distractor_claim_does_not_block_when_the_option_shows_something_else_than_its_claim(shown):
+    kept_for_practice(built(roots_quiz(ROOTS_ASKED, distractor_text=shown)))
+
+
+@pytest.mark.parametrize("shown", ["Không có", "Phương án A", "$-1,1$", "$-1, 1$"])
+def test_a_true_distractor_claim_blocks_when_the_option_shows_nothing_or_exactly_its_claim(shown):
+    assert "nhiều hơn một" in blocked_question(built(roots_quiz(ROOTS_ASKED, distractor_text=shown)))["problems"][0]
+
+
+def test_the_prompt_of_a_declared_distractor_claim_is_read_in_either_unicode_form():  # NFD "Nghiệm" asks the same as NFC
+    import unicodedata
+    question = blocked_question(built(roots_quiz(unicodedata.normalize("NFD", ROOTS_ASKED))))
+    assert "nhiều hơn một" in question["problems"][0]
+
+
+def test_a_request_without_the_question_is_unknown_not_an_error(client):  # an older client
+    fingerprint_, evidence, _ = stored()
+    reply = client.post(URL, json={"question_fingerprint": fingerprint_, "evidence": [evidence]})
+    assert reply.status_code == 200 and reply.json()["evidence"][0]["status"] == "unknown"

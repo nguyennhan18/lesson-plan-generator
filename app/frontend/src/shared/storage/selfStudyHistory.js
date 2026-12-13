@@ -5,46 +5,16 @@
  * never mixed with the current one. Events and attempts are append-only and merged by id on save, so two
  * tabs add to the log instead of one overwriting the other.
  */
-// What the prompt must say for a claim of this kind to be the question's own claim; same table as backend assessment.KIND_WORDS.
-const KIND_WORDS = {
-  derivative: ['đạo hàm'], real_roots: ['nghiệm'], stationary_points: ['điểm dừng'],
-  derivative_sign: ['xét dấu', 'dấu của đạo hàm', 'đồng biến', 'nghịch biến'], extrema: ['cực trị', 'cực đại', 'cực tiểu'],
-  exclusions: ['tập xác định', 'không xác định'], asymptotes: ['tiệm cận'],
-};
-
-/** One way of writing a formula, the same normalisation as backend assessment._math. */
-function mathForm(text) {
-  let form = String(text).replace(/\\(cdot|times)/g, '*').replaceAll('\\left', '').replaceAll('\\right', '');
-  form = form.replaceAll('{', '(').replaceAll('}', ')').replace(/\s+/g, '').replace(/(?<=[0-9A-Za-z)])\*(?=[A-Za-z(])/g, '');
-  for (;;) {
-    const simpler = form.replace(/\(([A-Za-z0-9.]+)\)/g, '$1');
-    if (simpler === form) return form;
-    form = simpler;
-  }
-}
-
-const dollarParts = text => [...String(text).matchAll(/\$([^$]+)\$/g)].map(match => match[1]);
-const sameFunction = (a, b) => a?.expression === b?.expression && (a?.variable ?? 'x') === (b?.variable ?? 'x') && JSON.stringify(a?.parameters ?? []) === JSON.stringify(b?.parameters ?? []);
-
 /**
- * Whether the statement the gate just proved is THIS question's own answer (review of #70), so an old or imported proof
- * for a question that asks something else never scores. Mirrors backend `binding_problem`: no own domain or conditions,
- * the prompt writes the function in $…$ and names the kind, the answer option shows exactly the proven expression, and
- * every option claim is about the same function and kind.
+ * The evidence Learn counts for one question (FF1.2): only what the server answered `valid` for the evidence the question really holds, a machine
+ * proof first when both hold. Nothing is decided here about maths: whether a machine proof still belongs to its question is the server's rule alone
+ * (`POST /assessment/verify`), so there is no second copy of it to drift. Pure: the question, its stored evidence and the history are not touched.
  */
-export function proofBindsQuestion(question, statement) {
-  if (!statement?.function || question.conditions?.length) return false;
-  const { function: fn, kind, expression } = statement;
-  const variable = fn.variable ?? 'x';
-  const forms = new Set([fn.expression, `f(${variable})=${fn.expression}`, `y=${fn.expression}`].map(mathForm));
-  const prompt = String(question.prompt ?? '');
-  if (!dollarParts(prompt).some(part => forms.has(mathForm(part)))) return false;
-  if (!(KIND_WORDS[kind] ?? []).some(word => prompt.toLowerCase().includes(word))) return false;
-  const options = question.options ?? [];
-  const answer = options.find(option => option.option_id === question.answer_option_id);
-  const shown = answer && (dollarParts(answer.text ?? '').length ? dollarParts(answer.text) : [answer.text ?? '']).map(mathForm);
-  if (!shown || shown.length !== 1 || shown[0] !== mathForm(expression)) return false;
-  return options.every(option => !option.claim || (sameFunction(option.claim.function, fn) && option.claim.kind === kind));
+export function acceptedEvidence(question, statuses) {
+  const kindOf = new Map((question.evidence ?? []).map(entry => [entry.evidence_id, entry.kind]));
+  return (statuses ?? []).filter(entry => entry.status === 'valid' && kindOf.has(entry.evidence_id))
+    .map(entry => ({ ...entry, kind: kindOf.get(entry.evidence_id) }))
+    .sort((a, b) => (a.kind === 'machine_proof' ? -1 : 0) - (b.kind === 'machine_proof' ? -1 : 0))[0];
 }
 
 const DB_NAME = 'lessonai-self-study-history';

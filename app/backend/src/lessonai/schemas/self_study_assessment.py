@@ -32,9 +32,25 @@ class Evidence(Strict):
     signature: str | None = Field(default=None, max_length=2000)
 
 
+class QuestionOptionContent(Strict):
+    option_id: str = Field(min_length=1, max_length=40)
+    text: str = Field(min_length=1, max_length=500)
+
+
+class QuestionContent(Strict):
+    """The question as Learn holds it: exactly the fields its fingerprint covers, with the limits of the Cảnh draft (FF1.2)."""
+    prompt: str = Field(min_length=1, max_length=2000)
+    conditions: list[str] = Field(max_length=8)
+    options: list[QuestionOptionContent] | None = Field(default=None, max_length=4)
+    answer_option_id: str | None = Field(default=None, max_length=40)
+    solution_steps: list[str] = Field(max_length=12)
+
+
 class VerifyRequest(Strict):
     question_fingerprint: str = Field(min_length=1, max_length=100)
     evidence: list[Evidence] = Field(max_length=10)
+    # Needed to re-check a machine proof against its question; teacher confirmations never use it. A request without it never gets `valid` for a machine proof.
+    question: QuestionContent | None = None
 
 
 class EvidenceStatus(Strict):
