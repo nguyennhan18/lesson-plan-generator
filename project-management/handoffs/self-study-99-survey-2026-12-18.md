@@ -1,5 +1,7 @@
 # Khảo sát #99: chi phí kiểm lại bằng chứng máy, phương án tối ưu nhỏ nhất (2026-12-18)
 
+> **Trạng thái (cập nhật 2026-12-18):** chủ dự án đã duyệt phương án B (`forkserver` nạp sẵn SymPy, chỉ `math.*`) với bảy quyết định (mặc định `spawn`, bật bằng `LESSONAI_JOB_START`, không khởi động trước, không gom lượt, dự phòng `spawn` chỉ khi không khởi tạo được). Đã triển khai và đo: [self-study-99-forkserver-2026-12-18.md](self-study-99-forkserver-2026-12-18.md). Phần dưới giữ nguyên như lúc khảo sát; chỗ khác với bản triển khai: mặc định là `spawn` (không còn `auto`), không khởi động trước server.
+
 Nhánh `feature/self-study-mvp`, HEAD lúc đo `82a47b6`, chưa push. **Phiên này chỉ khảo sát và đề xuất: không sửa mã sản phẩm, không đổi test, không đổi quy tắc kiểm chứng, phân loại câu hỏi hay phạm vi Toán.** Mọi bản thử nằm trong `reports/self-study-99-survey-2026-12-18/` (git-ignored, đường dẫn mới theo AGENTS §9). Không gọi LLM thật, không subagent, không worktree, không dependency.
 
 Máy đo: macOS, Python 3.13.7, load average 8–13 suốt phiên (máy đang bận). Số tuyệt đối thiên cao; so sánh chỉ có nghĩa khi đo cạnh nhau trong cùng một lượt (E2).
