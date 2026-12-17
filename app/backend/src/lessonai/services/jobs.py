@@ -1,7 +1,12 @@
 """Bounded, killable jobs. Importing this module never starts a process."""
+import atexit
+import logging
 import multiprocessing as mp
+import os
 import threading
 import time
+
+_log = logging.getLogger(__name__)
 
 
 class JobError(ValueError):
@@ -32,13 +37,136 @@ def _entry(connection, operation, payload):
         connection.close()
 
 
+def _stop(process):
+    """Best effort: end a worker nobody is waiting for any more."""
+    process.terminate()
+    process.join(timeout=0.5)
+    if process.is_alive():
+        process.kill()
+        process.join(timeout=0.5)
+    if not process.is_alive():
+        process.close()
+
+
+_starting = set()  # helper threads still inside a forkserver start
+_starting_lock = threading.Lock()
+
+
+def _settle_starts(patience=2.0):
+    """Exit hook: let the starts in flight finish, for a bounded time. A job that gave up on the server leaves its start running in a helper thread;
+    if the interpreter leaves now, that thread stops half-way, the server's worker waits for data nobody writes and holds multiprocessing's resource
+    tracker open, and finalization never ends. (On macOS the first start takes the server's whole preload, because sending the file descriptors
+    waits for the server to acknowledge them.)"""
+    end = time.monotonic() + patience
+    with _starting_lock:
+        helpers = list(_starting)
+    for helper in helpers:
+        helper.join(max(0.0, end - time.monotonic()))
+
+
+atexit.register(_settle_starts)
+
+
+def _start_by(process, deadline, ends):
+    """`process.start()` for a forkserver worker, never past the job's deadline. It waits for the server to answer (the first time that
+    includes the server's own imports) and cannot be interrupted, so it runs in a helper thread. Giving up hands `ends` (the pipe) to the
+    helper, which closes it, and stops a worker that turns up later: closing the pipe here could hand the server a reused file descriptor."""
+    gate = threading.Lock()
+    state = {}
+
+    def start():
+        with _starting_lock:
+            _starting.add(threading.current_thread())
+        try:
+            failure = None
+            try:
+                process.start()
+            except BaseException as error:  # the caller gets it, unless it has given up
+                failure = error
+            with gate:
+                state["done"], state["failure"] = True, failure
+                gave_up = state.get("gave_up", False)
+            if gave_up:
+                if failure is None:
+                    _stop(process)
+                for connection in ends:
+                    connection.close()
+        finally:
+            with _starting_lock:
+                _starting.discard(threading.current_thread())
+
+    helper = threading.Thread(target=start, name="job-start", daemon=True)
+    helper.start()
+    helper.join(max(0.0, deadline - time.monotonic()))
+    with gate:
+        if not state.get("done"):
+            state["gave_up"] = True
+            raise JobError("job_timeout", "Tác vụ vượt thời hạn; chưa thể kiểm chứng")
+        failure = state["failure"]
+    if failure is not None:
+        raise failure
+
+
+START_ENV = "LESSONAI_JOB_START"  # "spawn" (the default) or "forkserver"
+# What the forkserver imports once, so a math job starts with it already loaded instead of paying ~0.3 s to import it itself (#99).
+_PRELOAD = ["lessonai.services.math.math_worker", "sympy"]
+
+
+def _forkserver_for(start):
+    """The forkserver context math jobs should use, or None when every job spawns. `start` beats LESSONAI_JOB_START; spawn is the default."""
+    chosen = (os.environ.get(START_ENV, "") if start is None else start).strip().lower() or "spawn"
+    if chosen == "spawn":
+        return None
+    if chosen != "forkserver":
+        _log.warning("%s=%r is neither 'spawn' nor 'forkserver'; jobs use spawn", START_ENV, chosen)
+        return None
+    if "forkserver" not in mp.get_all_start_methods():
+        _log.warning("The forkserver start method is not available on this platform; jobs use spawn")
+        return None
+    context = mp.get_context("forkserver")
+    context.set_forkserver_preload(_PRELOAD)
+    return context
+
+
 class JobRunner:
-    def __init__(self, concurrency=2, capacity=10):
+    def __init__(self, concurrency=2, capacity=10, start=None):
         self._slots = threading.BoundedSemaphore(concurrency)
         self._capacity = threading.BoundedSemaphore(capacity)
         self._lock = threading.RLock()
         self._processes = set()
         self._closed = False
+        self._forkserver = _forkserver_for(start)
+
+    @staticmethod
+    def _start(context, operation, payload, deadline, by_deadline):
+        parent, child = context.Pipe(duplex=False)
+        process = context.Process(target=_entry, args=(child, operation, payload), daemon=True)
+        try:
+            if by_deadline:
+                _start_by(process, deadline, (parent, child))
+            else:
+                process.start()
+        except JobError:
+            raise  # gave up on the server at the deadline: the helper thread still owns the pipe and closes it
+        except BaseException:
+            parent.close()
+            child.close()
+            raise
+        return process, parent, child
+
+    def _launch(self, operation, payload, deadline):
+        """Start the worker for one job: (process, our end of its pipe, its end). Math jobs fork from the server when there is one; every other job,
+        and a job the server could not start, spawns. A server that does not answer by the deadline is a timeout, not a reason to spawn: the job's
+        time is spent. A job that started and then timed out or crashed is never started again."""
+        if self._forkserver is not None and operation.startswith("math."):
+            try:
+                return self._start(self._forkserver, operation, payload, deadline, True)
+            except JobError:
+                raise
+            except Exception as error:  # the server could not start the worker: nothing ran
+                _log.warning("The forkserver could not start a job (%s: %s); jobs use spawn from now on", type(error).__name__, error)
+                self._forkserver = None
+        return self._start(mp.get_context("spawn"), operation, payload, deadline, False)
 
     def run(self, operation, payload, *, timeout=5, wait_timeout=1):
         deadline = time.monotonic() + timeout
@@ -50,13 +178,10 @@ class JobRunner:
             acquired = self._slots.acquire(timeout=min(wait_timeout, timeout))
             if not acquired:
                 raise JobError("job_busy", "Các tác vụ đang bận, vui lòng thử lại")
-            context = mp.get_context("spawn")
-            parent, child = context.Pipe(duplex=False)
-            process = context.Process(target=_entry, args=(child, operation, payload), daemon=True)
             with self._lock:
                 if self._closed:
                     raise JobError("job_unavailable", "Bộ xử lý đã dừng")
-                process.start()
+                process, parent, child = self._launch(operation, payload, deadline)
                 self._processes.add(process)
             child.close()
             if not parent.poll(max(0, deadline - time.monotonic())):
