@@ -1,12 +1,12 @@
 # Bàn giao Focused Fix sau FF2: đo hiệu năng kiểm lại bằng chứng (#99), thiết kế #98 (2026-12-18)
 
-Nhánh `feature/self-study-mvp`, chưa push. HEAD trước phiên là `93267f1` (FF2 xong). Phiên này **chưa đổi mã sản phẩm hay test**; kết quả gồm nhãn trên GitHub, bản đo #99 và thiết kế #98 chờ duyệt.
+Nhánh `feature/self-study-mvp`, chưa push. HEAD trước phiên là `93267f1` (FF2 xong). Phiên này gồm: nhãn #98 trên GitHub, bản đo #99 (commit `ce76a8d`), và triển khai #98 sau khi chủ dự án duyệt thiết kế (commit mã và commit tài liệu kế tiếp).
 
 ## 1. Phạm vi và trạng thái
 | Việc | Trạng thái |
 | --- | --- |
 | [#98](https://github.com/nguyennhan18/lesson-plan-generator/issues/98) phân loại | Xong: `bug` + `ready-for-agent` (bỏ `enhancement`, `needs-triage`) |
-| [#98](https://github.com/nguyennhan18/lesson-plan-generator/issues/98) triển khai | **Chưa làm.** Thiết kế, AC, seam kiểm thử và danh sách tệp đã trình, chờ chủ dự án duyệt |
+| [#98](https://github.com/nguyennhan18/lesson-plan-generator/issues/98) triển khai | **Xong, chưa push, chưa đóng vé.** Phương án A đã duyệt |
 | [#99](https://github.com/nguyennhan18/lesson-plan-generator/issues/99) | **Chỉ đo (Performance Probe).** Không tối ưu, chờ kết quả đo và phương án được duyệt |
 
 Không đụng Cổng toán, không gọi LLM thật, không dependency, không subagent/worktree, không push/merge. M1–M5, AC03 #77, AC05 #72/#75, ngưỡng #94 vẫn MISSING; #76 chưa ký.
@@ -33,10 +33,24 @@ Lượt Cổng toán khi ấm: 0 (mọi kết luận chắc chắn nằm trong `
 
 **Chưa làm, theo đúng yêu cầu.** Không tối ưu. Các hướng có thể đề xuất sau khi chủ dự án duyệt (không phải quyết định): gộp nhiều claim vào một tiến trình `spawn`, kiểm song song trong giới hạn `capacity`, tải nóng `sympy` một lần, lưu đệm bền qua lần khởi động. Mỗi hướng đụng `jobs.py`/Cổng toán hoặc hợp đồng T03 nên cần phê duyệt riêng.
 
-## 3. #98: thiết kế đã trình (chờ duyệt)
-Nội dung đầy đủ (thiết kế, AC, seam, danh sách tệp) nằm trong phản hồi của phiên; tóm tắt: Bàn làm việc phải hỏi máy chủ (`verifyAssessment` + `acceptedEvidence`, cùng khuôn `confirmedKey`/`checks` của xác nhận Cảnh) trước khi hiện nhãn "đã kiểm bằng máy"/"Cổng toán kiểm chứng"; chỉ trạng thái `valid` mới hiện nhãn; không bản sao quy tắc ở frontend, không ghi IndexedDB, không đổi `api_contract.json`, route hay `schema_version`.
+## 3. #98: đã triển khai
+**Hợp đồng** (chi tiết ở T03, mục "Nhãn máy ở Bàn làm việc (#98)"): nhãn máy ở Bàn làm việc chỉ hiện khi máy chủ trả `valid` cho bằng chứng máy của câu, hỏi cho Cảnh giáo viên đã mở (bấm hoặc focus), từng câu một, chỉ gửi bằng chứng máy. Máy chủ vẫn là nơi duy nhất quyết; frontend không có bản sao quy tắc; không ghi IndexedDB; xác nhận giáo viên giữ nguyên.
+
+| AC | Phủ bởi |
+| --- | --- |
+| AC1 `valid` thì hiện nhãn, đồng nhất với Learn | test `machineVerdict` vs `acceptedEvidence` mọi tổ hợp; E2E `sửa câu thu hồi…` và ca #98 thứ nhất |
+| AC2 `unknown`/`revoked` không nhãn, nêu lý do máy chủ | test `basisOf`/`legendOf`; E2E ca #98 thứ hai (Backup quy tắc cũ), kèm Learn cùng kết luận |
+| AC3 đang kiểm / không gọi được máy chủ không nhãn | test checker; E2E ca #98 thứ nhất (chặn rồi hủy yêu cầu) |
+| AC4 sửa nội dung hoặc thay bằng chứng thì kiểm lại, kết quả muộn không áp nhầm | 4 test kết quả đến muộn (sửa câu, thay bằng chứng, đổi Cảnh, xóa Cảnh) và test bỏ màn hình; khóa theo toàn bộ nội dung |
+| AC5 không quy tắc ở frontend, không đổi lưu trữ hay hợp đồng | E2E so sánh kho `lessons` trước/sau; không đổi `api_contract.json` |
+| AC6 câu không có bằng chứng máy không gọi máy chủ | test checker (câu chỉ có xác nhận giáo viên) |
+
+**Điều chỉnh cần chủ dự án xác nhận.** Workspace hiện mọi Cảnh cùng lúc, không có trạng thái "đang mở". Tôi định nghĩa Cảnh mở = vừa bấm hoặc focus vào. Hệ quả: khi mới mở Bài học, câu có bằng chứng máy ghi "có bằng chứng máy đã lưu, chưa kiểm lại với máy chủ" và nhãn câu là "đáp án chưa xác minh" cho tới khi giáo viên chạm vào Cảnh (trạng thái thứ năm ngoài bốn trạng thái đã duyệt). Nếu muốn nhãn tự hiện, cần quyết định riêng (kiểm khi cuộn tới, hoặc kiểm hết: chi phí theo bảng #99).
+
+**Tệp (9).** `machineEvidence.js` (mới), `SelfStudyScenes.jsx`, `tests/self-study-machine-evidence.test.js` (mới), `e2e/self-study-learn.spec.js`, T03, hồ sơ nghiệm thu, `AGENTS.md` §10, `PROGRESS.md`, tệp này. `SelfStudyLearn.jsx` không đổi (đã dùng `acceptedEvidence`).
+
+**Kiểm thử.** Xem Update Log ở `PROGRESS.md`: unit 388/388, build đạt, backend 853 passed (không đổi mã), E2E 95/95 khi chạy riêng. Đột biến thủ công 15, hai sống sót ở lượt đầu đã bổ sung test. Lượt E2E chạy chung với pytest có 3 ca đỏ ở tệp khác, đạt khi chạy riêng; nguyên nhân chưa xác minh.
 
 ## 4. Việc kế tiếp
-1. Chủ dự án duyệt hoặc chỉnh thiết kế #98 (đặc biệt: kiểm tự động toàn bộ hay chỉ khi mở/hiện câu, vì #99 cho thấy ≈ 2 s mỗi câu lạnh).
-2. Triển khai #98 bằng TDD (đỏ → xanh, lát dọc, đột biến), cập nhật `e2e/self-study-learn.spec.js` và tài liệu.
-3. Quyết định riêng về tối ưu #99 sau khi xem bảng đo.
+1. Chủ dự án xác nhận định nghĩa "Cảnh đang mở" và trạng thái "chưa kiểm lại"; đóng #98 nếu chấp nhận (tôi chưa đóng vé).
+2. Quyết định riêng về tối ưu #99 (gộp nhiều claim vào một tiến trình, kiểm song song, tải nóng `sympy`, đệm bền), mỗi hướng đụng `jobs.py`/Cổng toán hoặc hợp đồng T03 nên cần duyệt.
