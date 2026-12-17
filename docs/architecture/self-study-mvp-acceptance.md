@@ -80,7 +80,7 @@ Final Code Review ngày 2026-12-06 tìm được lỗi đã tái hiện làm m�
 - Mẫu thật: DOCX Toán có ảnh nổi/neo, PDF có lớp chữ kèm hình, Bài giảng v2/v3 giáo viên đã ẩn danh. Thiếu mẫu nên AC05 của T10.2/T13 chạy trên tệp tổng hợp.
 - Số đo của mô hình thật (token, độ trễ, lỗi, chi phí) và hồ sơ đường cơ sở Đợt 0: chưa có.
 - Khóa học có thứ tự/tiên quyết (US5): UI sửa tiên quyết chưa làm; chủ dự án quyết định có nằm trong MVP hay tách vé mới. (Dựng Dàn ý từ tài liệu đã có từ #82, chạy trên tệp tổng hợp.)
-- *Đã làm sau bản đầu của hồ sơ này:* nguồn tài liệu và lịch sử học nay nằm trong gói sao lưu JSON (#83 lịch sử và Khóa học, #84 nguồn và học liệu, trần 24 MiB mỗi nguồn và 48 MiB toàn gói từ W11, báo `too_large` và hỏi xác nhận trước khi ghi gói không đầy đủ). Còn lại: nguồn quá lớn không có cách vào gói; mất cả thư mục nguồn của máy chủ lẫn gói thì ảnh nguồn không mở được (UI báo lỗi, không dựng ảnh giả).
+- *Đã làm sau bản đầu của hồ sơ này:* nguồn tài liệu và lịch sử học nay nằm trong gói sao lưu JSON (#83 lịch sử và Khóa học, #84 nguồn và học liệu, trần 24 MiB mỗi nguồn và 48 MiB toàn gói từ W11, báo `too_large` và hỏi xác nhận trước khi ghi gói không đầy đủ; từ FF2 gói cũ có nguồn vượt trần nhập được phần còn lại sau khi xác nhận, nguồn bị bỏ được báo rõ). Còn lại: nguồn quá lớn không có cách vào gói; mất cả thư mục nguồn của máy chủ lẫn gói thì ảnh nguồn không mở được (UI báo lỗi, không dựng ảnh giả).
 - Bộ đếm bền riêng cho lượt sinh ảnh AI: chủ dự án quyết (T03/ADR 0016) **không** đặt bộ đếm bền độc lập; #76 phải kiểm zero lượt ảnh AI trên mọi đường tự học bằng chặn `image_generation_blocked` và biên mạng.
 - Cấu hình khóa công khai giáo viên và thu hồi thủ công (T09).
 
@@ -99,6 +99,9 @@ Review toàn bộ MVP tự học trên `feature/self-study-mvp` tại `fad9220`.
 | US1, US16, US17 (đang ghi "Một phần") | B3 (W8/W9) | Căn cước nguồn gắn owner và căn cước dữ kiện sinh mới mỗi lần trích xuất: khôi phục sang owner khác hoặc trích xuất lại làm cả yêu cầu bị từ chối `422`, chưa có nút gỡ nguồn khỏi Mục. | Đã sửa: backend S3 (`b474b7d`), UI S4 (`a5e59ca`): căn cước theo tài liệu, `fact_aliases`, từ chối theo Mục, cập nhật/gỡ nguồn khỏi Mục. |
 | US20, US21, US22 (đang ghi "Đạt") | B4, B5, R5 (W3–W6) | Áp dụng kết quả không lọc theo loại bước (ghi sai chỗ, mất payload); `resolve` đọc–sửa–ghi ngoài khoá (`FileNotFoundError` thật); `get_service` không khoá nên có thể tốn thêm lượt gọi sau restart. | Đã sửa ở S1 (B4), S2 (B5, R5; B8 cùng gói), S2.1 (`d505e17`, `get_store` một lần). |
 | Mục 4 (sao lưu) | R2 (W11) | Gói sao lưu không có trần dung lượng và ghi tệp trước khi báo nguồn thiếu. Trần đã duyệt: 24 MiB mỗi nguồn, 48 MiB toàn gói, kèm xác nhận của người dùng trước khi ghi gói không đầy đủ. **Đã làm ở S6 (`47ffd9e`, 2026-12-09)**: `too_large` qua kênh `missing`, kiểm độ dài base64 trước khi giải mã, hộp thoại xác nhận ở cả hai đường xuất; chi tiết và hạn chế ở PROGRESS. | Đã sửa ở S6 (`47ffd9e`). |
+| Mục 4 (sao lưu) | F2 (FF2) | Gói do bản trước S6 xuất có nguồn vượt trần bị từ chối **cả gói**, kể cả Bài học và lịch sử nhỏ. | Đã sửa ở FF2 (`c0b865c`): nhập một phần có xác nhận trong ứng dụng, nguồn bị bỏ được nêu tên, trần 24/48 MiB giữ nguyên, byte nguồn bị bỏ không được đọc hay kiểm hash. |
+| Mục 3 (tác vụ) | F3 (FF2) | Một Mục có dữ kiện nguồn không khớp làm tạm dừng cả tác vụ lúc chạy, kể cả các Mục không dùng nguồn. | Đã sửa ở FF2 (`ccd868a`): chỉ bước đó thất bại, các bước khác chạy tiếp, tác vụ dừng `source_changed` ở cuối. |
+| Tài liệu | F5 (FF2) | T03 ghi "không đổi `api_contract.json`" trong khi `pause_reason` (S5.1a) và `VerifyRequest.question` (FF1.2) đã đổi. | Đã sửa ở FF2 (hai dòng của T03). |
 
 **Không đổi bởi review này:** mọi cổng do người thật ký (M1–M5, chữ ký giáo viên Toán/sư phạm, nghiệm thu thiết bị, người duyệt nguồn RAG) vẫn `MISSING`; AC03 của #77, AC05 của #72/#75 và ngưỡng #94 trên PDF thật thứ hai vẫn `MISSING` vì chưa có tài liệu giáo viên thật. Ca E2E nhiều tab của #87 đã được điều tra ở S7 (W12, `f4bf8a1`, 2026-12-11): đua trong chính test, không mất dữ liệu; test đã sửa, chi tiết ở PROGRESS.
 
@@ -144,5 +147,6 @@ Bốn nhóm, không trộn. Không nhóm nào là nghiệm thu thực tế.
 | S6 (W11) | `47ffd9e` | Trần 24 MiB mỗi nguồn, 48 MiB toàn gói, `too_large`, xác nhận trước khi ghi gói thiếu. |
 | S7 (W12) | `f4bf8a1` | #87 là đua trong test; AC2 (sửa sản phẩm) không bật vì không mất dữ liệu. |
 | S7.1 | `474947b`, `1cf0401` | #97 sửa đúng nguyên nhân; khung chờ riêng dựa trên hạn 5 s × 5 tiến trình của máy chủ, không nới timeout toàn bộ. |
+| FF2 (F2, F3, F5) | `c0b865c`, `ccd868a`, commit tài liệu kế tiếp | Nhập một phần gói có nguồn vượt trần (có xác nhận); bước lỗi dữ kiện chỉ dừng riêng nó; sửa T03 về `api_contract.json`. |
 
 Bằng chứng chi tiết (lệnh, số lượt, đột biến, trace) nằm ở Update Log của PROGRESS; các thư mục `reports/` chỉ có trên máy (ADR 0012).
