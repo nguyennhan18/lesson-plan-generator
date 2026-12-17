@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   createConfirmation, createTask, estimate, findLessonTask, getResult, listTasks, refreshTask, rejectedItemsOf, rejectionAdvice, revokeConfirmation, scenesTarget, sendReceipt,
-  taskAction, verifyConfirmations,
+  taskAction, verifyAssessment, verifyConfirmations,
 } from '../../shared/api/selfStudyApi.js';
 import {
   activeVersion, applyGeneratedScenes, approveQuestion, hasBlockedQuestion, revokeQuestionApproval, moveScene, removeScene, revokeSceneConfirmation, reviewState, sceneReplacementImpact, updateQuestion, updateScene, WITHDRAWAL_TEXT,
 } from '../../shared/storage/selfStudy.js';
 import { appliedResult, resendReceipts, scenesStepDrift } from '../../shared/storage/selfStudyResults.js';
 import { SourceFigure } from './SelfStudySources.jsx';
+import { basisOf, createMachineChecker, evidenceKey, legendOf } from './machineEvidence.js';
 import { LEGACY_IMAGE_LABEL } from '../../shared/storage/userImage.js';
 import { flagFigureForReview } from '../../shared/storage/sourceFigures.js';
 import { OwnerSessionNotice, useOwnerSession } from './OwnerSession.jsx';
@@ -70,14 +71,13 @@ function ReviewLine({ scene, line }) {
 }
 
 /** Who vouches for the answer key, kept apart: the math gate's proof or a teacher's signed approval (#70). */
-function AnswerBasis({ question, canConfirm, onApprove, onRevoke }) {
+function AnswerBasis({ question, basis, canConfirm, onApprove, onRevoke }) {
   if (question.blocked || question.kind !== 'single_choice') return null;
-  const machine = (question.evidence ?? []).some(entry => entry.kind === 'machine_proof');
   const teacher = (question.evidence ?? []).find(entry => entry.kind === 'teacher_confirmation');
   const last = (question.approval_history ?? []).at(-1);
   return (
     <div className="ss-note" aria-label="Căn cứ đáp án">
-      <p>{`Căn cứ đáp án: ${machine ? 'Cổng toán kiểm chứng' : 'chưa có phép kiểm máy'} · ${teacher ? `giáo viên duyệt lúc ${at(teacher.issued_at)} (Learn kiểm lại chữ ký)` : 'chưa có giáo viên duyệt'}`}</p>
+      <p>{`Căn cứ đáp án: ${basis.text} · ${teacher ? `giáo viên duyệt lúc ${at(teacher.issued_at)} (Learn kiểm lại chữ ký)` : 'chưa có giáo viên duyệt'}`}</p>
       {!teacher && last && <p>{`Duyệt đáp án lúc ${at(last.confirmed_at)} đã thu hồi lúc ${at(last.revoked_at)} vì ${WITHDRAWAL_TEXT[last.reason] ?? 'nội dung đã đổi'}.`}</p>}
       {teacher
         ? <button type="button" className="wb-btn wb-btn--quiet" disabled={!canConfirm} aria-label={`Thu hồi duyệt đáp án: ${question.prompt}`} onClick={() => onRevoke(teacher)}>Thu hồi duyệt đáp án</button>
@@ -86,11 +86,11 @@ function AnswerBasis({ question, canConfirm, onApprove, onRevoke }) {
   );
 }
 
-function SceneCard({ scene, check, index, count, disabled, canConfirm, onConfirm, onRevoke, onApproveQuestion, onRevokeQuestion, onEdit, onEditQuestion, onFlag, onMove, onRemove, onRegenerate }) {
+function SceneCard({ scene, check, basisFor, onOpen, index, count, disabled, canConfirm, onConfirm, onRevoke, onApproveQuestion, onRevokeQuestion, onEdit, onEditQuestion, onFlag, onMove, onRemove, onRegenerate }) {
   const line = reviewLine(scene, check);
   const texts = scene.blocks.filter(block => block.kind === 'text').map(block => block.text);
   return (
-    <li className="ss-item" aria-label={`Cảnh ${scene.title}`}>
+    <li className="ss-item" aria-label={`Cảnh ${scene.title}`} onFocusCapture={onOpen} onClickCapture={onOpen}>
       <div className="ss-item-head">
         <strong>{STAGE_TEXT[scene.stage] ?? 'Cảnh'}</strong>
         <span className="ss-status">{STATUS_TEXT[scene.status]}</span>
@@ -123,8 +123,8 @@ function SceneCard({ scene, check, index, count, disabled, canConfirm, onConfirm
       ))}
       {scene.blocks.map((block, at) => (block.kind === 'question'
         ? (
-          <fieldset className="ss-field" key={at}><legend>{block.question.blocked ? `Câu bị chặn vì lỗi Toán, không dùng trong Learn (sửa tay không gỡ chặn; dùng «Tạo lại» Cảnh này): ${(block.question.problems ?? []).join(' ')}` : block.question.kind === 'single_choice' ? (block.question.evidence?.some(entry => entry.kind === 'machine_proof') ? 'Câu trắc nghiệm · đã kiểm bằng máy' : block.question.evidence?.length ? 'Câu trắc nghiệm · giáo viên đã duyệt đáp án' : 'Câu trắc nghiệm · đáp án chưa xác minh') : 'Câu tự luận'}</legend>
-            <AnswerBasis question={block.question} canConfirm={canConfirm} onApprove={() => onApproveQuestion(block.question)} onRevoke={approval => onRevokeQuestion(block.question, approval)} />
+          <fieldset className="ss-field" key={at}><legend>{block.question.blocked ? `Câu bị chặn vì lỗi Toán, không dùng trong Learn (sửa tay không gỡ chặn; dùng «Tạo lại» Cảnh này): ${(block.question.problems ?? []).join(' ')}` : block.question.kind === 'single_choice' ? legendOf(block.question, basisFor(block.question)) : 'Câu tự luận'}</legend>
+            <AnswerBasis question={block.question} basis={basisFor(block.question)} canConfirm={canConfirm} onApprove={() => onApproveQuestion(block.question)} onRevoke={approval => onRevokeQuestion(block.question, approval)} />
             <label className="ss-field">Đề câu hỏi
               <textarea rows={2} value={block.question.prompt} onChange={event => onEditQuestion(block.question.question_id, { prompt: event.target.value })} />
             </label>
@@ -141,6 +141,29 @@ function SceneCard({ scene, check, index, count, disabled, canConfirm, onConfirm
         : <BlockView key={at} block={block} onFlag={() => onFlag(block.block_id)} />))}
     </li>
   );
+}
+
+/**
+ * The Workspace never claims a machine check from what is stored: for the Cảnh the teacher has opened (clicked or focused) it asks the server again,
+ * one question at a time, and only a `valid` answer earns the label (#98). Answers live as long as this screen; nothing is written to the lesson.
+ */
+function useMachineChecks(scenes) {
+  const [, redraw] = useState(0);
+  const [checker, setChecker] = useState(null);
+  const listed = scenes.map(scene => ({ sceneId: scene.scene_id, questions: scene.blocks.filter(block => block.kind === 'question' && !block.question.blocked && block.question.kind === 'single_choice').map(block => block.question) }));
+  const listedRef = useRef(listed);
+  listedRef.current = listed;
+  useEffect(() => {
+    const made = createMachineChecker({ verify: verifyAssessment, onChange: () => redraw(count => count + 1) });
+    setChecker(made);
+    return () => made.dispose();
+  }, []);
+  const signature = listed.map(scene => `${scene.sceneId}:${scene.questions.map(evidenceKey).join(',')}`).join('|');
+  useEffect(() => { checker?.sync(listedRef.current); }, [checker, signature]);
+  return {
+    read: (sceneId, question) => (checker ? checker.read(sceneId, question) : { state: question.evidence?.some(entry => entry.kind === 'machine_proof') ? 'unopened' : 'none' }),
+    open: sceneId => { if (checker) { checker.open(sceneId); checker.sync(listedRef.current); } },
+  };
 }
 
 /** Scenes of the confirmed Dàn ý: generate per Mục as a recoverable task, apply each finished step on its own. */
@@ -167,6 +190,7 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
   const targetFor = (items, sceneId) => scenesTarget({ lessonId, outlineVersionId: version.version_id, items, sceneId });
 
   const { session, connect } = useOwnerSession(setError);
+  const machine = useMachineChecks(version.scenes);
 
   const findTask = useCallback(async () => {
     const { items } = await listTasks(10);
@@ -424,7 +448,7 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
                 {scenes.length === 0 && <p className="ss-note">Chưa có Cảnh.</p>}
                 <ol className="ss-items">
                   {scenes.map((scene, index) => (
-                    <SceneCard key={scene.scene_id} scene={scene} check={checkOf(scene)} index={index} count={scenes.length} disabled={busy || Boolean(task && ACTIVE.includes(task.state))} canConfirm={saved && session === 'ready' && !busy}
+                    <SceneCard key={scene.scene_id} scene={scene} check={checkOf(scene)} basisFor={question => basisOf(question, machine.read(scene.scene_id, question))} onOpen={() => machine.open(scene.scene_id)} index={index} count={scenes.length} disabled={busy || Boolean(task && ACTIVE.includes(task.state))} canConfirm={saved && session === 'ready' && !busy}
                       onConfirm={() => confirm(scene)} onRevoke={() => revoke(scene)}
                       onApproveQuestion={question => approveAnswer(scene, question)} onRevokeQuestion={(question, approval) => revokeAnswer(scene, question, approval)}
                       onEdit={changes => onEdit(current => updateScene(current, scene.scene_id, changes))}

@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { allowRecovery } from './recovery.js';
+import { SERVER_FIGURE_TIMEOUT } from './serverFigure.js';
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -127,7 +128,8 @@ test('sửa câu thu hồi trạng thái đã kiểm chứng: câu về luyện 
   await learn.getByRole('button', { name: 'Về workspace' }).click();
 
   const card = page.getByRole('listitem', { name: 'Cảnh Cảnh: Sự biến thiên' });
-  await expect(card.getByText('Câu trắc nghiệm · đã kiểm bằng máy')).toBeVisible();
+  await card.getByLabel('Tên Cảnh').focus(); // #98: the machine label comes from the server's recheck, which starts when the Cảnh is opened
+  await expect(card.getByText('Câu trắc nghiệm · đã kiểm bằng máy')).toBeVisible({ timeout: SERVER_FIGURE_TIMEOUT });
   await card.getByLabel('Đáp án đúng').first().selectOption({ index: 2 });
   await expect(card.getByText('Câu trắc nghiệm · đáp án chưa xác minh').first()).toBeVisible();
   await page.getByRole('button', { name: 'Lưu', exact: true }).click();
@@ -503,5 +505,78 @@ test('FF1.2 (S6): bằng chứng máy theo quy tắc cũ trong Backup nhập và
   expect(await rowsOf(fresh, 'lessonai-self-study', 'lessons')).toBe(lessonsBefore);        // opening Learn rewrote no content, evidence or confirmation
   const historyAfter = JSON.parse(await rowsOf(fresh, 'lessonai-self-study-history', 'history'));
   expect(historyAfter.flatMap(row => row.attempts)).toEqual(historyBefore.flatMap(row => row.attempts));
+  await context.close();
+});
+
+// #98: the Workspace's machine label is the server's answer now, not the stored evidence. It is asked per opened Cảnh, one request at a time.
+test('#98: Workspace chỉ hiện "đã kiểm bằng máy" sau khi máy chủ kiểm lại; Cảnh chưa mở không gọi máy chủ; mất kết nối không cấp nhãn', async ({ page }) => {
+  await lessonWithScenes(page);
+  const verifies = [];
+  page.on('request', request => { if (request.url().includes('/assessment/verify')) verifies.push(request.postData()); });
+  await page.reload();
+  await page.getByRole('button', { name: 'Soạn Dàn ý tự học' }).click();
+  await page.getByRole('button', { name: 'Khảo sát hàm số' }).click();
+  const card = page.getByRole('listitem', { name: 'Cảnh Cảnh: Sự biến thiên' });
+  const basis = card.getByLabel('Căn cứ đáp án').first(); // the Cảnh's other question carries no machine proof
+  await expect(basis).toContainText('chưa kiểm lại với máy chủ');
+  await expect(card.getByText('Câu trắc nghiệm · đã kiểm bằng máy')).toHaveCount(0);
+  expect(verifies).toHaveLength(0); // nothing is asked for a Cảnh nobody opened
+
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/v1/self-study/assessment/verify', async route => { await gate; await route.abort(); });
+  await card.getByLabel('Tên Cảnh').focus();
+  await expect(basis).toContainText('đang kiểm lại bằng Cổng toán');
+  await expect(card.getByText('Câu trắc nghiệm · đã kiểm bằng máy')).toHaveCount(0);
+  release();
+  await expect(basis).toContainText('chưa kiểm lại được với máy chủ');           // the server could not be reached: stays unverified, never the label
+  await expect(card.getByText('Câu trắc nghiệm · đã kiểm bằng máy')).toHaveCount(0);
+  await page.unroute('**/api/v1/self-study/assessment/verify');
+
+  await card.getByLabel('Tên Cảnh').blur();
+  await card.getByLabel('Tên Cảnh').focus();                                      // opening again retries
+  await expect(card.getByText('Câu trắc nghiệm · đã kiểm bằng máy')).toBeVisible({ timeout: SERVER_FIGURE_TIMEOUT });
+  await expect(basis).toContainText('Cổng toán kiểm chứng');
+  const asked = verifies.filter(Boolean).map(body => JSON.parse(body));
+  expect(asked.every(body => body.evidence.every(entry => entry.kind === 'machine_proof'))).toBe(true); // a teacher's signature never goes with it
+});
+
+test('#98: bằng chứng máy theo quy tắc cũ trong Backup không được Workspace gắn nhãn đã kiểm; Learn cùng kết luận; không ghi gì vào kho', async ({ page, browser }) => {
+  await lessonWithScenes(page);
+  await page.getByRole('button', { name: 'Danh sách' }).click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Tải sao lưu đầy đủ' }).click()]);
+  const backup = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
+  let changed = 0;
+  for (const version of backup.lesson_versions) for (const scene of version.scenes) for (const block of scene.blocks) {
+    const question = block.kind === 'question' ? block.question : null;
+    if (!question?.evidence?.some(entry => entry.kind === 'machine_proof')) continue;
+    question.prompt = 'Cho hàm số $y=x^2$. Đạo hàm của hàm số tại $x=1$ là'; // what an older rule accepted
+    question.question_fingerprint = fingerprintOf(question);
+    for (const entry of question.evidence) entry.question_fingerprint = question.question_fingerprint;
+    changed += 1;
+  }
+  expect(changed).toBe(1);
+
+  const context = await browser.newContext();
+  const fresh = await context.newPage();
+  await fresh.goto('/');
+  await fresh.getByRole('button', { name: 'Soạn Dàn ý tự học' }).click();
+  await fresh.getByLabel('Nhập tệp sao lưu JSON').setInputFiles({ name: 'sao-luu.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) });
+  await fresh.getByRole('button', { name: 'Khảo sát hàm số' }).click();
+  const before = await rowsOf(fresh, 'lessonai-self-study', 'lessons');
+  const card = fresh.getByRole('listitem', { name: 'Cảnh Cảnh: Sự biến thiên' });
+  const basis = card.getByLabel('Căn cứ đáp án').first(); // the Cảnh's other question carries no machine proof
+  await card.getByLabel('Tên Cảnh').focus();
+  await expect(basis).toContainText('không còn hợp lệ với quy tắc hiện hành', { timeout: SERVER_FIGURE_TIMEOUT });
+  await expect(card.getByText('Câu trắc nghiệm · đáp án chưa xác minh').first()).toBeVisible();
+  await expect(card.getByText('Câu trắc nghiệm · đã kiểm bằng máy')).toHaveCount(0);
+  await expect(basis).not.toContainText('Cổng toán kiểm chứng');
+
+  await fresh.getByRole('button', { name: 'Học', exact: true }).click();
+  const learn = fresh.getByLabel('Học', { exact: true });
+  await learn.getByRole('button', { name: 'Tiếp' }).click();
+  await expect(learn.getByText('Luyện tập · Đáp án chưa xác minh')).toBeVisible({ timeout: SERVER_FIGURE_TIMEOUT }); // the same verdict on the other screen
+  await learn.getByRole('button', { name: 'Về workspace' }).click();
+  expect(await rowsOf(fresh, 'lessonai-self-study', 'lessons')).toBe(before);       // the check wrote nothing: evidence, approvals and confirmations stay as stored
   await context.close();
 });
