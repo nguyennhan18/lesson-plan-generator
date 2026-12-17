@@ -383,13 +383,17 @@ class TaskService:
         return True
 
     def _settle_task(self, conn, task_id):
-        """completed if every step is, queued if work remains, else leave the state alone."""
+        """completed if every step is, queued if work remains, paused (source_changed) if only refused steps are left, else leave the state alone."""
         task = conn.execute("SELECT state, pause_reason FROM tasks WHERE task_id = ?", (task_id,)).fetchone()
         steps = [row["state"] for row in conn.execute("SELECT state FROM steps WHERE task_id = ?", (task_id,)).fetchall()]
         if task["state"] in ("cancelled", "completed"):
             return
         if steps and all(state == "completed" for state in steps):
             self._touch(conn, task_id, state="completed", pause_reason=None)
+        elif task["state"] in ("running", "reconciling") and "failed" in steps and not any(state in ("pending", "in_flight") for state in steps):
+            # A step that stopped on its source facts leaves the task running (FF2, F3), so the other steps still run; every other failure paused the
+            # task when it happened. Once nothing is left to run, the task waits for the person.
+            self._touch(conn, task_id, state="paused", pause_reason="source_changed")
         elif task["state"] in ("running", "reconciling") and any(state == "pending" for state in steps):
             self._touch(conn, task_id, state="queued")
 
@@ -540,6 +544,12 @@ class TaskService:
         if task["state"] in ("queued", "running", "reconciling"):
             TaskService._touch(conn, step["task_id"], state="paused", pause_reason=reason)
 
+    def _stop_step_on_source(self, conn, step, code):
+        """The step's source facts are refused: it fails with the refusal's code (no call was reserved), and only it. The task is not paused here, so the
+        steps that do not depend on it still run; `_settle_task` pauses it as `source_changed` when none is left (FF2, F3)."""
+        conn.execute("UPDATE steps SET state = 'failed', error_code = ?, lease_token = NULL, lease_expires = NULL WHERE step_id = ?", (code, step["step_id"]))
+        self._settle_task(conn, step["task_id"])
+
     def _still_running(self, step):
         with self.store.txn() as conn:
             task = conn.execute("SELECT state FROM tasks WHERE task_id = ?", (step["task_id"],)).fetchone()
@@ -586,7 +596,7 @@ class TaskService:
             code = error.reason if isinstance(error, source_facts.FactRejected) else "source_check_failed"
             with self.store.txn() as conn:
                 if self._holds(conn, step):
-                    self._fail_step(conn, step, code, "source_changed")
+                    self._stop_step_on_source(conn, step, code)
             return
         try:
             routes = executor.routes(step)

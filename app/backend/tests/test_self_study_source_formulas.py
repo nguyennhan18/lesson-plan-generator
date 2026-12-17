@@ -519,9 +519,105 @@ def test_a_step_runs_on_the_servers_own_facts_not_on_what_its_stored_input_says(
     assert task["pause_reason"] == "source_changed"
 
 
+def tamper_step(client_created, position, **change):
+    """What a store written by an older server, or by hand, may hold: the stored facts of one step no longer say what the source says."""
+    from lessonai.api.routes import self_study as routes
+    with routes.get_service().store.txn() as conn:
+        row = conn.execute("SELECT step_id, input_json FROM steps WHERE task_id = ? AND position = ?", (client_created["task_id"], position)).fetchone()
+        data = json.loads(row["input_json"])
+        data["source_facts"] = [{**data["source_facts"][0], **change}]
+        conn.execute("UPDATE steps SET input_json = ? WHERE step_id = ?", (json.dumps(data, ensure_ascii=False), row["step_id"]))
+
+
+def test_a_step_whose_facts_no_longer_match_stops_alone_the_other_steps_still_run_and_the_task_waits_for_the_person_at_the_end(no_render):
+    """FF2 (F3): Mục 1's stored facts are refused; Mục 2's are fine. Mục 2 runs and its result is kept; only when nothing is left to run does the task
+    pause as source_changed. The refused step costs no call, as before."""
+    client = enrolled()
+    body = upload(client, "mu.docx", plain_and_scripted_docx())
+    [fact] = [fact for fact in source_facts.facts_of_response(body) if fact["text"] == PLAIN]
+    created = client.post(f"{BASE}/tasks", json=scenes_body({"m1": [fact], "m2": [fact]})).json()
+    tamper_step(created, 0, text="Đoạn đã bị sửa.")
+    provider = Recorder()
+    drain(provider)
+    assert provider.given == [[fact]]  # exactly one call, for Mục 2, on the server's own fact
+    task = client.get(f"{BASE}/tasks/{created['task_id']}").json()
+    assert [(step["state"], step.get("error_code")) for step in task["steps"]] == [("failed", "fact_changed"), ("completed", None)]
+    assert task["state"] == "paused" and task["pause_reason"] == "source_changed"
+    assert task["budget"]["used"] == 1
+    assert client.get(f"{BASE}/tasks/{created['task_id']}/results/{task['steps'][1]['result_id']}").status_code == 200  # Mục 2's result is there to apply
+    refused = act(client, task, "retry")  # Mục 1 is still refused: Retry does what it did, and says so
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "source_changed" and "fact_changed" in refused.json()["detail"]["message"]
+    assert client.get(f"{BASE}/tasks/{created['task_id']}").json() == task
+
+
+def test_a_refused_step_does_not_hide_another_failure_a_later_step_still_pauses_the_task_for_its_own_reason(no_render):
+    """FF2 (F3): the new rule only delays the pause for source facts. A step that fails for another reason pauses the task at once, as before."""
+    from lessonai.services.self_study.tasks import ExecutorError
+
+    class Refusing(Recorder):
+        def run(self, step, route):
+            super().run(step, route)
+            raise ExecutorError("configuration", "llm_configuration_error", "Thiếu cấu hình AI.")
+
+    client = enrolled()
+    body = upload(client, "mu.docx", plain_and_scripted_docx())
+    [fact] = [fact for fact in source_facts.facts_of_response(body) if fact["text"] == PLAIN]
+    created = client.post(f"{BASE}/tasks", json=scenes_body({"m1": [fact], "m2": [fact], "m3": [fact]})).json()
+    tamper_step(created, 0, text="Đoạn đã bị sửa.")
+    provider = Refusing()
+    drain(provider)
+    task = client.get(f"{BASE}/tasks/{created['task_id']}").json()
+    assert [(step["state"], step.get("error_code")) for step in task["steps"]] == [("failed", "fact_changed"), ("failed", "llm_configuration_error"), ("pending", None)]
+    assert task["state"] == "paused" and task["pause_reason"] == "configuration_error"
+    assert len(provider.given) == 1  # Mục 3 never ran: the task stopped at the configuration error
+
+
+def test_no_step_waits_forever_when_the_last_step_to_finish_is_a_refused_one_or_the_task_was_left_running(no_render):
+    """FF2 (F3): the pause is decided where the last step ends, and again when the service starts, so a task never stays `running` with nothing to run."""
+    from lessonai.api.routes import self_study as routes
+    client = enrolled()
+    body = upload(client, "mu.docx", plain_and_scripted_docx())
+    [fact] = [fact for fact in source_facts.facts_of_response(body) if fact["text"] == PLAIN]
+    created = client.post(f"{BASE}/tasks", json=scenes_body({"m1": [fact], "m2": [fact]})).json()
+    tamper_step(created, 1, text="Đoạn đã bị sửa.")  # the LAST step is the refused one
+    drain(Recorder())
+    task = client.get(f"{BASE}/tasks/{created['task_id']}").json()
+    assert [step["state"] for step in task["steps"]] == ["completed", "failed"]
+    assert task["state"] == "paused" and task["pause_reason"] == "source_changed"
+
+    service = routes.get_service()  # a task left `running` with a refused step and nothing else to run (the process ended between the two writes)
+    with service.store.txn() as conn:
+        conn.execute("UPDATE tasks SET state = 'running', pause_reason = NULL WHERE task_id = ?", (created["task_id"],))
+    service.reconcile(startup=True)
+    again = client.get(f"{BASE}/tasks/{created['task_id']}").json()
+    assert again["state"] == "paused" and again["pause_reason"] == "source_changed"
+
+
+def test_a_refused_step_does_not_pause_the_task_while_another_step_is_still_running_the_last_one_to_end_does(no_render):
+    """FF2 (F3), two workers: Mục 2 is refused while Mục 1 is in flight. Pausing then would make Mục 1's own call fail to reserve, so the task keeps
+    running; the pause comes when Mục 1 ends."""
+    from lessonai.api.routes import self_study as routes
+    client = enrolled()
+    body = upload(client, "mu.docx", plain_and_scripted_docx())
+    [fact] = [fact for fact in source_facts.facts_of_response(body) if fact["text"] == PLAIN]
+    created = client.post(f"{BASE}/tasks", json=scenes_body({"m1": [fact], "m2": [fact]})).json()
+    tamper_step(created, 1, text="Đoạn đã bị sửa.")
+    service = routes.get_service()
+    first, second = service._claim(), service._claim()  # both steps are in flight, held by two workers
+    provider = Recorder()
+    service._drive(second, provider)  # the refused one ends first
+    mid = client.get(f"{BASE}/tasks/{created['task_id']}").json()
+    assert [step["state"] for step in mid["steps"]] == ["in_flight", "failed"]
+    assert mid["state"] == "running" and "pause_reason" not in mid
+    service._drive(first, provider)  # Mục 1 still reserves and runs, then the task waits
+    done = client.get(f"{BASE}/tasks/{created['task_id']}").json()
+    assert [step["state"] for step in done["steps"]] == ["completed", "failed"] and len(provider.given) == 1
+    assert done["state"] == "paused" and done["pause_reason"] == "source_changed"
+
+
 def test_retry_checks_the_steps_still_waiting_too_not_only_the_one_that_failed(no_render):
-    """Mục 1 stops because its source cannot be extracted again; Mục 2 still waits with an input the server would refuse. Once Mục 1's cause
-    is gone, a retry would only run into Mục 2: it is refused before anything is queued again."""
+    """Mục 1 and Mục 2 stop because their source cannot be extracted again (FF2: Mục 2 is tried too, not left waiting); Mục 2 also holds an input the
+    server would refuse once that cause is gone. A retry would only run into Mục 2's stored text: it is refused before anything is queued again."""
     from lessonai.api.routes import self_study as routes
     client = enrolled()
     patch, body, facts = stored_by_version_one(client)
@@ -538,7 +634,7 @@ def test_retry_checks_the_steps_still_waiting_too_not_only_the_one_that_failed(n
     provider = Recorder()
     drain(provider)
     task = client.get(f"{BASE}/tasks/{created['task_id']}").json()
-    assert [(step["state"], step.get("error_code")) for step in task["steps"]] == [("failed", "source_outdated"), ("pending", None)]
+    assert [(step["state"], step.get("error_code")) for step in task["steps"]] == [("failed", "source_outdated"), ("failed", "source_outdated")]  # FF2 (F3): Mục 2 is tried too and refused for the same cause (the source cannot be extracted again), before the task waits
 
     original.write_bytes(kept)
     refused = act(client, task, "retry")
