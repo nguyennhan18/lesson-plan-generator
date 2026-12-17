@@ -26,8 +26,8 @@ export function buildBackupBundle(records, courses = [], histories = [], sourceP
   return bundle;
 }
 
-/** Text → { records, courses, histories, sources }, `sources` being [{ source, assets }] (#84). Histories are in the shape of the history store, keyed by lesson and version. */
-export function parseBackupBundle(text) {
+/** Text → { records, courses, histories, sources, leftOut }, `sources` being [{ source, assets }] (#84) and `leftOut` the over-the-ceiling sources an import told to `leaveOutOversizedSources` does not take (FF2). Histories are in the shape of the history store, keyed by lesson and version. */
+export function parseBackupBundle(text, { leaveOutOversizedSources = false } = {}) {
   const records = parseSelfStudyBackup(text);
   const data = JSON.parse(text);
   const lists = Object.fromEntries(['courses', 'progress', 'attempts'].map(name => [name, data[name] ?? []]));
@@ -74,6 +74,6 @@ export function parseBackupBundle(text) {
     once('lượt trả lời', attempt.attempt_id);
     history.attempts.push(clone(attempt));
   }
-  const sources = parseSourcePack(data, records); // an older pack has none; the lessons it cites are reported as missing, not refused
-  return { records, courses, histories: [...histories.values()].map(({ imported, ...history }) => history), sources };
+  const { packs: sources, leftOut } = parseSourcePack(data, records, { leaveOut: leaveOutOversizedSources }); // an older pack has none; the lessons it cites are reported as missing, not refused
+  return { records, courses, histories: [...histories.values()].map(({ imported, ...history }) => history), sources, leftOut };
 }

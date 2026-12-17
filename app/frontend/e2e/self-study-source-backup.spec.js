@@ -237,14 +237,56 @@ test('bản sao lưu đủ nguồn thì tải ngay, không hỏi', async ({ page
   await expect(page.getByRole('dialog', { name: 'Bản sao lưu chưa đầy đủ' })).toBeHidden();
 });
 
-test('nhập gói có nguồn vượt trần: từ chối bằng thông báo rõ, trước khi ghi bất cứ thứ gì', async ({ page, browser }) => {
+// FF2 (F2): a pack with a source over the ceilings is not lost whole. Nothing is written until the person answers in the app: Hủy and Escape
+// write nothing, "Nhập phần còn lại" takes the lessons and leaves the over-sized source out, said by name. The ceilings are the same.
+const importFile = (page, backup) => page.getByLabel('Nhập tệp sao lưu JSON').setInputFiles({ name: 'sao-luu.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) });
+
+test('nhập gói có nguồn vượt trần: hộp thoại nêu nguồn bị bỏ, chưa ghi gì; Escape và Hủy không ghi gì; đồng ý nhập Bài học và bỏ nguồn đó, nói rõ trong thông báo', async ({ page, browser }) => {
   await lessonCitingASource(page);
   const backup = await fullBackup(page);
   const huge = structuredClone(backup);
   huge.assets[0].data_base64 = Buffer.alloc(25 * MiB).toString('base64');
 
   const { context, page: fresh } = await openInFreshBrowser(browser, huge);
-  await expect(fresh.getByRole('alert')).toContainText(/vượt trần 24 MiB/);
+  const dialog = fresh.getByRole('dialog', { name: 'Tệp sao lưu có nguồn vượt trần' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('nguon-do-thi.pptx');
+  await expect(dialog).toContainText(/24 MiB.*48 MiB/);
+  await expect(dialog).toContainText('không được đọc hay kiểm hash');
+  await expect(fresh.getByRole('button', { name: 'Đồ thị hàm bậc hai' })).toHaveCount(0); // nothing is written while the dialog waits
+
+  await fresh.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(fresh.getByRole('button', { name: 'Đồ thị hàm bậc hai' })).toHaveCount(0);
+
+  await importFile(fresh, huge);
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Hủy, không nhập' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(fresh.getByRole('status')).toContainText('Đã hủy, chưa nhập gì');
+  await expect(fresh.getByRole('button', { name: 'Đồ thị hàm bậc hai' })).toHaveCount(0);
+
+  await importFile(fresh, huge);
+  await dialog.getByRole('button', { name: 'Nhập phần còn lại, bỏ các nguồn này' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(fresh.getByRole('button', { name: 'Đồ thị hàm bậc hai' })).toBeVisible();
+  const notice = fresh.getByRole('status').filter({ hasText: 'Đã nhập 1 Bài học' });
+  await expect(notice).toContainText(/1 nguồn bị bỏ vì vượt trần dung lượng.*nguon-do-thi\.pptx \(25,\d MiB\)/);
+  await expect(notice).not.toContainText('chưa có (đủ)'); // said once, as left out, not again as missing
+  await context.close();
+});
+
+test('nhập gói có nguồn vượt trần và hỏng ở chỗ khác (hash Bài học trích không khớp): hộp thoại vẫn hỏi trước, đồng ý rồi vẫn bị từ chối cả gói, không ghi gì', async ({ page, browser }) => {
+  await lessonCitingASource(page);
+  const backup = await fullBackup(page);
+  const bad = structuredClone(backup);
+  bad.assets[0].data_base64 = Buffer.alloc(25 * MiB).toString('base64');
+  bad.sources[0].content_sha256 = 'e'.repeat(64);
+
+  const { context, page: fresh } = await openInFreshBrowser(browser, bad);
+  await expect(fresh.getByRole('dialog', { name: 'Tệp sao lưu có nguồn vượt trần' })).toBeVisible(); // asked first: the pack is over the ceilings
+  await fresh.getByRole('dialog', { name: 'Tệp sao lưu có nguồn vượt trần' }).getByRole('button', { name: 'Nhập phần còn lại, bỏ các nguồn này' }).click();
+  await expect(fresh.getByRole('alert')).toContainText(/hash|khác tệp/i); // and the check of what the file says still refuses it whole
   await expect(fresh.getByRole('button', { name: 'Đồ thị hàm bậc hai' })).toHaveCount(0);
   await context.close();
 });

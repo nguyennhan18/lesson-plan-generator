@@ -210,6 +210,9 @@ const WHY_MISSING = {
 /** One line per source a backup leaves out (or carries only in part), for the user to read before the file is written. */
 export const describeMissingSources = missing => missing.map(entry => `${entry.display_name || entry.source_id}: ${WHY_MISSING[entry.reason] ?? 'không nằm (đủ) trong tệp'}`);
 
+/** One line per source an import left out because it is over the ceilings (FF2): its name and its size, for the person to read before and after. */
+export const describeLeftOutSources = leftOut => leftOut.map(entry => `${entry.display_name || entry.source_id} (${mib(entry.bytes)} MiB)`);
+
 const sourceBytes = row => row.assets.reduce((sum, asset) => sum + asset.bytes.length, 0);
 const bySourceId = (a, b) => a.source_id.localeCompare(b.source_id);
 
@@ -238,8 +241,25 @@ export async function buildSourcePack(records) {
 
 // ---- reading a pack ----
 
-/** The ceilings of W11 (R2), judged from the length of each `data_base64` before any of it is decoded; a pack over them is refused whole. */
-function refuseOversizedPack(data) {
+/**
+ * A pack the ceilings of W11 (R2) say is too big. Still a SelfStudyDataError (the default import writes nothing), and `leftOut` lists the
+ * sources an import that was asked to leave them out (`leaveOutOversizedSources`, FF2) would not take: [{ source_id, display_name, bytes, reason: 'too_large' }].
+ */
+export class SelfStudyOversizedPackError extends SelfStudyDataError {
+  constructor(message, leftOut) {
+    super(message);
+    this.name = 'SelfStudyOversizedPackError';
+    this.leftOut = leftOut;
+  }
+}
+
+/**
+ * The ceilings of W11 (R2), judged from the length of each `data_base64` before any of it is decoded. Returns the sources to leave out (always a
+ * list of real, listed sources), or [] when the pack is within the ceilings. A pack over them is refused whole unless `leaveOut` says the person
+ * accepted an import without those sources. Which ones are left out is the rule the export uses: a source over 24 MiB goes; the others are taken
+ * in `source_id` order and one that no longer fits in 48 MiB goes, a smaller one after it may still stay.
+ */
+function oversizedSources(data, leaveOut) {
   const names = new Map((data.sources ?? []).filter(isRecord).map(source => [source.source_id, source.display_name || source.source_id]));
   const perSource = new Map();
   let total = 0;
@@ -249,20 +269,38 @@ function refuseOversizedPack(data) {
     total += bytes;
     perSource.set(asset.source_id, (perSource.get(asset.source_id) ?? 0) + bytes);
   }
+  let message = null;
   for (const [sourceId, bytes] of perSource) {
-    if (bytes > MAX_SOURCE_BYTES) fail(`nguồn "${names.get(sourceId) ?? sourceId}" nặng ${mib(bytes)} MiB, vượt trần ${MAX_SOURCE_BYTES / 1024 / 1024} MiB cho mỗi nguồn. Chưa ghi gì.`);
+    if (bytes > MAX_SOURCE_BYTES) { message = `nguồn "${names.get(sourceId) ?? sourceId}" nặng ${mib(bytes)} MiB, vượt trần ${MAX_SOURCE_BYTES / 1024 / 1024} MiB cho mỗi nguồn. Chưa ghi gì.`; break; }
   }
-  if (total > MAX_PACK_BYTES) fail(`các nguồn trong tệp nặng ${mib(total)} MiB, vượt trần ${MAX_PACK_BYTES / 1024 / 1024} MiB cho cả gói. Chưa ghi gì.`);
+  if (!message && total > MAX_PACK_BYTES) message = `các nguồn trong tệp nặng ${mib(total)} MiB, vượt trần ${MAX_PACK_BYTES / 1024 / 1024} MiB cho cả gói. Chưa ghi gì.`;
+  if (!message) return [];
+
+  const leftOut = [];
+  let carried = 0;
+  for (const sourceId of [...names.keys()].filter(id => typeof id === 'string').sort()) {
+    const bytes = perSource.get(sourceId) ?? 0;
+    if (bytes > MAX_SOURCE_BYTES || carried + bytes > MAX_PACK_BYTES) leftOut.push({ source_id: sourceId, display_name: names.get(sourceId), bytes, reason: 'too_large' });
+    else carried += bytes;
+  }
+  if (!leftOut.length) fail(message); // the excess is in assets no listed source owns: not a size problem to leave out, a broken pack
+  if (!leaveOut) throw new SelfStudyOversizedPackError(`Dữ liệu sao lưu không hợp lệ: ${message}`, leftOut);
+  return leftOut;
 }
 
 /**
  * The `sources` and `assets` of a backup, checked as far as can be done without hashing: shapes, ids, duplicates, links between
  * sources and assets, and the lessons' own claims about the files they cite. Missing lists are an older pack (no sources).
- * Returns [{ source, assets: [{ asset_id, media_type, sha256, bytes }] }].
+ * Returns { packs: [{ source, assets: [{ asset_id, media_type, sha256, bytes }] }], leftOut }.
+ *
+ * `leaveOut` (FF2, the person agreed to it) takes a pack over the ceilings without the sources that do not fit, listed in `leftOut`. For those
+ * only what is written in the file is checked: the shape of the source and of its asset entries, the links between them, and what the lessons say
+ * they cite against the source's own `content_sha256`. Their bytes are neither decoded nor hashed, so nothing here says those files are intact.
  */
-export function parseSourcePack(data, records) {
+export function parseSourcePack(data, records, { leaveOut = false } = {}) {
   for (const name of ['sources', 'assets']) if (data[name] !== undefined && !Array.isArray(data[name])) fail(`${name} phải là danh sách.`);
-  refuseOversizedPack(data);
+  const leftOut = oversizedSources(data, leaveOut);
+  const skipped = new Set(leftOut.map(entry => entry.source_id));
   const packs = new Map();
   for (const source of data.sources ?? []) {
     checkSource(source);
@@ -276,7 +314,9 @@ export function parseSourcePack(data, records) {
     if (!pack) fail(`liên kết hỏng: học liệu "${asset.asset_id}" thuộc nguồn không có trong tệp.`);
     if (pack.assets.some(entry => entry.asset_id === asset.asset_id)) fail(`học liệu "${asset.asset_id}" của nguồn "${asset.source_id}" bị trùng.`);
     if (!SHA256.test(asset.sha256 ?? '')) fail(`học liệu "${asset.asset_id}" thiếu hash hợp lệ.`);
-    if (typeof asset.data_base64 !== 'string' || !isBase64(asset.data_base64)) fail(`học liệu "${asset.asset_id}" không phải base64 hợp lệ.`);
+    if (typeof asset.data_base64 !== 'string') fail(`học liệu "${asset.asset_id}" không phải base64 hợp lệ.`);
+    if (skipped.has(asset.source_id)) { pack.assets.push({ asset_id: asset.asset_id }); continue; } // listed, never read
+    if (!isBase64(asset.data_base64)) fail(`học liệu "${asset.asset_id}" không phải base64 hợp lệ.`);
     pack.assets.push({ asset_id: asset.asset_id, media_type: asset.media_type, sha256: asset.sha256, bytes: base64ToBytes(asset.data_base64) });
   }
   for (const { source, assets } of packs.values()) {
@@ -290,7 +330,7 @@ export function parseSourcePack(data, records) {
       fail(`Bài học trích tệp khác với tệp "${pack.source.display_name}" trong gói (hash không khớp).`);
     }
   }
-  return [...packs.values()];
+  return { packs: [...packs.values()].filter(({ source }) => !skipped.has(source.source_id)), leftOut };
 }
 
 /** The part that hashes: every asset against its own SHA-256, then the original and snapshot against the source. */

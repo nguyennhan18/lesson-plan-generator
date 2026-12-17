@@ -5,12 +5,13 @@ import {
 } from '../../shared/storage/selfStudy.js';
 import { buildBackup, importSelfStudyBackup, listCourses, listSelfStudyLessons, loadCourse, loadSelfStudyLesson, saveSelfStudyLesson } from '../../shared/storage/selfStudyStore.js';
 import { buildBackupBundle } from '../../shared/storage/selfStudyBackup.js';
-import { buildSourcePack } from '../../shared/storage/selfStudySources.js';
+import { buildSourcePack, describeLeftOutSources, SelfStudyOversizedPackError } from '../../shared/storage/selfStudySources.js';
 import { deliverStep } from '../../shared/storage/selfStudyResults.js';
 import { confirmedVersionLabel, confirmedVersions } from '../../shared/storage/selfStudyHistory.js';
 import { latestRead, readFailureMessage } from './listRead.js';
 import SelfStudyLearn from './SelfStudyLearn.jsx';
 import { useBackupDownload } from './SelfStudyBackupConfirm.jsx';
+import SelfStudyImportConfirm from './SelfStudyImportConfirm.jsx';
 import SelfStudyItemSources from './SelfStudyItemSources.jsx';
 import SelfStudyScenes from './SelfStudyScenes.jsx';
 import SelfStudySources from './SelfStudySources.jsx';
@@ -261,6 +262,8 @@ export default function SelfStudyOutline({ onClose }) {
   const [error, setError] = useState('');
   const [readError, setReadError] = useState(''); // only a failed read of the list; refresh() never touches `error` (#97)
   const [notice, setNotice] = useState('');
+  const [heldImport, setHeldImport] = useState(null); // a backup with sources over the ceilings, waiting for the person's answer: { filename, text, leftOut } (FF2)
+  const [importing, setImporting] = useState(false);
   const picker = useRef(null);
   const reads = useRef(latestRead());
   const [offerBackup, backupDialog] = useBackupDownload(setNotice);
@@ -309,29 +312,48 @@ export default function SelfStudyOutline({ onClose }) {
     }
   };
 
-  const importChosen = async event => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
+  const runImport = async (text, filename, options = {}) => {
     try {
-      const result = await importSelfStudyBackup(await file.text());
+      const result = await importSelfStudyBackup(text, options);
       const parts = [`Đã nhập ${result.imported} Bài học`];
       if (result.same) parts.push(`${result.same} đã có sẵn, giữ nguyên`);
       if (result.conflicts.length) parts.push(`${result.conflicts.length} trùng ID nhưng khác nội dung nên giữ bản trên máy: ${result.conflicts.map(entry => entry.title || entry.lesson_id).join(', ')}`);
       if (result.courses) parts.push(`Khóa học: ${result.courses.imported} mới, ${result.courses.same} đã có sẵn${result.courses.conflicts.length ? `, ${result.courses.conflicts.length} khác nội dung nên giữ bản trên máy` : ''}`);
       if (result.history) parts.push(`lịch sử học: ${result.history.imported} phiên bản được gộp thêm, ${result.history.same} không đổi${result.history.skipped ? `, ${result.history.skipped} bỏ qua vì phiên bản Bài học không khớp` : ''}`);
       if (result.sources) {
-        const { imported, same, conflicts, missing } = result.sources;
+        const { imported, same, conflicts, missing, left_out: leftOut = [] } = result.sources;
         parts.push(`nguồn tài liệu: ${imported} được thêm, ${same} không đổi${conflicts.length ? `, ${conflicts.length} khác với bản trên máy nên giữ bản trên máy: ${conflicts.map(entry => entry.display_name).join(', ')}` : ''}`);
-        if (missing.length) parts.push(`${missing.length} nguồn được trích dẫn mà tệp sao lưu và máy này chưa có (đủ), nên chưa mở được bản gốc/trang/vùng cắt của: ${missing.map(entry => entry.display_name).join(', ')}`);
+        if (leftOut.length) parts.push(`${leftOut.length} nguồn bị bỏ vì vượt trần dung lượng (nội dung của chúng không được đọc hay kiểm hash; tệp sao lưu của bạn không đổi): ${describeLeftOutSources(leftOut).join('; ')}`);
+        const left = new Set(leftOut.map(entry => entry.source_id));
+        const others = missing.filter(entry => !left.has(entry.source_id));
+        if (others.length) parts.push(`${others.length} nguồn được trích dẫn mà tệp sao lưu và máy này chưa có (đủ), nên chưa mở được bản gốc/trang/vùng cắt của: ${others.map(entry => entry.display_name).join(', ')}`);
       }
       setNotice(`${parts.join('; ')}.`);
       setError('');
       await refresh();
     } catch (failure) {
+      if (failure instanceof SelfStudyOversizedPackError && !options.leaveOutOversizedSources && failure.leftOut.length) {
+        setNotice('');
+        setError('');
+        setHeldImport({ filename, text, leftOut: failure.leftOut }); // nothing was written; the person decides
+        return;
+      }
       setNotice('');
       setError(messageOf(failure));
     }
+  };
+
+  const importChosen = async event => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    await runImport(await file.text(), file.name);
+  };
+
+  const confirmPartialImport = async () => {
+    const { text, filename } = heldImport;
+    setImporting(true);
+    try { await runImport(text, filename, { leaveOutOversizedSources: true }); } finally { setImporting(false); setHeldImport(null); }
   };
 
   if (open) return <Editor initial={open} onBack={() => { setOpen(null); refresh(); }} />;
@@ -367,6 +389,7 @@ export default function SelfStudyOutline({ onClose }) {
         )}
       </main>
       {backupDialog}
+      <SelfStudyImportConfirm held={heldImport} busy={importing} onConfirm={confirmPartialImport} onCancel={() => { setHeldImport(null); setNotice('Đã hủy, chưa nhập gì.'); }} />
     </div>
   );
 }

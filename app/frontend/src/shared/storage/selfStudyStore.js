@@ -117,8 +117,8 @@ export async function listSelfStudyLessons() {
  * check (formats, IDs, links, versions, cycles) runs first, so a bad file writes nothing. Each step is idempotent: if a
  * later step fails, nothing is lost and importing the same file again completes it (#83).
  */
-export async function importSelfStudyBackup(text) {
-  const { records, courses, histories, sources } = parseBackupBundle(text);
+export async function importSelfStudyBackup(text, { leaveOutOversizedSources = false } = {}) {
+  const { records, courses, histories, sources, leftOut } = parseBackupBundle(text, { leaveOutOversizedSources });
   for (const record of records) await assertFingerprints(record);
   await verifySourcePack(sources);
   const known = new Set([...(await readAll()).map(row => row.lesson_id), ...records.map(record => record.lesson.lesson_id)]);
@@ -137,8 +137,9 @@ export async function importSelfStudyBackup(text) {
       throw new SelfStudySaveError('unavailable', 'Bài học đã nhập nhưng chưa ghi được Khóa học vào trình duyệt. Nhập lại cùng tệp để hoàn tất.');
     }
   }
-  const lacking = await missingSources(records);
-  if (sources.length || lacking.length) result.sources = { ...sourceResult, missing: lacking };
+  const tooLarge = new Set(leftOut.map(entry => entry.source_id));
+  const lacking = (await missingSources(records)).map(entry => (tooLarge.has(entry.source_id) ? { ...entry, reason: 'too_large' } : entry));
+  if (sources.length || lacking.length || leftOut.length) result.sources = { ...sourceResult, missing: lacking, ...(leftOut.length ? { left_out: leftOut } : {}) };
   const versionsOf = new Map((await readAll()).map(row => [row.lesson_id, new Set((row.versions ?? []).map(version => version.version_id))]));
   if (histories.length) result.history = { imported: 0, same: 0, skipped: 0 };
   for (const history of histories) {
