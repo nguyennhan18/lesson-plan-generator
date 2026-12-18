@@ -47,11 +47,14 @@ class StalledServer:
         self._real = forkserver.connect_to_new_process
         self._answer = threading.Event()
         self.requests = 0
+        self.fails_with = None  # set: the start ends in this error once released, as when the server went away while it waited
         monkeypatch.setattr(forkserver, "connect_to_new_process", self._connect)
 
     def _connect(self, fds):
         self.requests += 1
         self._answer.wait(30)
+        if self.fails_with is not None:
+            raise self.fails_with
         return self._real(fds)
 
     def release(self):
@@ -502,6 +505,21 @@ def test_when_the_server_answers_the_start_it_was_given_up_on_is_cleaned_up_and_
     assert settled(threads)
     assert mp.active_children() == []  # the late worker is stopped and closed
     assert runner.run("math.x", {})["sympy_loaded"] is True  # gate closed: forked from the server again
+
+
+@needs_forkserver
+def test_a_start_that_fails_after_the_job_gave_up_closes_the_gate_too(monkeypatch, stalled_server):
+    use(monkeypatch, job_entries.report)
+    runner = JobRunner(start="forkserver")
+    threads = threading.active_count()
+    stalled_server.fails_with = ConnectionResetError("the server went away")  # the start the job gives up on will end in an error, not in a worker
+    with pytest.raises(JobError):
+        runner.run("math.x", {}, timeout=0.3)
+    assert runner.run("math.x", {}, timeout=3)["sympy_loaded"] is False  # gate open
+    stalled_server.release()
+    assert settled(threads)
+    stalled_server.fails_with = None  # the server is back
+    assert runner.run("math.x", {})["sympy_loaded"] is True  # an answer of any kind closes the gate: forked from the server again
 
 
 @needs_forkserver
