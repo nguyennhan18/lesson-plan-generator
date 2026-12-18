@@ -116,6 +116,8 @@ Cả hai đỏ ổn định khi chạy riêng từng tệp và **đỏ y hệt k
 - Ở lượt chạy toàn bộ sau khi sửa #98 (PROGRESS, 95/95) hai ca này đạt. Chưa biết Chrome khi đó là bản nào; nghi lệch thời gian giữa `focus()` của test và lần dựng lại màn workspace, hoặc khác biệt Chrome. Chưa thử.
 Không sửa vì ngoài phạm vi (AGENTS §3.1). Cần một vé riêng và người nhận.
 
+**Cập nhật 2026-12-18 (phiên Focused Fix sau, chưa sửa mã):** đã điều tra bằng trace và tái hiện xác định. Cả hai là **lỗi sản phẩm do #98**, không phải lỗi test: ca Learn mất sự kiện mở Cảnh trong khoảng ≈ 16 ms trước khi bộ kiểm có mặt (đúng với giả thuyết "lệch thời gian giữa `focus()` và lần dựng lại workspace" ở trên); ca Sources do chữ "Căn cứ đáp án" co từ 2 dòng xuống 1 dòng khi mở Cảnh làm nút dịch 19,5 px giữa nhấn và thả (giả thuyết "khác biệt Chrome" bị loại: Chrome 159 và Chromium 156 cùng đỏ). Chi tiết, bản sửa thử và đề xuất: [bản bàn giao tiếp theo](self-study-99-followup-2026-12-18.md) mục 1.
+
 ## 9. Hạn chế, rủi ro và quyết định cần chủ dự án
 **Chưa xác minh (chờ CI Ubuntu).**
 1. **AC8.** Hai ca `test_on_linux_a_worker_still_gets_its_memory_and_cpu_ceilings[spawn|forkserver]` bị bỏ qua ở macOS (lý do ghi cạnh test) và tự chạy khi CI Ubuntu chạy `make test-backend`; phần này không cần sửa workflow. Chúng chỉ kiểm giá trị `getrlimit` trong con. Còn phải xem trên Linux: một con fork từ server thừa kế không gian địa chỉ đã nạp SymPy của server, mà `_entry` đặt `RLIMIT_AS` 1,5 GiB, nên một lượt `math.*` thật qua forkserver phải xong dưới trần đó (đã có `test_a_math_job_returns_the_workers_verdict[forkserver]`, chạy cùng đợt) và cần số đo RSS/VM của server và của con.
@@ -123,7 +125,7 @@ Không sửa vì ngoài phạm vi (AGENTS §3.1). Cần một vé riêng và ng�
 3. **Đổi mặc định** chỉ xét sau khi (1) đạt. `auto` chưa tồn tại: hiện là giá trị lạ → `spawn` kèm cảnh báo (có test; test đó phải đổi khi `auto` ra đời).
 
 **Hạn chế đã biết, quyết định không xử lý trong phiên này.**
-4. **Server không bao giờ trả lời** (mô phỏng bằng `connect_to_new_process` ngủ 60 s; chưa gặp thật). Mỗi lượt `job_timeout` đúng hạn (đo 0,30–0,31 s với hạn 0,3 s) và không dự phòng `spawn` (quyết định 6). Mỗi lượt đã bỏ cuộc để lại **1 luồng nền và 2 descriptor** cho tới khi server trả lời hoặc tiến trình thoát (đo: 6 lượt → 6 luồng, 12 descriptor). Tiến trình vẫn thoát trong ≈ 2 s nhờ `_settle_starts` (đo: 6 lượt 1,9 s + thoát ≈ 2 s = 3,9 s cả lần chạy). Chưa có bộ ngắt mạch; đó là quyết định thiết kế riêng (AGENTS §9 "Ask first").
+4. **Server không bao giờ trả lời** (mô phỏng bằng `connect_to_new_process` ngủ 60 s; chưa gặp thật). Mỗi lượt `job_timeout` đúng hạn (đo 0,30–0,31 s với hạn 0,3 s) và không dự phòng `spawn` (quyết định 6). Mỗi lượt đã bỏ cuộc để lại **1 luồng nền và 2 descriptor** cho tới khi server trả lời hoặc tiến trình thoát (đo: 6 lượt → 6 luồng, 12 descriptor). **[Đính chính 2026-12-18: số 2 descriptor là số mô phỏng và sai. Đo bằng server thật bị `SIGSTOP` trên macOS là 7 descriptor (6 đầu ống + 1 socket) mỗi lượt bỏ cuộc, cạn descriptor thì mọi lượt ra `OSError` thô và tiến trình không thoát được; xem [bản bàn giao tiếp theo](self-study-99-followup-2026-12-18.md) mục 2.1.]** Tiến trình vẫn thoát trong ≈ 2 s nhờ `_settle_starts` (đo: 6 lượt 1,9 s + thoát ≈ 2 s = 3,9 s cả lần chạy). Chưa có bộ ngắt mạch; đó là quyết định thiết kế riêng (AGENTS §9 "Ask first").
 5. **Server chết giữa lúc bắt tay:** một worker đã fork có thể mồ côi chờ dữ liệu; `RLIMIT_CPU` (20 s, chỉ Linux) không giới hạn thời gian chờ không dùng CPU. Suy từ mã, chưa tái hiện.
 6. **Môi trường của con** là môi trường lúc server khởi động (lý do `ingest.*` luôn `spawn`). Nếu sau này worker `math.*` đọc cấu hình từ biến môi trường đổi theo thời gian, cần khởi động lại server.
 7. **Lượt `math.*` đầu tiên** của tiến trình không nhanh hơn `spawn` (≈ 0,21 s; không khởi động trước, quyết định 4).
@@ -132,7 +134,7 @@ Không sửa vì ngoài phạm vi (AGENTS §3.1). Cần một vé riêng và ng�
 10. Windows không có `forkserver`: dùng `spawn` kèm cảnh báo (có test mô phỏng; chưa chạy ở Windows thật).
 11. Vài test có biên thời gian (hạn 1 s trong [0,95; 1,8) s; server chậm < 1 s; thoát < 10 s). Nếu CI chậm làm đỏ giả thì nới biên kèm lý do, không bỏ test.
 
-**Cần quyết định của chủ dự án.** (a) Chạy CI Ubuntu, xem hai ca Linux và đo bộ nhớ trước khi cân nhắc đổi mặc định (`auto`). (b) Có thêm bộ ngắt mạch cho server không trả lời không. (c) Giao việc điều tra hai ca E2E đỏ có sẵn (mục 8).
+**Cần quyết định của chủ dự án.** (a) Chạy CI Ubuntu, xem hai ca Linux và đo bộ nhớ trước khi cân nhắc đổi mặc định (`auto`). (b) Có thêm bộ ngắt mạch cho server không trả lời không (đã khảo sát 2026-12-18, đề xuất cổng "khởi động đã bỏ chưa được trả lời", chờ duyệt: bản bàn giao tiếp theo, mục 2 và 3). (c) Giao việc điều tra hai ca E2E đỏ có sẵn (mục 8; đã điều tra 2026-12-18, kết luận ở mục 8 trên và bản bàn giao tiếp theo, mục 1).
 
 **Không làm (đúng phạm vi):** khởi động trước server, gom lượt, cache bền, `auto`, sửa workflow CI, đổi route/API/schema/quy tắc Toán, đóng hay ký bất kỳ mốc nào.
 
