@@ -37,10 +37,61 @@ def forkserver_is_running():
         JobRunner(start="forkserver").run("math.derivative", DERIVATIVE)
 
 
-@pytest.fixture(params=["spawn", pytest.param("forkserver", marks=needs_forkserver)])
-def start(request):
-    """Mọi hành vi dưới đây phải đúng với cả hai cách khởi động worker."""
-    return request.param
+class StalledServer:
+    """A forkserver that takes a start request and does not answer until `release()`: the start sits in its helper thread, as it does when the real server is stopped.
+    `requests` counts how many starts ever reached it."""
+
+    def __init__(self, monkeypatch):
+        from multiprocessing import forkserver
+
+        self._real = forkserver.connect_to_new_process
+        self._answer = threading.Event()
+        self.requests = 0
+        monkeypatch.setattr(forkserver, "connect_to_new_process", self._connect)
+
+    def _connect(self, fds):
+        self.requests += 1
+        self._answer.wait(30)
+        return self._real(fds)
+
+    def release(self):
+        self._answer.set()
+
+
+def settled(threads, seconds=8.0):
+    """The starts that were in flight have come and gone: no helper thread is left beyond the `threads` there were."""
+    end = time.monotonic() + seconds
+    while threading.active_count() > threads and time.monotonic() < end:
+        time.sleep(0.05)
+    return threading.active_count() <= threads
+
+
+def descriptors():
+    return len(os.listdir("/dev/fd"))  # includes the one listing it, the same each time
+
+
+@pytest.fixture
+def stalled_server(monkeypatch):
+    threads = threading.active_count()
+    server = StalledServer(monkeypatch)
+    yield server
+    server.release()  # whatever the test did, no start stays blocked past it
+    settled(threads)
+
+
+@pytest.fixture(params=["spawn", pytest.param("forkserver", marks=needs_forkserver), pytest.param("forkserver-while-unanswered", marks=needs_forkserver)])
+def start(request, monkeypatch):
+    """Mọi hành vi dưới đây phải đúng với cả ba cách khởi động worker. Biến thể thứ ba chạy chúng khi một lượt khởi động đã bỏ cuộc mà server chưa trả lời
+    (cổng mở): lúc đó `math.*` cũng spawn, nên mọi điều dưới đây vẫn phải đúng."""
+    if request.param != "forkserver-while-unanswered":
+        return request.param
+    threads = threading.active_count()
+    server = StalledServer(monkeypatch)
+    request.addfinalizer(lambda: (server.release(), settled(threads)))
+    with pytest.raises(JobError) as late:
+        JobRunner(start="forkserver").run("math.x", {}, timeout=0.2)  # the server never answers: this job gives up and the gate opens
+    assert late.value.code == "job_timeout"
+    return "forkserver"
 
 
 def alive(pid):
@@ -352,13 +403,161 @@ def test_a_forkserver_that_is_slow_to_answer_cannot_hold_a_job_past_its_deadline
     assert not caplog.records  # slow is not broken: the runner does not stop using the server for it
     monkeypatch.setattr(forkserver, "connect_to_new_process", real)
     use(monkeypatch, job_entries.report)
-    assert runner.run("math.x", {})["sympy_loaded"] is True  # still forked from the server, not spawned
     end = time.monotonic() + 8
     while threading.active_count() > threads and time.monotonic() < end:  # the late start has now come and gone: the helper is finished
         time.sleep(0.05)
     assert threading.active_count() == threads
     assert mp.active_children() == []  # and the worker it started is stopped and closed, not spinning
     assert still_open and all(still_open)  # a descriptor closed under the starting thread could be reused by anything else, and then sent to the server
+    # While that start was unanswered, math jobs spawned (see "an unanswered start" below). It was answered, so the server is used again: slow is not broken.
+    assert runner.run("math.x", {})["sympy_loaded"] is True  # forked from the server, not spawned
+
+
+# ---- một lượt khởi động đã bỏ cuộc mà server chưa trả lời: lượt `math.*` mới dùng spawn, không chờ server thêm (#99, theo dõi sau bản bàn giao) ----
+
+
+@needs_forkserver
+def test_while_a_start_the_job_gave_up_on_is_unanswered_math_jobs_spawn_and_nothing_runs_twice(monkeypatch, tmp_path, stalled_server):
+    use(monkeypatch, job_entries.report)
+    runner = JobRunner(start="forkserver")
+    gave_up, follow_up = str(tmp_path / "gave-up"), str(tmp_path / "follow-up")
+    with pytest.raises(JobError) as late:
+        runner.run("math.x", {"note": gave_up}, timeout=0.3)
+    assert late.value.code == "job_timeout"
+    answer = runner.run("math.x", {"note": follow_up}, timeout=3)  # the server is still silent: asking it again would use up all 3 s
+    assert answer["sympy_loaded"] is False  # a fresh interpreter, not a fork of the server
+    assert len(noted(follow_up)) == 1
+    assert noted(gave_up) == []  # the job that timed out was not run again, by spawn or by anything else
+    assert stalled_server.requests == 1  # the server was asked once: for the job that gave up
+
+
+@needs_forkserver
+def test_a_silent_server_leaves_one_start_behind_however_many_math_jobs_follow(monkeypatch, stalled_server):
+    use(monkeypatch, job_entries.report)
+    runner = JobRunner(start="forkserver")
+    threads = threading.active_count()
+    with pytest.raises(JobError):
+        runner.run("math.x", {}, timeout=0.3)
+    held = descriptors()  # what the one start in flight holds
+    for _ in range(10):
+        assert runner.run("math.x", {}, timeout=3)["sympy_loaded"] is False
+    assert threading.active_count() == threads + 1  # the one start in flight, not one more per job
+    assert descriptors() <= held  # and it holds no more than it did
+    assert stalled_server.requests == 1
+
+
+@needs_forkserver
+def test_many_math_jobs_at_once_against_a_silent_server_cost_one_start_and_all_end_in_a_structured_result(monkeypatch, stalled_server):
+    use(monkeypatch, job_entries.report)
+    runner = JobRunner(start="forkserver")
+    threads, before = threading.active_count(), descriptors()
+    outcomes = []
+
+    def job(timeout):
+        try:
+            outcomes.append(runner.run("math.x", {}, timeout=timeout)["sympy_loaded"])
+        except JobError as error:
+            outcomes.append(error.code)
+        except BaseException as error:  # a raw OSError (no descriptors left) or anything else is not a result the caller can read
+            outcomes.append(type(error).__name__)
+
+    first = threading.Thread(target=job, args=(0.3,))  # asks the silent server, and gives up on it
+    first.start()
+    end = time.monotonic() + 5
+    while stalled_server.requests < 1 and time.monotonic() < end:
+        time.sleep(0.01)
+    crowd = [threading.Thread(target=job, args=(5,)) for _ in range(11)]  # arrive while that start is in flight
+    for thread in crowd:
+        thread.start()
+    for thread in [first, *crowd]:
+        thread.join(30)
+    assert len(outcomes) == 12
+    assert set(outcomes) <= {False, "job_timeout", "job_busy"}  # a verdict from a spawned worker, or a refusal the caller can read; never a crash
+    assert False in outcomes  # the silent server did not take every job with it
+    assert outcomes.count("job_timeout") == 1  # only the job that asked the server gave up on it
+    assert stalled_server.requests == 1
+    assert threading.active_count() == threads + 1
+    assert descriptors() - before <= 2  # the two ends of the one pipe the start in flight keeps
+
+
+@needs_forkserver
+def test_the_gate_belongs_to_the_server_not_to_one_runner(monkeypatch, stalled_server):
+    use(monkeypatch, job_entries.report)
+    with pytest.raises(JobError):
+        JobRunner(start="forkserver").run("math.x", {}, timeout=0.3)
+    assert JobRunner(start="forkserver").run("math.x", {}, timeout=3)["sympy_loaded"] is False  # another runner shares the same silent server
+    assert stalled_server.requests == 1
+
+
+@needs_forkserver
+def test_when_the_server_answers_the_start_it_was_given_up_on_is_cleaned_up_and_math_jobs_fork_from_it_again(monkeypatch, stalled_server):
+    use(monkeypatch, job_entries.hang)  # the worker of the job that gives up: if it turns up late it must not be left spinning
+    runner = JobRunner(start="forkserver")
+    threads = threading.active_count()
+    with pytest.raises(JobError):
+        runner.run("math.x", {}, timeout=0.3)
+    use(monkeypatch, job_entries.report)
+    assert runner.run("math.x", {}, timeout=3)["sympy_loaded"] is False  # gate open
+    stalled_server.release()
+    assert settled(threads)
+    assert mp.active_children() == []  # the late worker is stopped and closed
+    assert runner.run("math.x", {})["sympy_loaded"] is True  # gate closed: forked from the server again
+
+
+@needs_forkserver
+def test_while_a_start_is_unanswered_other_jobs_spawn_with_the_environment_of_the_moment(monkeypatch, stalled_server):
+    use(monkeypatch, job_entries.report)
+    runner = JobRunner(start="forkserver")
+    with pytest.raises(JobError):
+        runner.run("math.x", {}, timeout=0.3)
+    monkeypatch.setenv("JOBS_TEST_VALUE", "set-while-the-server-is-silent")
+    ingest = runner.run("ingest.document", {"env": "JOBS_TEST_VALUE"}, timeout=3)
+    assert ingest["env"] == "set-while-the-server-is-silent"
+    assert ingest["sympy_loaded"] is False
+
+
+@needs_forkserver
+def test_the_gate_is_warned_about_once_per_opening_and_noted_once_when_it_closes(monkeypatch, caplog, stalled_server):
+    use(monkeypatch, job_entries.report)
+    runner = JobRunner(start="forkserver")
+    threads = threading.active_count()
+    with caplog.at_level("INFO", logger="lessonai.services.jobs"):
+        with pytest.raises(JobError):
+            runner.run("math.x", {}, timeout=0.3)
+        assert not caplog.records  # the job's own timeout is its report; nobody has been moved to spawn yet
+        for _ in range(3):
+            runner.run("math.x", {}, timeout=3)
+        warnings = [record for record in caplog.records if record.levelname == "WARNING"]
+        assert len(warnings) == 1 and "forkserver" in warnings[0].getMessage()  # once for the opening, not once per job
+        stalled_server.release()
+        assert settled(threads)
+        notes = [record for record in caplog.records if record.levelname == "INFO"]
+        assert len(notes) == 1 and "forkserver" in notes[0].getMessage()  # and one line when it answered
+        assert runner.run("math.x", {})["sympy_loaded"] is True
+        assert len(caplog.records) == 2  # using the server again says nothing more
+        again = StalledServer(monkeypatch)  # a second silence is a second opening
+        with pytest.raises(JobError):
+            runner.run("math.x", {}, timeout=0.3)
+        runner.run("math.x", {}, timeout=3)
+        runner.run("math.x", {}, timeout=3)
+        assert len([record for record in caplog.records if record.levelname == "WARNING"]) == 2
+        again.release()
+        assert settled(threads)
+
+
+@needs_forkserver
+def test_in_spawn_mode_nothing_consults_the_gate_and_nothing_is_logged(monkeypatch, caplog, stalled_server):
+    monkeypatch.delenv("LESSONAI_JOB_START", raising=False)
+    use(monkeypatch, job_entries.report)
+    with pytest.raises(JobError):
+        JobRunner(start="forkserver").run("math.x", {}, timeout=0.3)  # another runner opened the gate
+    threads = threading.active_count()
+    with caplog.at_level("INFO", logger="lessonai.services.jobs"):
+        for runner in (JobRunner(start="spawn"), JobRunner()):
+            assert runner.run("math.x", {}, timeout=3)["sympy_loaded"] is False
+    assert not caplog.records
+    assert threading.active_count() == threads  # no helper thread, no start
+    assert stalled_server.requests == 1  # only the forkserver runner's job ever reached the server
 
 
 LEAVES_WHILE_A_START_IS_IN_FLIGHT = textwrap.dedent("""
