@@ -77,7 +77,7 @@ function AnswerBasis({ question, basis, canConfirm, onApprove, onRevoke }) {
   const last = (question.approval_history ?? []).at(-1);
   return (
     <div className="ss-note" aria-label="Căn cứ đáp án">
-      <p>{`Căn cứ đáp án: ${basis.text} · ${teacher ? `giáo viên duyệt lúc ${at(teacher.issued_at)} (Learn kiểm lại chữ ký)` : 'chưa có giáo viên duyệt'}`}</p>
+      <p className="ss-basis">{`Căn cứ đáp án: ${basis.text} · ${teacher ? `giáo viên duyệt lúc ${at(teacher.issued_at)} (Learn kiểm lại chữ ký)` : 'chưa có giáo viên duyệt'}`}</p>
       {!teacher && last && <p>{`Duyệt đáp án lúc ${at(last.confirmed_at)} đã thu hồi lúc ${at(last.revoked_at)} vì ${WITHDRAWAL_TEXT[last.reason] ?? 'nội dung đã đổi'}.`}</p>}
       {teacher
         ? <button type="button" className="wb-btn wb-btn--quiet" disabled={!canConfirm} aria-label={`Thu hồi duyệt đáp án: ${question.prompt}`} onClick={() => onRevoke(teacher)}>Thu hồi duyệt đáp án</button>
@@ -153,16 +153,21 @@ function useMachineChecks(scenes) {
   const listed = scenes.map(scene => ({ sceneId: scene.scene_id, questions: scene.blocks.filter(block => block.kind === 'question' && !block.question.blocked && block.question.kind === 'single_choice').map(block => block.question) }));
   const listedRef = useRef(listed);
   listedRef.current = listed;
+  // An open must never be lost to the gap between a commit and the checker being in state: refs are read by the handler at once.
+  const openedRef = useRef(new Set()); // opened before the checker exists (replayed into it)
+  const checkerRef = useRef(null); // the live checker, visible to handlers before React has re-rendered with it
   useEffect(() => {
     const made = createMachineChecker({ verify: verifyAssessment, onChange: () => redraw(count => count + 1) });
+    for (const sceneId of openedRef.current) made.open(sceneId);
+    checkerRef.current = made;
     setChecker(made);
-    return () => made.dispose();
+    return () => { checkerRef.current = null; made.dispose(); };
   }, []);
   const signature = listed.map(scene => `${scene.sceneId}:${scene.questions.map(evidenceKey).join(',')}`).join('|');
   useEffect(() => { checker?.sync(listedRef.current); }, [checker, signature]);
   return {
     read: (sceneId, question) => (checker ? checker.read(sceneId, question) : { state: question.evidence?.some(entry => entry.kind === 'machine_proof') ? 'unopened' : 'none' }),
-    open: sceneId => { if (checker) { checker.open(sceneId); checker.sync(listedRef.current); } },
+    open: sceneId => { openedRef.current.add(sceneId); const live = checkerRef.current; if (live) { live.open(sceneId); live.sync(listedRef.current); } },
   };
 }
 

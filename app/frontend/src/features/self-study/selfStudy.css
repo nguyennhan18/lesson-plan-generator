@@ -20,6 +20,7 @@
 .ss-error { border: 1px solid var(--ink); box-shadow: inset 4px 0 0 var(--ink); padding: 10px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .ss-error p { margin: 0; flex: 1; min-width: 240px; }
 .ss-note { margin: 0; color: var(--pencil); font-size: 13px; }
+.ss-note .ss-basis { min-height: 3em; }
 @media (max-width: 640px) { .ss-row { grid-template-columns: 1fr; } }
 .ss-ai { border: 1px solid var(--ink); padding: 16px; }
 .ss-ai h2 { margin: 0; font-size: 15px; font-weight: 600; }
