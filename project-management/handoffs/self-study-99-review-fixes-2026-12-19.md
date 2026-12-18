@@ -134,7 +134,7 @@ Không chạy lại trong phiên này: backend với `LESSONAI_JOB_START=forkser
 - **Mã (2):** `app/frontend/src/features/self-study/SelfStudyScenes.jsx`, `app/frontend/src/features/self-study/selfStudy.css`; **script (1):** `scripts/quality/ac8_report.py`.
 - **Test (2):** `app/backend/tests/test_ac8_report.py` (mới), `app/frontend/e2e/self-study-scene-open.spec.js` (+15 ca).
 - **Tài liệu (6):** `AGENTS.md`, `project-management/PROGRESS.md`, `project-management/handoffs/self-study-99-review-fixes-2026-12-19.md` (mới, bản này), `…/self-study-99-stall-fix-2026-12-18.md`, `…/self-study-99-followup-2026-12-18.md`, `…/self-study-99-forkserver-2026-12-18.md`.
-- Bằng chứng cục bộ, không vào Git: `reports/self-study-99-c3-2026-12-19/`.
+- Bằng chứng cục bộ, không vào Git: `reports/self-study-99-c3-2026-12-19/` và `reports/self-study-99-review-fixes-2026-12-19/`.
 
 Không đổi: `services/jobs.py`, `assessment.py`, `math_spec.py`, `main.py`, `api_contract.json`, workflow CI, dependency, `.gitignore`, hai spec gốc `self-study-learn.spec.js` và `self-study-sources.spec.js`.
 
@@ -151,4 +151,6 @@ Skill `code-review` của mattpocock chạy hai sub-agent song song, trái yêu 
 4. **Backlog giữ nguyên:** C2/O6 (nhả khóa khi khởi động, phân loại `EMFILE`) và O7. Thẻ Cảnh tràn ≈ 21 px ở 480 px là việc riêng nếu bạn muốn.
 
 ## Bằng chứng
-`reports/self-study-99-c3-2026-12-19/` (git-ignored): `README.md`, `probe/` (`c3_common.py`, `c3_job.py`, `c3_server_hook.py`, `c3_probe.py`, `run_c3.py`), `evidence/` (`c3_report.json` và các tệp dấu `*.jsonl` của 11 kịch bản). Phần C1 (ảnh chụp, nhật ký đỏ/xanh, kết quả đột biến) nằm ở thư mục tạm của phiên, không lưu bền; số liệu đã chép vào mục 4 và 7.
+Hai thư mục mới, git-ignored (không vào Git, chỉ có ở máy này):
+- `reports/self-study-99-c3-2026-12-19/`: `README.md`, `probe/` (`c3_common.py`, `c3_job.py`, `c3_server_hook.py`, `c3_probe.py`, `run_c3.py`), `evidence/` (`c3_report.json` và các tệp dấu `*.jsonl` của 11 kịch bản).
+- `reports/self-study-99-review-fixes-2026-12-19/`: `README.md`; `a1/` (nhật ký đỏ trên script của `b950d86` và xanh ở HEAD, `mutate_ac8.py`); `c1/` (nhật ký đỏ/xanh, `mutate_c1.py`, `mutation_run.log` và 10 nhật ký đột biến, `e2e_full.log`, `build_final.log`, ảnh chụp 480/800/1024 px, số đo tràn ở 480 px); `regression/` (nhật ký backend 961 passed).
