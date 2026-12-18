@@ -5,7 +5,8 @@ AC8 (trần bộ nhớ và CPU vẫn áp dụng cho worker của forkserver) ch�
   R1/R2  test_on_linux_a_worker_still_gets_its_memory_and_cpu_ceilings[spawn|forkserver]   giá trị getrlimit bên trong worker
   R3     test_a_math_job_returns_the_workers_verdict[forkserver]                            một lượt Toán thật xong dưới RLIMIT_AS
   R4     mọi ca `forkserver` của tests/test_math_gate_start_methods.py                      40 mệnh đề thật: cùng kết quả với spawn, dưới trần
-Ca bị bỏ qua KHÔNG phải ca đạt (macOS báo đúng như vậy). Mã thoát: 0 đã xác minh, 3 chưa xác minh (thiếu hoặc bỏ qua), 1 một ca bắt buộc hỏng.
+Ca bị bỏ qua KHÔNG phải ca đạt (macOS báo đúng như vậy). Mã thoát, theo thứ tự ưu tiên: 1 khi BẤT KỲ ca bắt buộc nào hỏng (failed hoặc error), kể cả khi ca khác bị bỏ qua hay
+thiếu (lỗi không bao giờ bị che sau "chưa xác minh"); 3 khi không ca nào hỏng nhưng còn ca bị bỏ qua hoặc thiếu; 0 chỉ khi mọi ca bắt buộc đạt.
 
 Sau đó in thêm, chỉ để tham khảo và không ảnh hưởng mã thoát, trạng thái các ca của cổng "lượt khởi động bỏ dở" (J2, J5, J6: server thật bị dừng) vì chúng
 là bằng chứng Linux cần cho L3 trước khi xét đổi mặc định. Lỗi của chúng đã làm CI đỏ sẵn.
@@ -38,7 +39,7 @@ def state(case):
 
 def main(path):
     cases = [(c.get("classname"), c.get("name"), state(c)) for c in ET.parse(path).getroot().iter("testcase")]
-    rows, worst = [], 0
+    rows = []
     for label, classname, name in REQUIRED:
         found = [s for c, n, s in cases if c == classname and n == name]
         verdict = found[0] if found else "missing"
@@ -48,7 +49,8 @@ def main(path):
     rows.append(("R4", f"tests.test_math_gate_start_methods::*forkserver* ({len(corpus)} cases)", corpus_state))
     for label, ident, verdict in rows:
         print(f"{label}  {verdict:8}  {ident}")
-        worst = max(worst, {"passed": 0, "skipped": 3, "missing": 3, "failed": 1}[verdict])
+    verdicts = {verdict for _, _, verdict in rows}
+    worst = 1 if "failed" in verdicts else 3 if verdicts != {"passed"} else 0  # a failure outranks a case that could not run: it is never hidden behind "not verified"
     print("AC8:", {0: "VERIFIED on this run's platform", 3: "NOT VERIFIED (a required case is missing or skipped)", 1: "FAILED"}[worst])
     print()
     print("Tham khảo (L3, không tính vào mã thoát):")
