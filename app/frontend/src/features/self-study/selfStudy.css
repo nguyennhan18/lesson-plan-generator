@@ -20,7 +20,21 @@
 .ss-error { border: 1px solid var(--ink); box-shadow: inset 4px 0 0 var(--ink); padding: 10px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .ss-error p { margin: 0; flex: 1; min-width: 240px; }
 .ss-note { margin: 0; color: var(--pencil); font-size: 13px; }
-.ss-note .ss-basis { min-height: 3em; }
+/* "Căn cứ đáp án": always two lines (3em at line-height 1.5), no more and no less, so a late answer never moves the buttons below it (C1, #98). */
+.ss-basis-box { position: relative; }
+.ss-note .ss-basis { min-height: 3em; max-height: 3em; overflow: hidden; }
+.ss-basis-box--full .ss-basis { max-height: none; overflow: visible; }
+/* Toggle (the shared .wb-link look): tucked into the corner of the second line over a fade, so it takes no room of its own. Its touch target is 24px high
+   (the line plus 5px upwards) and never reaches down onto the button below. The selectors repeat .ss-basis-box to win over .wb-link whatever the load order. */
+.ss-basis-box .ss-basis-toggle {
+  position: absolute; right: 0; bottom: 0; height: 1.5em; padding: 0 0 0 2.5em;
+  background: linear-gradient(to right, transparent, var(--paper) 2em); font-size: 13px; line-height: 1.5;
+}
+.ss-basis-box .ss-basis-toggle::before { content: '… '; display: inline-block; } /* inline-block: the link underline does not run under the ellipsis */
+.ss-basis-box .ss-basis-toggle::after { content: ''; position: absolute; inset: -5px 0 0 0; }
+/* Opened on purpose: the toggle moves under the full text, in the flow, 24px high; the overlay target and the ellipsis go (a static ::after would cover the whole text). */
+.ss-basis-box--full .ss-basis-toggle { position: static; height: 24px; padding: 0; background: none; line-height: 24px; }
+.ss-basis-box--full .ss-basis-toggle::before, .ss-basis-box--full .ss-basis-toggle::after { content: none; }
 @media (max-width: 640px) { .ss-row { grid-template-columns: 1fr; } }
 .ss-ai { border: 1px solid var(--ink); padding: 16px; }
 .ss-ai h2 { margin: 0; font-size: 15px; font-weight: 600; }

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
   createConfirmation, createTask, estimate, findLessonTask, getResult, listTasks, refreshTask, rejectedItemsOf, rejectionAdvice, revokeConfirmation, scenesTarget, sendReceipt,
   taskAction, verifyAssessment, verifyConfirmations,
@@ -70,6 +70,45 @@ function ReviewLine({ scene, line }) {
   );
 }
 
+/**
+ * The summary line is always exactly two lines tall (C1), whatever the server answers and whenever it answers: a reason that arrives late (it can be
+ * long: the math gate quotes the statement) must not move the buttons under it between the teacher's mouse-down and mouse-up. What the two lines cut
+ * off stays reachable through a toggle (mouse, keyboard, touch) that sits inside that fixed box, so it adds no height either. Opened on purpose, the
+ * line grows to its full text.
+ */
+function BasisLine({ text, label }) {
+  const id = useId();
+  const line = useRef(null);
+  const [cut, setCut] = useState(false);
+  const [full, setFull] = useState(false);
+
+  useLayoutEffect(() => {
+    const node = line.current;
+    if (!node || full) return undefined;
+    const measure = () => setCut(node.scrollHeight > node.clientHeight + 1);
+    measure();
+    // The box never changes height, so a resize only shows as a new width; a webfont swap re-wraps the text without resizing anything at all.
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(node);
+    document.fonts?.addEventListener?.('loadingdone', measure);
+    return () => {
+      observer?.disconnect();
+      document.fonts?.removeEventListener?.('loadingdone', measure);
+    };
+  }, [text, full]);
+
+  return (
+    <div className={full ? 'ss-basis-box ss-basis-box--full' : 'ss-basis-box'}>
+      <p ref={line} id={id} className="ss-basis">{text}</p>
+      {(cut || full) && (
+        <button type="button" className="wb-link ss-basis-toggle" aria-expanded={full} aria-controls={id} aria-label={`${full ? 'Thu gọn' : 'Xem đầy đủ'} căn cứ: ${label}`} onClick={() => setFull(open => !open)}>
+          {full ? 'Thu gọn' : 'Xem đầy đủ'}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** Who vouches for the answer key, kept apart: the math gate's proof or a teacher's signed approval (#70). */
 function AnswerBasis({ question, basis, canConfirm, onApprove, onRevoke }) {
   if (question.blocked || question.kind !== 'single_choice') return null;
@@ -77,7 +116,7 @@ function AnswerBasis({ question, basis, canConfirm, onApprove, onRevoke }) {
   const last = (question.approval_history ?? []).at(-1);
   return (
     <div className="ss-note" aria-label="Căn cứ đáp án">
-      <p className="ss-basis">{`Căn cứ đáp án: ${basis.text} · ${teacher ? `giáo viên duyệt lúc ${at(teacher.issued_at)} (Learn kiểm lại chữ ký)` : 'chưa có giáo viên duyệt'}`}</p>
+      <BasisLine label={question.prompt} text={`Căn cứ đáp án: ${basis.text} · ${teacher ? `giáo viên duyệt lúc ${at(teacher.issued_at)} (Learn kiểm lại chữ ký)` : 'chưa có giáo viên duyệt'}`} />
       {!teacher && last && <p>{`Duyệt đáp án lúc ${at(last.confirmed_at)} đã thu hồi lúc ${at(last.revoked_at)} vì ${WITHDRAWAL_TEXT[last.reason] ?? 'nội dung đã đổi'}.`}</p>}
       {teacher
         ? <button type="button" className="wb-btn wb-btn--quiet" disabled={!canConfirm} aria-label={`Thu hồi duyệt đáp án: ${question.prompt}`} onClick={() => onRevoke(teacher)}>Thu hồi duyệt đáp án</button>
