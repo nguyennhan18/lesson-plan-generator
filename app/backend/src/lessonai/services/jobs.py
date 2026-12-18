@@ -59,8 +59,9 @@ def _our_forkserver():
     """The pid of the forkserver this process started, if it is still running; otherwise None. Where the standard library keeps that pid
     (`multiprocessing.forkserver._forkserver._forkserver_pid`) is private to it, so the value is trusted only once it proves to be ours: it must be a plain int
     that no signal should ever be aimed at by mistake (not 0 or a negative, which address groups or every process, not 1, not this process), and `waitpid` must
-    accept it, which it does only for a child of this process that has not exited. A stranger's pid (reused, stale, or a parent's) is refused by the operating
-    system. If the attribute moves or changes type there is nothing to stop, and leaving must not fail for it."""
+    accept it, which it does only for a child of this process that has not exited (one that has is collected by the check itself: nothing is left to stop). A
+    stranger's pid (reused, stale, or a parent's) is refused by the operating system. If the attribute moves or changes type there is nothing to stop, and
+    leaving must not fail for it."""
     try:
         from multiprocessing import forkserver
 
