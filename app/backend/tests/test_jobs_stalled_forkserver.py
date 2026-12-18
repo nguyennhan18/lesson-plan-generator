@@ -169,12 +169,18 @@ def test_thirty_math_jobs_against_a_stopped_server_under_a_low_descriptor_ceilin
 
 @pytest.fixture
 def claims(monkeypatch):
-    """Cho mỗi ca quyết định thư viện chuẩn nói pid của forkserver là gì. Không ca nào gửi tín hiệu: `_our_forkserver` chỉ trả pid, việc dừng nằm ở chỗ khác."""
+    """Cho mỗi ca quyết định thư viện chuẩn nói pid của forkserver là gì. Không ca nào gửi tín hiệu: `_our_forkserver` chỉ trả pid, việc dừng nằm ở chỗ khác.
+    Trong lúc đó có một tiến trình con của ta đang sống: `waitpid(0)` và `waitpid(-1)` nghĩa là "con nào cũng được", nên không có con thì chúng bị từ chối vì lý do sai
+    và một bản không tự chặn 0 và -1 sẽ qua test mà vẫn nguy hiểm (`kill(-1)` gửi tín hiệu cho mọi tiến trình của người dùng)."""
     from multiprocessing import forkserver
+
+    bystander = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
 
     def say(value):
         monkeypatch.setattr(forkserver._forkserver, "_forkserver_pid", value)
-    return say
+    yield say
+    bystander.kill()
+    bystander.wait()
 
 
 @needs_forkserver
