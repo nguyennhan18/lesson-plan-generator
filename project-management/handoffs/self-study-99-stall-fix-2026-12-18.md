@@ -83,14 +83,17 @@ Tuần tự, mỗi lần `caffeinate -dims`; backend với `GEMINI_API_KEY= GROQ
 | M9 | cho pid 0 qua | bắt (sau `f7268b9`) | `…[zero]` |
 | M9b | cho pid âm qua | bắt (sau `f7268b9`) | `…[minus-one]` |
 | M9c | cho pid 1 qua | **sống sót** | — |
-| M10 | nhận `bool` làm pid | **sống sót** | — |
+| M10 | `isinstance(pid, int)` thay cho `type(pid) is int` (nhận cả lớp con của `int`, kể cả `bool`) | **sống sót** | — (không với tới được từ stdlib, xem đính chính dưới bảng) |
 | M11 | cho pid của chính tiến trình qua | **sống sót** | — |
 | M12 | dừng server dù mọi lượt khởi động đã được trả lời | bắt | `test_a_server_that_answered_before_the_process_left_is_not_stopped` |
 | M13 | chế độ `spawn` cũng hỏi cổng | bắt | `test_in_spawn_mode_nothing_consults_the_gate_…` |
 | M14 | `ingest.*` cũng đi qua forkserver | bắt | `test_with_the_forkserver_other_jobs_still_spawn_…` |
 
 - **Điểm yếu tìm ra và đã sửa (`f7268b9`).** Vòng đầu (14 đột biến), "cho pid 0 và 1 qua" sống sót. Nguyên nhân: tiến trình test không có tiến trình con nào, nên `os.waitpid(0, WNOHANG)` và `os.waitpid(-1, WNOHANG)` luôn ném `ChildProcessError`: các ca pid 0 và −1 xanh vì `waitpid` từ chối, không vì chốt chặn mà tên ca nói tới. Fixture `claims` nay giữ một tiến trình con đang sống (dọn ở teardown), nên `waitpid` với 0 hoặc −1 trả `(0, 0)` và chỉ chốt chặn khoảng giá trị giữ chúng ra ngoài; chạy lại thì M9 và M9b bị bắt. Chốt chặn pid 1 được tách thành M9c.
-- **Ba đột biến sống sót là tương đương.** Pid 1 và pid của chính tiến trình không bao giờ là con của nó, nên `waitpid` vẫn từ chối (`ECHILD`); `True` và `False` bằng 1 và 0 nên chốt chặn `<= 1` vẫn loại. Mỗi chốt chặn có một lớp khác cho cùng kết quả, và chỉ việc gửi tín hiệu thật mới phân biệt được, điều test không bao giờ làm (mục 3). Giữ cả hai lớp (phòng thủ nhiều tầng) và không viết test giả để "giết" chúng.
+- **Ba đột biến sống sót: hai tương đương, một không với tới được từ stdlib.** *[Đính chính 2026-12-19 sau review `aa0c025..b950d86`: bản đầu gọi cả ba là "tương đương"; với M10 thì chưa đủ căn cứ.]*
+  - **M9c và M11 tương đương.** Pid 1 và pid của chính tiến trình không bao giờ là con của nó, nên `os.waitpid(1, WNOHANG)` và `os.waitpid(os.getpid(), WNOHANG)` đều ném `ChildProcessError` (`ECHILD`); đo lại ở review và ở phiên đính chính trên Python 3.13.7, macOS. Chốt chặn `<= 1` / `== os.getpid()` và `waitpid` cho cùng kết quả với mọi pid mà một tiến trình có thể gặp, và chỉ việc gửi tín hiệu thật mới phân biệt được, điều test không bao giờ làm (mục 3).
+  - **M10 không tương đương.** Đột biến thật là `isinstance(pid, int)` thay cho `type(pid) is int`, không chỉ "nhận `bool`". Với `bool` thì chốt chặn `<= 1` vẫn loại (`True` và `False` bằng 1 và 0), đúng như bản đầu nói. Nhưng một lớp con của `int` có giá trị lớn hơn 1 qua được chốt kiểu: với `class P(int)`, `type(P(4242)) is int` là `False` còn `isinstance(P(4242), int)` là `True`, và `P(4242) > 1`. Nó vẫn **không với tới được từ stdlib**: `_forkserver_pid` do `ensure_running` gán từ trị trả về của `util.spawnv_passfds`, luôn là `int` thuần. Vì vậy không thêm test, nhưng lý do là "không với tới được", không phải "hai mã cho cùng kết quả".
+  - Giữ cả hai lớp (phòng thủ nhiều tầng) và không viết test giả để "giết" chúng.
 
 **Tự rà soát tại chỗ (không subagent, theo yêu cầu; chưa có review độc lập).**
 - **Standards (AGENTS.md).** `import signal` đúng nhóm thư viện chuẩn; không đụng `sys.path`; không `eval`; layering `make lint` 1 kept, 0 broken; không thêm dependency, workflow, route, schema, `api_contract.json`; thông báo log cùng ngôn ngữ với các dòng log có sẵn của `jobs.py`; số chỗ (2), hàng đợi (10), hạn (5 s) và mã lỗi của `JobRunner` không đổi (AGENTS §9 "Ask first" cho `jobs.py`: chỉ đổi hành vi đã được D2/D3 duyệt, không đổi giới hạn). Ca bỏ qua có lý do viết cạnh. `git add` theo tên tệp, một chủ đề một commit, không `Co-Authored-By`.

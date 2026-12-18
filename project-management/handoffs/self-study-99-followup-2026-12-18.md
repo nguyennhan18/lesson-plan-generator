@@ -190,7 +190,7 @@ Giao diện: (1) viết ca L1 trong spec mới, xác nhận **đỏ trên HEAD**
 1. **Đính chính bản bàn giao #99 (mục 9.4):** "1 luồng và 2 descriptor mỗi lượt bỏ cuộc" là số mô phỏng và sai: đo bằng server thật là **7 descriptor** trên macOS (đã thêm đính chính vào bản bàn giao đó và PROGRESS).
 2. `_launch` hạ forkserver vĩnh viễn khi `start()` ném bất kỳ `Exception`, kể cả `OSError(EMFILE)` do máy hết descriptor vì lý do khác (O7).
 3. `OSError` thô từ khởi động tiến trình thành 500 `internal_error`, không phải mã tác vụ có cấu trúc (O7).
-4. Tắc khóa `self._lock` khi `_launch` chờ server (O6): sau O2 chỉ còn ≤ 1 lần mỗi tiến trình, hiện tối đa một hạn (5 s) cho mọi lượt khác kể cả `ingest.*`.
+4. Tắc khóa `self._lock` khi `_launch` chờ server (O6): sau O2 chỉ còn ≤ 1 lần mỗi tiến trình, hiện tối đa một hạn (5 s) cho mọi lượt khác kể cả `ingest.*`. *[Bổ sung 2026-12-19, review `aa0c025..b950d86` (C2): ở hạn mặc định, chính lượt chờ khóa cũng kết thúc `job_timeout`, vì khi có được khóa thì hạn tính từ lúc vào đã hết. Đo: 8 yêu cầu đồng thời, mặc định 5 s và 1 s: 2 `job_timeout` (5,00 s và 5,11 s), 6 `job_busy` (≈ 1,0 s), 0 lượt được phục vụ trong 5 s đầu, sau đó các lượt kế chạy `spawn` ≈ 0,3 s. Vẫn là backlog (O6), thuộc mục "Ask first" của `jobs.py`.]*
 5. E2E không chạy trong CI (D6).
 6. 7 commit trên nhánh (gồm `57738de`, `82a47b6`, `ac4db30`) mang trailer `Co-Authored-By: Claude`, trái ghi chú "không thêm" của chủ dự án; sửa phải viết lại lịch sử (rebase), AGENTS cấm nên không đụng; chủ dự án quyết.
 7. Việc `unverified`/`unreachable` có thể cao hơn hai dòng (mục 1.6.1).
