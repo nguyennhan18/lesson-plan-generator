@@ -217,13 +217,18 @@ class JobRunner:
         """Start the worker for one job: (process, our end of its pipe, its end). Math jobs fork from the server when there is one; every other job,
         and a job the server could not start, spawns. A server that does not answer by the deadline is a timeout, not a reason to spawn: the job's
         time is spent. While a start a job gave up on is still unanswered, later math jobs spawn instead of asking the same server (`_server_is_silent`), so
-        a silent server costs one start in flight, not one for every job. A job that started and then timed out or crashed is never started again."""
+        a silent server costs one start in flight, not one for every job. A job that started and then timed out or crashed is never started again: that
+        includes a job whose server died after forking its worker and before saying so, which is reported as crashed because the worker may be running it."""
         if self._forkserver is not None and operation.startswith("math.") and not _server_is_silent():
             try:
                 return self._start(self._forkserver, operation, payload, deadline, True)
             except JobError:
                 raise
-            except Exception as error:  # the server could not start the worker: nothing ran
+            except EOFError as error:
+                # The server died after it forked the worker and before it said so (its pid is the last thing the client reads): the worker has its data and may be running
+                # this job, so the job is not started again. Nothing here stops or tracks that worker; the next job finds the server gone and builds a new one.
+                raise JobError("job_crashed", "Bộ xử lý đã dừng trước khi có kết quả") from error
+            except Exception as error:  # the server was gone or refused before it forked, so no worker exists for this job (EOFError, above, is the case where one may)
                 _log.warning("The forkserver could not start a job (%s: %s); jobs use spawn from now on", type(error).__name__, error)
                 self._forkserver = None
         return self._start(mp.get_context("spawn"), operation, payload, deadline, False)

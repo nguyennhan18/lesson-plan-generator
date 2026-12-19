@@ -28,6 +28,17 @@ def report(connection, operation, payload):
     connection.close()
 
 
+def report_unless_abandoned(connection, operation, payload):
+    """Như `report`, nhưng im lặng khi bên kia đã đóng ống: worker của một lượt mà runner không còn chờ (lượt đã bị báo hỏng mà worker vẫn chạy nốt)."""
+    _note(payload)
+    try:
+        connection.send({"result": {"pid": os.getpid(), "ppid": os.getppid(), "sympy_loaded": "sympy" in sys.modules}})
+    except OSError:  # BrokenPipeError: không ai đọc câu trả lời nữa
+        pass
+    finally:
+        connection.close()
+
+
 def hang(connection, operation, payload):
     """Ghi pid rồi treo ở vòng lặp tính toán (như một phép chứng minh không dừng)."""
     _note(payload)
