@@ -28,9 +28,16 @@ function UserImage({ block }) {
   );
 }
 
+/** "Điều kiện: a; b". Each condition goes through the shared Math renderer like the rest of the step, so Toán written between `$…$` or with a TeX command is
+ *  drawn, not printed as source (DR-H3). Text the renderer does not take for Toán stays plain text: nothing is guessed here. */
+function Conditions({ items }) {
+  if (!items?.length) return null;
+  return <p className="ss-note">Điều kiện: {items.map((item, at) => <React.Fragment key={at}>{at > 0 && '; '}<MathText text={item} /></React.Fragment>)}</p>;
+}
+
 function Block({ block }) {
   if (block.kind === 'text') return <p><MathText text={block.text} /></p>;
-  if (block.kind === 'formula') return <div><MathText block text={block.latex} />{block.conditions?.length ? <p className="ss-note">Điều kiện: {block.conditions.join('; ')}</p> : null}</div>;
+  if (block.kind === 'formula') return <div><MathText block text={block.latex} /><Conditions items={block.conditions} /></div>;
   if (block.kind === 'worked_example') return <div><p><MathText text={block.problem} /></p><ol>{block.steps.map((text, at) => <li key={at}><MathText text={text} /></li>)}</ol></div>;
   if (block.kind === 'table') return <table><thead><tr>{block.header.map((cell, at) => <th key={at}>{cell}</th>)}</tr></thead><tbody>{block.rows.map((row, r) => <tr key={r}>{row.map((cell, c) => <td key={c}>{cell}</td>)}</tr>)}</tbody></table>;
   if (block.kind === 'source_figure') return block.status === 'resolved' ? <SourceFigure block={block} /> : <p className="ss-note" role="status">{`Hình nguồn (${block.display_name}) chờ đối chiếu nên chưa hiển thị.`}</p>;
@@ -75,7 +82,7 @@ function Question({ scene, question, history, verified, proof, verifying, onChan
       {verified && proof?.statement && (state.attempts.length > 0 || state.solutionOpened
         ? <p className="ss-note">{`Máy chỉ chứng minh mệnh đề này: ${proof.statement.kind} của f(${proof.statement.function.variable}) = ${proof.statement.function.expression} là ${proof.statement.expression}. Phạm vi: ${proof.scope}`}</p>
         : <p className="ss-note">Mệnh đề máy đã chứng minh sẽ hiện sau khi bạn nộp lượt trả lời hoặc mở lời giải.</p>)}
-      {question.conditions.length > 0 && <p className="ss-note">Điều kiện: {question.conditions.join('; ')}</p>}
+      <Conditions items={question.conditions} />
       {question.kind === 'single_choice'
         ? <fieldset className="ss-field"><legend>Chọn một phương án</legend>
             {question.options.map(option => (
@@ -190,6 +197,8 @@ export default function SelfStudyLearn({ record, versionId = null, onClose }) {
   const [approved, setApproved] = useState({}); // scene_id -> the server's check of the teacher's signature for this content (#71)
   const [verifying, setVerifying] = useState(true);
   const writer = useRef(null);
+  const scroller = useRef(null);
+  const toc = useRef(null);
   const startWriter = loaded => {
     writer.current = historyWriter(loaded, { onChange: setHistory, onStatus: setSaveStatus });
     setHistory(loaded);
@@ -240,6 +249,16 @@ export default function SelfStudyLearn({ record, versionId = null, onClose }) {
   // dropped (#69), and a failure never hides the learning screen.
   const unsaved = needsLeaveWarning(saveStatus);
   useEffect(() => leaveGuard(unsaved, window), [unsaved]);
+  // A step opens at its top (DR-H7). The scroller is this screen's root, so without this the offset left from the step just read would carry over to the next one
+  // and hide its heading. The list of parts is a short scroll box of its own; it moves only as far as needed to show the open part, and never moves the page.
+  const ready = history !== null;
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+    const box = toc.current;
+    const open = box?.querySelector('[aria-current="step"]');
+    if (!box || !open) return;
+    if (open.offsetTop < box.scrollTop || open.offsetTop + open.offsetHeight + 1 > box.scrollTop + box.clientHeight) box.scrollTop = open.offsetTop; // top-aligned: the row below shows as a cue
+  }, [ready, pos.sceneIndex, pos.stepIndex]);
   const persist = next => writer.current.persist(next);
   const change = operation => writer.current.change(operation);
 
@@ -258,7 +277,7 @@ export default function SelfStudyLearn({ record, versionId = null, onClose }) {
   const block = blocks[stepIndex];
 
   return (
-    <div className="wb ss" aria-label="Học">
+    <div className="wb ss" aria-label="Học" ref={scroller}>
       <header className="ss-bar">
         <button type="button" className="wb-btn" onClick={onClose}>Về workspace</button>
         <h1>{record.lesson.title || 'Bài học tự học'}</h1>
@@ -282,12 +301,12 @@ export default function SelfStudyLearn({ record, versionId = null, onClose }) {
         {scene && (
           <>
             <nav aria-label="Các phần">
-              <ol className="ss-steps">{scenes.map((entry, at) => (
-                <li key={entry.scene_id}><button type="button" className="wb-btn wb-btn--quiet" aria-current={at === pos.sceneIndex ? 'step' : undefined} onClick={() => go(at, 0)}>{entry.title}</button></li>
+              <ol className="ss-toc" ref={toc}>{scenes.map((entry, at) => (
+                <li key={entry.scene_id}><button type="button" className="wb-btn wb-btn--quiet" aria-current={at === pos.sceneIndex ? 'step' : undefined} onClick={() => go(at, 0)}><MathText text={entry.title} /></button></li>
               ))}</ol>
             </nav>
             <article aria-label={`Phần ${scene.title}`}>
-              <h2>{scene.title}</h2>
+              <h2><MathText text={scene.title} /></h2>
               <p className="ss-note">{STAGE_TEXT[scene.stage] ?? ''}{scene.status === 'needs_review' ? ' · Bản nháp, chưa được kiểm hết' : ''}</p>
               <p className="ss-note" aria-label="Nguồn gốc và duyệt">{`Nguồn: ${scene.origin === 'ai' ? 'AI tạo' : scene.origin === 'manual' ? 'đã sửa tay' : 'nhập từ bài cũ'} · ${reviewText(scene, approved[scene.scene_id])}`}</p>
               {block?.kind === 'visual' && <SelfStudyVisual key={`visual-${scene.scene_id}-${scene.blocks.indexOf(block)}`} lessonId={lessonId} versionId={version.version_id} scene={scene} blockIndex={scene.blocks.indexOf(block)} />}
@@ -297,7 +316,7 @@ export default function SelfStudyLearn({ record, versionId = null, onClose }) {
                 ? <Question key={block.question.question_id} scene={scene} question={block.question} history={history} verified={!block.question.equivalent_of && verifiedKeys.has(`${block.question.question_id}:${block.question.question_fingerprint}`)} proof={proofs[block.question.question_id]} verifying={verifying} onChange={change} />
                 : block && block.kind !== 'visual' && <Block block={block} />}
             </article>
-            <div className="ss-actions">
+            <div className="ss-actions ss-learn-nav">
               <button type="button" className="wb-btn" disabled={pos.sceneIndex === 0 && stepIndex === 0} onClick={previous}>Trước</button>
               <span className="ss-status">{`Bước ${stepIndex + 1}/${blocks.length}`}</span>
               <button type="button" className="wb-btn wb-btn--primary" disabled={pos.sceneIndex === scenes.length - 1 && stepIndex >= blocks.length - 1} onClick={next}>Tiếp</button>

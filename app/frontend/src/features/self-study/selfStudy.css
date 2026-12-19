@@ -41,5 +41,13 @@
 .ss-task { display: grid; gap: 8px; }
 .ss-steps { margin: 0; padding-left: 20px; }
 .ss-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+/* Learn on a projector (1280x720, DR-H7). The list of parts is a short scroll box of chips (a row and a half: the cut second row says there is more), not an
+   11-line column above every step. The step bar stays in the window whatever the length of the step. The step itself opens at its top and the box follows the
+   open part (the effect in SelfStudyLearn.jsx). The open part is marked. */
+.ss { scroll-padding-bottom: 72px; }
+.ss-toc { position: relative; list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; max-height: 76px; overflow-y: auto; overscroll-behavior: contain; }
+.ss-toc .wb-btn { height: auto; min-height: 30px; max-width: 280px; padding: 4px 10px; border-color: var(--rule); font-weight: 400; line-height: 1.3; text-align: left; white-space: normal; }
+.ss-toc .wb-btn[aria-current='step'] { border-color: var(--ink); font-weight: 600; }
+.ss-learn-nav { position: sticky; bottom: 0; z-index: 2; align-items: center; justify-content: space-between; padding: 10px 0; background: var(--paper); border-top: 1px solid var(--rule); }
 .ss-user-image { margin: 0; display: grid; gap: 4px; }
 .ss-user-image img { max-width: 100%; height: auto; border: 1px solid var(--ink); }
