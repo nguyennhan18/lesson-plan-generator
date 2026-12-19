@@ -777,7 +777,7 @@
       "answer_option_id": "id-13",
       "blocked": true,
       "problems": [
-       "Đáp án: Cổng toán chứng minh là sai: Đạo hàm đúng là 2*x"
+       "Đáp án: Cổng toán chứng minh là sai: Đạo hàm đúng là 2*x. Máy đã kiểm mệnh đề «đạo hàm của f(x) = x^2 là 3*x», không khớp câu hỏi: Đề không ghi đúng hàm số của mệnh đề máy kiểm. Câu bị chặn vì mệnh đề đã khai là sai; máy không kiểm đáp án đang hiển thị với đề."
       ]
      }
     },
@@ -896,7 +896,7 @@
    "status": "needs_review",
    "origin": "ai",
    "problems": [
-    "Câu hỏi «Câu có đáp án sai» bị chặn: Đáp án: Cổng toán chứng minh là sai: Đạo hàm đúng là 2*x",
+    "Câu hỏi «Câu có đáp án sai» bị chặn: Đáp án: Cổng toán chứng minh là sai: Đạo hàm đúng là 2*x. Máy đã kiểm mệnh đề «đạo hàm của f(x) = x^2 là 3*x», không khớp câu hỏi: Đề không ghi đúng hàm số của mệnh đề máy kiểm. Câu bị chặn vì mệnh đề đã khai là sai; máy không kiểm đáp án đang hiển thị với đề.",
     "Câu hỏi «Câu có đáp án ngoài phạm vi» bị chặn: Đáp án: Mệnh đề ngoài Phạm vi công bố của Cổng toán: Chưa có phép kiểm cho loại mệnh đề này; cần giáo viên duyệt",
     "Câu hỏi «Câu thiếu phương án» bị chặn: Câu trắc nghiệm cần đúng 4 phương án khác nhau."
    ]

@@ -145,6 +145,19 @@ def binding_problem(question, claim, stored=False):
     return None
 
 
+def _unmatched_claim(question, claim, outcome):
+    """The sentence a blocked question needs when the gate proved the declared claim false but that claim is not this question's (DR-H5): which
+    claim the machine checked, why it does not match the question, and that the verdict is about the claim. The verdict itself is not touched:
+    without it "Đạo hàm đúng là 5*x**4" beside a prompt about the second derivative reads as if the answer shown were the wrong one."""
+    reason = binding_problem(question, claim) if outcome["status"] == "failed" else None
+    if not reason:
+        return ""
+    function = claim["function"]
+    kind = KIND_WORDS.get(claim["kind"], (claim["kind"],))[0]
+    return (f"Máy đã kiểm mệnh đề «{kind} của f({function.get('variable', 'x')}) = {function['expression']} là {claim['expression']}», "
+            f"không khớp câu hỏi: {reason} Câu bị chặn vì mệnh đề đã khai là sai; máy không kiểm đáp án đang hiển thị với đề.")
+
+
 DOUBLE_ANSWER = "Một phương án nhiễu cũng được Cổng toán chứng minh đúng: câu có nhiều hơn một đáp án đúng."
 
 # A formula is only what a writer marked as one: $$…$$, $…$, \(…\) or \[…\].
@@ -239,7 +252,8 @@ def assess_question(question):
         if option["option_id"] == answer:
             problem = known_error(outcome)
             if problem:
-                return f"Đáp án: {problem}", None
+                note = _unmatched_claim(question, claim, outcome)
+                return (f"Đáp án: {problem.rstrip(' .')}. {note}" if note else f"Đáp án: {problem}"), None
             if outcome["status"] == "verified" and binding_problem(question, claim) is None:
                 proof = {"check": {"function": claim["function"], "kind": claim["kind"], "expression": claim["expression"]},
                          "claim_hash": outcome["claim_hash"], "statement": outcome["record"]["statement"], "scope": outcome["record"]["scope"]}

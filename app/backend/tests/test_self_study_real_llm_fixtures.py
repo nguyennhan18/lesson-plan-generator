@@ -93,3 +93,34 @@ def test_a_claim_with_the_wrong_kind_blocks_only_that_question_and_binding_now_t
     assert binding_problem(question, claim) == "Đề hỏi thêm hoặc hỏi khác loại mệnh đề máy kiểm."
     problem, proof = assess_question(question)
     assert proof is None and problem.startswith("Đáp án: Cổng toán chứng minh là sai")
+
+
+def test_the_message_for_a_claim_of_the_wrong_kind_names_the_claim_checked_and_says_it_does_not_match_the_question():
+    """DR-H5: the verdict stands (the claim «derivative of x^5 is 20*x^3» is false, so the question is blocked), but "Đạo hàm đúng là 5*x**4" beside
+    a prompt about the SECOND derivative read as if the answer shown were wrong. The message now names the claim the model declared, says it is not
+    this question's (the reason `binding_problem` already gives) and that the verdict is about the claim: the machine did not check the answer on
+    screen against the question (which may or may not be right; it is not for the machine to say)."""
+    from lessonai.services.self_study.assessment import assess_question
+    case = next(c for c in RESPONSES if c["call"] == "v2-1")
+    draft = ScenesDraft.model_validate_json(cleaned(case))
+    question = next(b.question.model_dump() for s in draft.scenes for b in s.blocks
+                    if b.kind == "question" and "bậc hai" in b.question.prompt)
+    problem, proof = assess_question(question)
+    assert proof is None  # the gate's verdict is unchanged: still blocked, still no evidence
+    assert problem.startswith("Đáp án: Cổng toán chứng minh là sai: Đạo hàm đúng là 5*x**4")
+    assert "«đạo hàm của f(x) = x^5 là 20*x^3»" in problem
+    assert "không khớp câu hỏi: Đề hỏi thêm hoặc hỏi khác loại mệnh đề máy kiểm." in problem
+    assert problem.endswith("Câu bị chặn vì mệnh đề đã khai là sai; máy không kiểm đáp án đang hiển thị với đề.")
+
+
+def test_a_false_claim_that_is_this_questions_own_answer_keeps_the_plain_message():
+    """The extra sentence is only for a claim that is not the question's: here the answer shown IS the claim and the prompt asks exactly it."""
+    from lessonai.services.self_study.assessment import assess_question, binding_problem
+    claim = {"function": {"variable": "x", "parameters": [], "expression": "x^3-3x"}, "kind": "derivative", "expression": "3*x^2+3"}
+    question = {"question_kind": "single_choice", "prompt": "Đạo hàm của hàm số $y=x^3-3x$ là", "conditions": [], "answer_option_id": "b",
+                "options": [{"option_id": "a", "text": "$3x^2-3$"}, {"option_id": "b", "text": "$3x^2+3$", "claim": claim},
+                            {"option_id": "c", "text": "$x^2-3$"}, {"option_id": "d", "text": "$3x-3$"}]}
+    assert binding_problem(question, claim) is None  # precondition: the claim IS this question's answer
+    problem, proof = assess_question(question)
+    assert proof is None and problem.startswith("Đáp án: Cổng toán chứng minh là sai: ")
+    assert "không khớp" not in problem and "Máy đã kiểm" not in problem
