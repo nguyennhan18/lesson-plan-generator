@@ -77,3 +77,22 @@ def test_the_linux_reference_cases_are_listed_but_never_change_the_verdict(tmp_p
     assert (code, verdict) == (0, "AC8: VERIFIED on this run's platform")
     listed = {line.split()[0]: line.split()[1] for line in out.split("Tham khảo", 1)[1].splitlines() if line.startswith("J")}
     assert listed == {"J2": "failed", "J5": "skipped", "J6": "missing"}
+
+
+DEATH = "tests.test_jobs_server_death"
+# The three cases of that module that run a REAL forkserver killed right after it forked a worker (C3, #99); written out here, not borrowed from the script.
+SERVER_DEATH = [("C3a", "test_a_server_that_dies_after_forking_the_worker_does_not_get_the_same_job_started_again"),
+                ("C3b", "test_that_job_is_reported_as_crashed_and_not_answered_by_a_second_worker"),
+                ("C3c", "test_the_next_job_is_served_by_a_rebuilt_forkserver_and_the_runner_has_not_given_the_server_up")]
+
+
+@pytest.mark.parametrize("states, expected", [
+    pytest.param(("passed", "passed", "passed"), {"C3a": "passed", "C3b": "passed", "C3c": "passed"}, id="all-ran-and-passed"),
+    pytest.param(("failed", "skipped", None), {"C3a": "failed", "C3b": "skipped", "C3c": "missing"}, id="failed-skipped-and-missing"),
+])
+def test_the_real_server_death_cases_are_listed_with_their_own_state_and_never_change_the_verdict(tmp_path, states, expected):
+    extra = [(DEATH, name, state) for (_, name), state in zip(SERVER_DEATH, states)]
+    code, verdict, out = report(junit(tmp_path, extra=extra))
+    assert (code, verdict) == (0, "AC8: VERIFIED on this run's platform")
+    listed = {line.split()[0]: line.split()[1] for line in out.split("Tham khảo", 1)[1].splitlines() if line.startswith("C3")}
+    assert listed == expected
