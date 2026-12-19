@@ -158,8 +158,9 @@ thêm cờ pytest bằng `PYTEST_ARGS`. Bốn ca retriever cần corpus thật m
 E2E và benchmark không có target Makefile — xem mục Common Commands của
 [`AGENTS.md`](../../AGENTS.md).
 
-[CI](../../.github/workflows/ci.yml) chạy lint rồi backend trên Python 3.13, và
-test frontend rồi build trên Node 26.
+[CI](../../.github/workflows/ci.yml) có ba job: `backend` (lint, test trên Python 3.13,
+rồi báo cáo AC8 và đo bộ nhớ worker), `frontend` (test rồi build trên Node 26) và `e2e`
+(Playwright trên backend thật với provider giả; job tự cài LibreOffice và Chromium).
 
 ## Chặn tạm còn hiệu lực
 

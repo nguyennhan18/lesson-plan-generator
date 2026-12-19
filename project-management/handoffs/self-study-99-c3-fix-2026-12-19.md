@@ -120,7 +120,7 @@ Skill `code-review` của mattpocock chạy hai sub-agent song song, trái yêu 
 
 ## 10. Quyết định cần chủ dự án
 1. **Chặn orphan** (hạn trong worker) có làm không: đổi giới hạn worker, mục "Ask first" của AGENTS §9; client không biết pid của orphan nên chỉ chặn được từ phía worker; phía Linux cần đo. Quyết hoặc chấp nhận giới hạn này **trước khi đổi mặc định hay làm `auto`**; không gấp vì mặc định là `spawn`.
-2. **Đẩy nhánh để CI Ubuntu chạy** `test_jobs_server_death.py` thật, AC8 và đo bộ nhớ (L1–L3), và đưa E2E vào CI (D6): không đổi so với các bản trước.
+2. **Đẩy nhánh để CI Ubuntu chạy** `test_jobs_server_death.py` thật, AC8 và đo bộ nhớ (L1–L3), và đưa E2E vào CI (D6): không đổi so với các bản trước. **Cập nhật (D6, 2026-12-19):** workflow đã có job `e2e` và hai bước Linux; phần còn lại là đẩy nhánh và đọc kết quả, hướng dẫn ở [bản bàn giao D6](self-study-99-d6-ci-e2e-2026-12-19.md).
 3. **Backlog giữ nguyên:** C2/O6 (nhả khóa khi khởi động, phân loại `EMFILE`) và O7; thẻ Cảnh tràn ≈ 21 px ở 480 px.
 
 ## Bằng chứng
