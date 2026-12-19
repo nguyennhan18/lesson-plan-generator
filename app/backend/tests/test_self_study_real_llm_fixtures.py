@@ -41,6 +41,18 @@ def test_wrong_model_answers_stay_rejected(case):
         ScenesDraft.model_validate_json(cleaned(case))
 
 
+def test_a_real_answer_that_escapes_each_backslash_twice_reaches_the_scene_as_the_formula_the_model_meant():
+    r"""Real answer (gpt-oss-120b): the model wrote four backslashes before each LaTeX command in its JSON, which decode to two. KaTeX reads
+    `\\frac` as a line break followed by the letters "frac", so Learn showed "fracddxx…" (DR-H1). The cleaning repairs it before the scene is built,
+    so what is stored (and shown, and exported) is the formula the model meant."""
+    case = next(c for c in RESPONSES if c["model"].endswith("gpt-oss-120b") and c["call"] == 2)
+    draft = ScenesDraft.model_validate_json(cleaned(case))
+    step = {"step_id": "s", "item_id": "i", "input_fingerprint": "f"}
+    scenes = build_scenes(step, [scene.model_dump() for scene in draft.scenes])
+    formulas = [block["latex"] for scene in scenes for block in scene["blocks"] if block["kind"] == "formula"]
+    assert formulas == ["f'(x)=a", r"\frac{d}{dx}x^{n}=n x^{n-1}"]
+
+
 def test_a_scene_with_an_empty_figure_is_kept_blocked_and_the_rest_stay_learnable():
     case = next(c for c in RESPONSES if c["expect"] == "valid_draft_blocked_scene")
     draft = ScenesDraft.model_validate_json(cleaned(case))
