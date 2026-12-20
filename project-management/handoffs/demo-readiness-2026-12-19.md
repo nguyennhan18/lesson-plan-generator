@@ -4,6 +4,7 @@
 > **M1–M5, AC03 #77, AC05 #72/#75, ngưỡng #94 vẫn MISSING; #76 chưa ký; AC8 vẫn CHƯA XÁC MINH.** Phiên này không đổi trạng thái nghiệm thu nào.
 > Mã lỗi của phiên: `DR-C*` (cấu hình, chặn LLM thật), `DR-K*` (bẫy khởi động), `DR-H*` (hiển thị và hành vi trong luồng).
 > **Cập nhật sau Demo Fix (2026-12-19; [bản bàn giao](demo-fix-2026-12-19.md)).** `DR-H1`, `DR-H2`, `DR-H3`, `DR-H5` và `DR-H7` **đã sửa**; `DR-H4` cố ý **không** sửa (dựng nó là đoán công thức). Các mục 1, 3, 6.3 và 9 bên dưới giữ nguyên làm bản ghi tình trạng **trước** Demo Fix; mục 6.3 có ghi chú trạng thái cuối mỗi dòng. Số "3 trong 16 bước" của `DR-H7` đo ở trạng thái cuộn dư; đo lại ở đầu mỗi bước trên mã chưa sửa là **14/17** (nút "Tiếp") và 4/4 (nút "Nộp câu trả lời"). Lời khuyên "thu nhỏ trình duyệt khi chiếu 720p" (mục 3) nay chỉ còn cần khi vùng nội dung của trình duyệt thấp hơn 720 px (đo ở Demo Fix mục 2.5). Cảnh đã lưu trước bản sửa `DR-H1` không được vá.
+> **Cập nhật sau probe P1 (2026-12-20; [bản bàn giao](real-llm-probe-p1-2026-12-20.md)).** `DR-C1` **xong**: khóa Groq mới được chấp nhận. Bảng tuyến ở mục 4.1 được tính khi liệt kê Groq còn lỗi 401 (cổng rơi về danh sách cứng có llama): Groq nay không liệt kê llama-3.x, nên Dàn ý đi qua `qwen/qwen3.8-27b` (hợp lệ, 1,32 s). Lượt Cảnh đầu qua `gemini-3.8-flash` lỗi `504 DEADLINE_EXCEEDED` ở hạn 20 s (`DR-C5`, mới), nên phương án A vẫn chưa có Cảnh thật nào chứng minh; phương án B không đổi.
 
 ## 1. Kết luận
 
