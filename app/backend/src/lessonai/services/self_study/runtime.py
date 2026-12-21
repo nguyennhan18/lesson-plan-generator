@@ -77,9 +77,12 @@ class FakeSceneExecutor(Executor):
                 "question_kind": "single_choice", "prompt": prompt, "conditions": [], "hints": ["Gợi ý 1: nhớ lại định nghĩa", "Gợi ý 2: áp dụng công thức"],
                 "solution_steps": ["Bước 1: xác định đại lượng", "Bước 2: thay vào công thức"], "options": choices, "answer_option_id": "b", **extra}}
         draft = {"title": f"Cảnh: {title}", "stage": "definition", "blocks": [
-            {"kind": "text", "text": "; ".join(item.get("points", [])) or title},
+            {"kind": "text", "text": "; ".join(item.get("points", [])) or title,
+             # "lời giảng" in the Mục title adds a narration to this block (Learn's Lời giảng panel)
+             **({"narration": f"Lời giảng thử cho {title}: đọc kỹ các ý chính, rồi nhớ $(x^2)'$ trước khi làm câu hỏi."} if "lời giảng" in title.lower() else {})},
             *([{"kind": "visual", "visual": {"kind": "graph", "data": {"expression": "x^2", "domain": ""}}}] if "đồ thị" in title.lower() else []),
-            quiz("Đạo hàm của hàm số $y=x^2$ là", proven), quiz(f"Câu tương đương về {title}: đạo hàm của $x^2$ bằng", options, equivalent_of_index=2 if "đồ thị" in title.lower() else 1),  # first: machine-proved, twin: unverified
+            {**quiz("Đạo hàm của hàm số $y=x^2$ là", proven),
+             **({"narration": "Lời giảng câu hỏi thử: hạ số mũ xuống làm hệ số."} if "lời giảng" in title.lower() else {})}, quiz(f"Câu tương đương về {title}: đạo hàm của $x^2$ bằng", options, equivalent_of_index=2 if "đồ thị" in title.lower() else 1),  # first: machine-proved, twin: unverified
             # "lỗi toán" in the Mục title adds a question whose key the gate proves wrong (#68: only that question is blocked)
             *([quiz(f"Câu có đáp án sai về {title}", [{**o, "claim": proven[0]["claim"]} if o["option_id"] == "b" else o for o in options])] if "lỗi toán" in title.lower() else [])]}
         return StepOutput(payload=build_scenes(step, [draft], step["input"].get("scene_id")))
@@ -91,8 +94,8 @@ def build_executor():
         return CompositeExecutor({"outline": FakeOutlineExecutor(float(os.getenv("LESSONAI_SELF_STUDY_FAKE_DELAY", "0"))), "scenes": FakeSceneExecutor(float(os.getenv("LESSONAI_SELF_STUDY_FAKE_SCENE_DELAY", "0")))})
     if os.getenv("LESSONAI_SELF_STUDY_PROVIDER") == "replay":  # demo: recorded real answers through the real executors, no network
         from lessonai.services.self_study.replay import ReplayExecutor
-        logger.warning("self-study: using the REPLAY demo provider; recorded answers of 2026-12-03, no model is called")
         replay = ReplayExecutor(latency=os.getenv("LESSONAI_SELF_STUDY_REPLAY_LATENCY", "1") != "0")
+        logger.warning("self-study: using the REPLAY demo provider; recorded answers «%s», no model is called", replay.set_name)
         return CompositeExecutor({"outline": replay, "scenes": replay})
     return CompositeExecutor({"outline": OutlineExecutor(), "scenes": SceneExecutor()})
 

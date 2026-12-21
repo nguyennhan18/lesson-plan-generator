@@ -61,6 +61,20 @@ test('cảnh đã sửa tay không bị tạo lại ghi đè nếu chưa chọn 
   assert.equal(activeVersion(forced).scenes[0].title, 'AI');
 });
 
+test('sửa tay lời giảng chỉ đổi lời giảng đã có, thu hồi xác nhận như mọi lần sửa Cảnh', () => {
+  const { record, a } = confirmedLesson();
+  const blocks = [{ kind: 'text', text: 'Ý', narration: 'Lời cũ' }, { kind: 'formula', latex: 'x^2' }];
+  let next = applyGeneratedScenes(record, a, [scene('a1', a, 'visual', { blocks, confirmation: { token: 't' } })]);
+  next = updateScene(next, 'a1', { narrations: ['Lời mới của tôi', 'Không thêm vào khối chưa có lời giảng'] });
+  const edited = activeVersion(next).scenes[0];
+  assert.equal(edited.blocks[0].narration, 'Lời mới của tôi');
+  assert.equal('narration' in edited.blocks[1], false);
+  assert.equal(edited.blocks[0].text, 'Ý');
+  assert.equal(edited.origin, 'manual');
+  assert.equal(edited.confirmation, null);
+  assert.equal(edited.status, 'needs_review');
+});
+
 test('cảnh bị chặn giữ nguyên trạng thái chặn sau khi sửa tay', () => {
   const { record, a } = confirmedLesson();
   const next = updateScene(applyGeneratedScenes(record, a, [scene('a1', a, 'visual', { status: 'blocked', problems: ['Công thức sai'] })]), 'a1', { title: 'Sửa' });

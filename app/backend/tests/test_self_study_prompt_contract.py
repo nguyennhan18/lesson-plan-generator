@@ -9,7 +9,7 @@ from lessonai.services.self_study.assessment import KIND_WORDS, assess_question
 
 
 def test_prompt_version_changed_with_the_prompt():
-    assert scenes.SCENE_PROMPT_VERSION == "self-study-scenes-v2"
+    assert scenes.SCENE_PROMPT_VERSION == "self-study-scenes-v3"
 
 
 def test_every_visual_example_in_the_prompt_passes_the_figure_validator():

@@ -20,6 +20,15 @@ Mở `http://localhost:5173`. Bản demo vào thẳng màn hình Bài học tự
 - Cổng 5173 bận: chọn cổng khác cho cả hai lệnh, ví dụ `make demo-backend DEMO_PORT=5175` và `make demo-frontend DEMO_PORT=5175`, rồi mở `http://localhost:5175`. Vite chạy `--strictPort` nên báo lỗi khi cổng bận, thay vì tự sang cổng mà máy chủ không cho phép (lỗi "Origin không được phép").
 - Mỗi lượt phát lại chờ đúng độ trễ đã đo của lượt thật (tối đa 6 giây), để bảng tác vụ hiện trạng thái "Đang chạy" như khi gọi thật. Tắt bằng `LESSONAI_SELF_STUDY_REPLAY_LATENCY=0`.
 
+## Bộ có Lời giảng (2026-12-21)
+
+`make demo-backend DEMO_REPLAY_SET=loi-giang-2026-12-21` phát lại bộ ghi thứ hai (`app/backend/tests/fixtures/self_study_real_llm_2026-12-21.json`). Dàn ý vẫn là bản ghi ngày 2026-12-03. Phần Cảnh được hỏi lại Groq `gpt-oss-120b` thật ngày 2026-12-21 bằng prompt Cảnh v3: mỗi khối có thêm **Lời giảng** (`narration`), tức lời thầy cô nói khi học sinh xem khối đó.
+
+- Ở **Học**, Lời giảng hiện dưới nội dung đang xem, ghi rõ "AI tạo". Nút **Đọc to** dùng giọng tiếng Việt có sẵn trong trình duyệt (không gửi đi đâu). Máy không có giọng tiếng Việt thì nút bị tắt.
+- Lời giảng của một **câu hỏi** chỉ hiện sau lượt nộp đầu hoặc khi đã mở lời giải. Bản ghi thật cho thấy model có thể nói luôn đáp án: câu tự kiểm «Giới hạn … bằng» có lời giảng kết thúc bằng đáp án $0$.
+- Lời giảng sửa tay được ở khung Cảnh học. Sửa thì thu hồi xác nhận chuyên môn như mọi lần sửa Cảnh.
+- Kết quả bộ này: "Kiểm tra nền tảng" có 5 Cảnh đều sẵn sàng. "Đạo hàm của hàm số lũy thừa" có 6 Cảnh; Cảnh nâng cao cần duyệt vì câu hàm hợp bị Cổng toán chặn (mệnh đề có ký tự `[`). "Cực trị của hàm số bậc ba" có 5 Cảnh, trong đó Cảnh đồ thị bị chặn vì biểu thức dùng tham số `a` chưa khai báo. **Tạo lại** một Cảnh của Mục 2 cho ra một Cảnh bị chặn.
+
 ## Kịch bản trình diễn
 
 1. Bấm **Bài học mẫu (demo)**. Tên và hai mục tiêu được điền sẵn. Bấm **Lưu**, rồi **Cho phép khôi phục tác vụ** nếu được hỏi.

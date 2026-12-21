@@ -506,13 +506,16 @@ export function applyGeneratedScenes(record, itemId, scenes, { replaceSceneId = 
 }
 
 /** A hand edit keeps the scene (origin "manual"), drops any confirmation tied to the old content and asks for a re-check. */
-export function updateScene(record, sceneId, { title, texts }) {
+export function updateScene(record, sceneId, { title, texts, narrations }) {
   const next = clone(record);
   const scene = findScene(sceneVersion(next), sceneId);
   if (title !== undefined) scene.title = String(title);
   if (texts) {
     let at = 0;
     for (const block of scene.blocks) if (block.kind === 'text' && at < texts.length) block.text = String(texts[at++]);
+  }
+  if (narrations) { // one entry per block; only a block that already has a Lời giảng is edited (an empty one stays, and Learn hides it)
+    scene.blocks.forEach((block, at) => { if (typeof block.narration === 'string' && typeof narrations[at] === 'string') block.narration = narrations[at]; });
   }
   scene.origin = 'manual';
   withdrawConfirmation(scene, 'content_edited');

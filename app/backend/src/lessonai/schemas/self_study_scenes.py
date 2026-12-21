@@ -17,7 +17,13 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class TextBlock(Strict):
+class Narrated(Strict):
+    """Lời giảng: what the teacher says while the learner looks at this block (shown under it in Learn). AI text with no
+    source and no machine check, like a text block; optional so answers recorded before it stay valid."""
+    narration: str | None = Field(default=None, min_length=1, max_length=800)
+
+
+class TextBlock(Narrated):
     kind: Literal["text"]
     text: str = Field(min_length=1, max_length=4000)
 
@@ -28,20 +34,20 @@ class ClaimSpec(Strict):
     expression: str = Field(min_length=1, max_length=500)
 
 
-class FormulaBlock(Strict):
+class FormulaBlock(Narrated):
     kind: Literal["formula"]
     latex: str = Field(min_length=1, max_length=1000)
     conditions: list[str] = Field(default_factory=list, max_length=8)
     claim: ClaimSpec | None = None
 
 
-class ExampleBlock(Strict):
+class ExampleBlock(Narrated):
     kind: Literal["worked_example"]
     problem: str = Field(min_length=1, max_length=2000)
     steps: list[str] = Field(min_length=1, max_length=12)
 
 
-class TableBlock(Strict):
+class TableBlock(Narrated):
     kind: Literal["table"]
     header: list[str] = Field(min_length=1, max_length=8)
     rows: list[list[str]] = Field(min_length=1, max_length=12)
@@ -52,7 +58,7 @@ class VisualSpec(Strict):
     data: dict = Field(default_factory=dict)
 
 
-class VisualBlock(Strict):
+class VisualBlock(Narrated):
     kind: Literal["visual"]
     visual: VisualSpec
 
@@ -74,7 +80,7 @@ class QuestionDraft(Strict):
     equivalent_of_index: int | None = Field(default=None, ge=0, le=11)  # block index of the earlier question this one re-tests
 
 
-class QuestionBlock(Strict):
+class QuestionBlock(Narrated):
     kind: Literal["question"]
     question: QuestionDraft
 

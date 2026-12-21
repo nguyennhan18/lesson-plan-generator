@@ -7,6 +7,7 @@ import SelfStudyVisual from './SelfStudyVisual.jsx';
 import { displayableImage, LEGACY_IMAGE_LABEL } from '../../shared/storage/userImage.js';
 import MathText from '../../shared/math/MathText.jsx';
 import { machineExprToTex, mathifyGateText } from '../../shared/math/machineExpr.js';
+import { speakableText } from '../../shared/math/speakMath.js';
 import {
   acceptedEvidence, assessmentSummary, confirmedVersionLabel, emptyHistory, historyWriter, leaveGuard, learnScenes, learnVersion, loadHistory, moveTo, needsLeaveWarning, openHint, openSolution, questionHistory, resolvePosition, saveNotice, submitAttempt, visibleBlocks,
 } from '../../shared/storage/selfStudyHistory.js';
@@ -205,6 +206,44 @@ function Summary({ summary, approvedCount, total }) {
 }
 
 /** Full-screen Learn. The lesson content is a snapshot taken on open; only the history store is written. */
+/** Lời giảng of the block on screen (AI text, read by the browser's own voice on request). Shown only when the block has one. */
+function Narration({ text, reviewed }) {
+  const [voice, setVoice] = useState(null);
+  const [speaking, setSpeaking] = useState(false);
+  const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
+  useEffect(() => {
+    if (!synth) return undefined;
+    const pick = () => setVoice(synth.getVoices().find(entry => entry.lang?.toLowerCase().startsWith('vi')) ?? null);
+    pick();
+    synth.addEventListener?.('voiceschanged', pick);
+    return () => synth.removeEventListener?.('voiceschanged', pick);
+  }, [synth]);
+  useEffect(() => () => { synth?.cancel(); setSpeaking(false); }, [synth, text]);
+  const toggle = () => {
+    if (speaking) { synth.cancel(); setSpeaking(false); return; }
+    const utterance = new SpeechSynthesisUtterance(speakableText(text));
+    utterance.voice = voice;
+    utterance.lang = voice.lang;
+    utterance.onend = utterance.onerror = () => setSpeaking(false);
+    synth.cancel();
+    synth.speak(utterance);
+    setSpeaking(true);
+  };
+  return (
+    <aside className="ss-learn-narration" aria-label="Lời giảng">
+      <span className="ss-learn-narration-avatar" aria-hidden="true">GV</span>
+      <div className="ss-learn-narration-bubble">
+        <div className="ss-learn-narration-head">
+          <strong>Lời giảng</strong>
+          <span>{reviewed ? 'AI tạo · giáo viên đã xác nhận Cảnh này' : 'AI tạo · chưa có giáo viên duyệt'}</span>
+          <button type="button" className="ss-learn-narration-voice" disabled={!voice} title={voice ? undefined : 'Máy này chưa có giọng đọc tiếng Việt'} onClick={toggle}>{speaking ? 'Dừng đọc' : 'Đọc to'}</button>
+        </div>
+        <p><MathText text={text} /></p>
+      </div>
+    </aside>
+  );
+}
+
 export default function SelfStudyLearn({ record, versionId = null, onClose }) {
   const [version] = useState(() => structuredClone(learnVersion(record, versionId)));
   const scenes = version ? learnScenes(version) : [];
@@ -330,6 +369,7 @@ export default function SelfStudyLearn({ record, versionId = null, onClose }) {
           ))}</ol></nav>}
           {scenes.length > 0 && <div className="ss-learn-summary"><Summary summary={assessmentSummary(history, scenes, verifiedKeys)} approvedCount={scenes.filter(entry => approved[entry.scene_id]?.status === 'valid').length} total={scenes.length} /></div>}
         </aside>
+        <div className="ss-learn-column">
         <main className="ss-learn-main" ref={scroller}>
           <div className="ss-learn-notices">
             {note && <p className="ss-note" role="status">{note}</p>}
@@ -353,6 +393,14 @@ export default function SelfStudyLearn({ record, versionId = null, onClose }) {
             </div>
           </article>}
         </main>
+          {scene && typeof block?.narration === 'string' && block.narration.trim() && history && (
+            // a question's Lời giảng may name the answer (AI text, a self-check has no option to test it against), so like the
+            // proven statement (#70) it appears only after a first try or the opened solution
+            block.kind !== 'question' || questionHistory(history, block.question).attempts.length > 0 || questionHistory(history, block.question).solutionOpened
+              ? <Narration key={`${scene.scene_id}-${stepIndex}`} text={block.narration} reviewed={approved[scene.scene_id]?.status === 'valid'} />
+              : <p className="ss-learn-narration-later">Lời giảng của câu này sẽ hiện sau khi bạn nộp lượt trả lời hoặc mở lời giải.</p>
+          )}
+        </div>
       </div>
       {scene && <footer className="ss-learn-footer">
         <button type="button" className="ss-learn-nav ss-learn-nav--previous" disabled={pos.sceneIndex === 0 && stepIndex === 0} onClick={previous}>← <span>Trước</span></button>

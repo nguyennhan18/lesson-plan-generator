@@ -41,6 +41,20 @@ SCENE_ANSWERS = {
     ("Đạo hàm của hàm số lũy thừa", "regenerate"): ("groq/openai/gpt-oss-120b", "v2-2"),
     ("Cực trị của hàm số bậc ba", "build"): ("groq/openai/gpt-oss-20b", "7"),  # schema-invalid: stays rejected
 }
+# Second set (LESSONAI_SELF_STUDY_REPLAY_SET=loi-giang-2026-12-21): the same recorded outline, scenes re-asked on 2026-12-21 with
+# prompt v3, whose blocks carry Lời giảng (narration). Its file holds only those scenes answers; the outline comes from the first file.
+NARRATION_FILE = DEFAULT_FILE.with_name("self_study_real_llm_2026-12-21.json")
+NARRATED_SCENE_ANSWERS = {
+    ("Kiểm tra nền tảng", "build"): ("groq/openai/gpt-oss-120b", "v3-1"),
+    ("Đạo hàm của hàm số lũy thừa", "build"): ("groq/openai/gpt-oss-120b", "v3-2"),  # its last question is blocked by the gate
+    ("Đạo hàm của hàm số lũy thừa", "regenerate"): ("groq/openai/gpt-oss-120b", "v3-3"),  # the gate blocks this one scene
+    ("Cực trị của hàm số bậc ba", "build"): ("groq/openai/gpt-oss-120b", "v3-4"),  # its graph names an undeclared a: blocked
+}
+DEFAULT_SET = "2026-12-03"
+RECORDING_SETS = {
+    DEFAULT_SET: ((DEFAULT_FILE,), SCENE_ANSWERS),
+    "loi-giang-2026-12-21": ((DEFAULT_FILE, NARRATION_FILE), NARRATED_SCENE_ANSWERS),
+}
 
 
 def _norm(text):
@@ -62,21 +76,35 @@ class Recording:
     latency_s: float
 
 
-def load_recordings(path=None):
-    path = Path(path or os.getenv("LESSONAI_SELF_STUDY_REPLAY_FILE") or DEFAULT_FILE)
+def recording_set(name=None):
+    """(files, scenes answers) of a named set; an unknown name is a configuration error, never a silent fallback."""
+    name = name or os.getenv("LESSONAI_SELF_STUDY_REPLAY_SET") or DEFAULT_SET
+    if name not in RECORDING_SETS:
+        raise RuntimeError(f"Không có bộ phản hồi đã ghi «{name}»; có: {', '.join(RECORDING_SETS)}.")
+    return RECORDING_SETS[name]
+
+
+def load_recordings(path=None, scene_answers=None, files=None):
+    if files is None:
+        files = (Path(path or os.getenv("LESSONAI_SELF_STUDY_REPLAY_FILE") or DEFAULT_FILE),)
+    found = {}
+    for path in map(Path, files):
+        _read_into(found, path)
+    for key in [OUTLINE_ANSWER, *(scene_answers or SCENE_ANSWERS).values()]:
+        if key not in found:
+            raise RuntimeError(f"Các tệp phản hồi đã ghi {', '.join(map(str, files))} thiếu lượt {key[0]}#{key[1]}.")
+    return found
+
+
+def _read_into(found, path):
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         raise RuntimeError(f"Không đọc được tệp phản hồi đã ghi {path}: {error}") from None
-    found = {}
     for entry in data.get("responses", []):
         usage = entry.get("usage") or {}
         found[(entry["model"], str(entry["call"]))] = Recording(
             entry["model"], str(entry["call"]), entry["step"], entry["raw"], usage.get("input"), usage.get("output"), float(entry.get("latency_s") or 0))
-    for key in [OUTLINE_ANSWER, *SCENE_ANSWERS.values()]:
-        if key not in found:
-            raise RuntimeError(f"Tệp phản hồi đã ghi {path} thiếu lượt {key[0]}#{key[1]}.")
-    return found
 
 
 class _RecordedAnswer:
@@ -98,8 +126,12 @@ def not_recorded(message):
 class ReplayExecutor(Executor):
     """Outline and scenes steps answered from recordings. One route per step: the model that really gave the answer."""
 
-    def __init__(self, recordings=None, latency=True):
-        self.recordings = recordings if recordings is not None else load_recordings()
+    def __init__(self, recordings=None, latency=True, recording_set_name=None):
+        self.set_name = recording_set_name or os.getenv("LESSONAI_SELF_STUDY_REPLAY_SET") or DEFAULT_SET
+        files, self.scene_answers = recording_set(self.set_name)
+        if recordings is None:
+            recordings = load_recordings(scene_answers=self.scene_answers, files=None if self.set_name == DEFAULT_SET else files)
+        self.recordings = recordings
         self.latency = latency
         self._points = self._outline_points()
 
@@ -122,9 +154,9 @@ class ReplayExecutor(Executor):
             title = _norm(item.get("title"))
             if self._points.get(title) != _lines(item.get("points")):
                 raise not_recorded(f"không có phản hồi đã ghi cho Mục «{item.get('title', '')}» với đúng các ý này.")
-            key = SCENE_ANSWERS.get((title, "regenerate" if data.get("scene_id") else "build"))
+            key = self.scene_answers.get((title, "regenerate" if data.get("scene_id") else "build"))
             if not key:
-                raise not_recorded(f"lượt ghi ngày 2026-12-03 không dựng Cảnh cho Mục «{item.get('title', '')}».")
+                raise not_recorded(f"bộ phản hồi đã ghi «{self.set_name}» không dựng Cảnh cho Mục «{item.get('title', '')}».")
             return self.recordings[key]
         raise ExecutorError("configuration", "no_executor_for_step", f"Chưa có bộ xử lý cho bước {step['kind']}.")
 

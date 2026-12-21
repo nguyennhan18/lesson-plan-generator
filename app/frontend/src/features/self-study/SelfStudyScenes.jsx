@@ -158,6 +158,11 @@ function SceneCard({ scene, check, basisFor, onOpen, index, count, disabled, can
       <label className="ss-field">Tên Cảnh
         <input value={scene.title} onChange={event => onEdit({ title: event.target.value })} />
       </label>
+      {scene.blocks.map((block, at) => (typeof block.narration === 'string' && (
+        <label className="ss-field" key={`narration-${at}`}>{`Lời giảng cho nội dung ${at + 1} của Cảnh ${scene.title}`}
+          <textarea rows={2} value={block.narration} onChange={event => onEdit({ narrations: scene.blocks.map((entry, i) => (i === at ? event.target.value : entry.narration)) })} />
+        </label>
+      )))}
       {texts.map((text, at) => (
         <label className="ss-field" key={at}>{`Nội dung ${at + 1} của Cảnh ${scene.title}`}
           <textarea rows={3} value={text} onChange={event => onEdit({ texts: texts.map((old, i) => (i === at ? event.target.value : old)) })} />

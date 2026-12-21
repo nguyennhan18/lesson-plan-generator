@@ -11,6 +11,8 @@ and only the kinds already supported. Text only, like the outline step (same ima
 import base64
 import hashlib
 import json
+import re
+import unicodedata
 import uuid
 
 from latex2mathml.converter import convert as latex_to_mathml
@@ -24,7 +26,7 @@ from lessonai.services.self_study.outline_executor import executor_error, quoted
 from lessonai.services.self_study.tasks import Executor, ExecutorError, StepOutput, fingerprint
 from lessonai.services.visuals.geometry_scene import VisualError, normalize_oxyz_spec, normalize_spec
 
-SCENE_PROMPT_VERSION = "self-study-scenes-v2"
+SCENE_PROMPT_VERSION = "self-study-scenes-v3"
 # Formats the validators accept, shown to the model verbatim; a test runs each through the product's own gate so the prompt cannot drift.
 VISUAL_DATA_EXAMPLES = {
     "graph": {"expression": "x^3-3*x", "domain": ""},
@@ -38,7 +40,8 @@ QUESTION_EXAMPLE = {"kind": "question", "question": {
     "options": [{"option_id": "a", "text": "$3x^2+3$"},
                 {"option_id": "b", "text": "$3x^2-3$", "claim": {"function": {"variable": "x", "parameters": [], "expression": "x^3-3x"}, "kind": "derivative", "expression": "3*x^2-3"}},
                 {"option_id": "c", "text": "$x^2-3$"}, {"option_id": "d", "text": "$3x-3$"}],
-    "answer_option_id": "b"}}
+    "answer_option_id": "b"},
+    "narration": "Đạo hàm của một tổng là tổng các đạo hàm: em lấy đạo hàm từng số hạng theo quy tắc lũy thừa rồi so với các phương án."}
 SYSTEM_PROMPT = (
     "Bạn dựng các Cảnh học cho MỘT Mục của bài học tự học Toán lớp 12. Trả về JSON {\"scenes\": [...]}; mỗi cảnh có title, stage "
     f"({', '.join(STAGES)}) và blocks. Thứ tự học mặc định: trực quan, định nghĩa/công thức, ví dụ có hướng dẫn, luyện cơ bản, vận dụng, nâng cao (tùy chọn). "
@@ -53,6 +56,9 @@ SYSTEM_PROMPT = (
     "không có conditions, và text của phương án đúng là chính biểu thức đó trong $...$; mọi phương án (kể cả phương án nhiễu) chỉ gồm đúng một biểu thức trong $...$, "
     "không thêm lời, không viết công thức ngoài $...$, không ghi vế trái như y= hay f(x)= (trừ asymptotes ghi đúng dạng x=... và y=...) (phương án khác dạng này không được máy kiểm nên câu chỉ còn là luyện tập). Ví dụ đầy đủ: "
     f"{json.dumps(QUESTION_EXAMPLE, ensure_ascii=False)}. "
+    "Mỗi block nên có narration: lời giảng 1–3 câu (tối đa 800 ký tự) mà thầy cô nói với học sinh khi học sinh xem block đó, gọi học sinh là em, "
+    "công thức trong $...$; lời giảng giải thích ý chính hoặc cách nhìn hình, không lặp nguyên văn nội dung block. "
+    "Narration của question chỉ gợi cách bắt đầu: không nêu đáp án, không nói phương án nào đúng, không viết kết quả. "
     "Chỉ dùng chữ, LaTeX và các block trên. Không đề xuất ảnh, hình do AI tạo hay công cụ. Không khẳng định nguồn hay kết quả đã được kiểm chứng."
 )
 # Added only when the Mục carries facts from the person's documents (#86). The facts themselves never enter an instruction.
@@ -215,18 +221,45 @@ def _finish_question(block, base_ids, problem=None, proof=None):
     return {"kind": "question", "question": question}
 
 
+_MATH_NOISE = re.compile(r"[\s${}\\]")
+
+
+def _compact(text):
+    """Text reduced to what a reader sees, for a containment test: no spaces, no $ or TeX braces, one case."""
+    return _MATH_NOISE.sub("", unicodedata.normalize("NFKC", str(text or ""))).casefold()
+
+
+def _narration_gives_answer(block):
+    """A question's narration that contains the correct option's text tells the learner the answer before they try.
+    Answers shorter than 3 visible characters (a lone number) are too common in ordinary sentences to test this way."""
+    draft, narration = block["question"], block.get("narration")
+    if not narration or draft.get("question_kind") != "single_choice":
+        return False
+    answer = next((option["text"] for option in draft.get("options") or [] if option["option_id"] == draft.get("answer_option_id")), "")
+    answer = _compact(answer)
+    return len(answer) >= 3 and answer in _compact(narration)
+
+
 def build_scenes(step, drafts, scene_id=None):
     """Drafts (model dumps) -> Scene records with their own gate result. Bad scenes stay, marked blocked."""
     scenes = []
     for draft in drafts:
         verdicts = judge_questions(draft)
         status, problems = gate_scene(draft, verdicts)
+        leaks = [at for at, block in enumerate(draft["blocks"]) if block.get("kind") == "question" and _narration_gives_answer(block)]
+        if leaks:
+            problems = problems + [f"Lời giảng của câu hỏi «{draft['blocks'][at]['question'].get('prompt', '')[:80]}» nêu đáp án nên đã bị bỏ." for at in leaks]
+            status = "needs_review" if status == "ready" else status
         blocks, base_ids = [], {}
         for at, block in enumerate(draft["blocks"]):
+            narration = None if at in leaks else block.get("narration")
+            block = {key: value for key, value in block.items() if key != "narration"}
             if block["kind"] == "question" and status != "blocked":
                 block = _finish_question(block, base_ids, *verdicts[at])
                 if not block["question"].get("blocked"):  # a twin of a blocked question stands alone: its base never opens a solution
                     base_ids[at] = block["question"]["question_id"]
+            if narration:
+                block["narration"] = narration
             blocks.append(block)
         scenes.append({
             "scene_id": scene_id or str(uuid.uuid4()), "item_id": step["item_id"], "title": draft["title"], "stage": draft["stage"],

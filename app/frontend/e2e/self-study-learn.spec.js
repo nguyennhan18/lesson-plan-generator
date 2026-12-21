@@ -23,13 +23,13 @@ function teacherKeys() {
 
 // T07 #69, ca "Tự tạo và học": Dàn ý đã xác nhận → Cảnh → Learn toàn màn hình, gợi ý/lời giải/câu tương đương,
 // về workspace rồi mở tiếp đúng bước, và còn nguyên sau khi tải lại trang. Backend thật, provider thử nghiệm.
-async function lessonWithScenes(page) {
+async function lessonWithScenes(page, itemTitle = 'Sự biến thiên') {
   await page.goto('/');
   await page.getByRole('button', { name: 'Soạn Dàn ý tự học' }).click();
   await page.getByRole('button', { name: 'Bài học mới' }).click();
   await page.getByLabel('Tên Bài học').fill('Khảo sát hàm số');
   await page.getByRole('button', { name: 'Thêm Mục' }).click();
-  await page.getByLabel('Tiêu đề Mục 1').fill('Sự biến thiên');
+  await page.getByLabel('Tiêu đề Mục 1').fill(itemTitle);
   await page.getByRole('button', { name: 'Xác nhận Dàn ý' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
   const panel = page.getByRole('region', { name: 'Cảnh học' });
@@ -579,4 +579,35 @@ test('#98: bằng chứng máy theo quy tắc cũ trong Backup không được W
   await learn.getByRole('button', { name: 'Về workspace' }).click();
   expect(await rowsOf(fresh, 'lessonai-self-study', 'lessons')).toBe(before);       // the check wrote nothing: evidence, approvals and confirmations stay as stored
   await context.close();
+});
+
+// Lời giảng: AI viết cho từng khối, hiện dưới nội dung ở Học kiểu lớp học, sửa tay được và sửa thì thu hồi xác nhận như mọi lần sửa Cảnh.
+test('Lời giảng: hiện dưới khối đang học, ghi rõ AI tạo, sửa tay được, khối không có lời giảng thì không hiện khung', async ({ page }) => {
+  await lessonWithScenes(page, 'Sự biến thiên có lời giảng');
+  const panel = page.getByRole('region', { name: 'Cảnh học' });
+  const narration = panel.getByLabel(/^Lời giảng cho nội dung 1 của Cảnh/);
+  await expect(narration).toHaveValue(/^Lời giảng thử cho Sự biến thiên có lời giảng/);
+  await narration.fill('Em nhớ $(x^2)\' = 2x$ trước khi làm câu hỏi nhé.');
+  await expect(panel.getByText('Đã sửa tay', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Lưu', exact: true }).click(); // sửa tay không tự lưu
+  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Học', exact: true }).click();
+  const learn = page.getByLabel('Học', { exact: true });
+  await expect(learn.getByText('Bước 1/2')).toBeVisible();
+  const said = learn.getByRole('complementary', { name: 'Lời giảng' });
+  await expect(said.getByText('AI tạo · chưa có giáo viên duyệt')).toBeVisible();
+  await expect(said.getByText(/Em nhớ .* trước khi làm câu hỏi nhé\./)).toBeVisible();
+  await expect(said.locator('.katex')).toHaveCount(1); // công thức trong lời giảng được dàn chữ toán
+  await expect(said.getByRole('button', { name: /Đọc to|Dừng đọc/ })).toBeVisible();
+
+  await learn.getByRole('button', { name: 'Tiếp' }).click();
+  await expect(learn.getByText('Bước 2/2')).toBeVisible();
+  // lời giảng của câu hỏi có thể lộ đáp án: chỉ hiện sau lượt nộp đầu hoặc khi đã mở lời giải
+  await expect(learn.getByRole('complementary', { name: 'Lời giảng' })).toHaveCount(0);
+  await expect(learn.getByText('Lời giảng của câu này sẽ hiện sau khi bạn nộp lượt trả lời hoặc mở lời giải.')).toBeVisible();
+  const quiz = learn.getByRole('region', { name: 'Câu hỏi' });
+  await quiz.getByLabel('Phương án A').check();
+  await quiz.getByRole('button', { name: 'Nộp câu trả lời' }).click();
+  await expect(learn.getByRole('complementary', { name: 'Lời giảng' }).getByText('Lời giảng câu hỏi thử: hạ số mũ xuống làm hệ số.')).toBeVisible();
 });

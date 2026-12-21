@@ -22,9 +22,11 @@ frontend:
 # Vite chạy --strictPort: cổng bận thì dừng và báo, không tự sang cổng khác mà máy chủ không cho phép (lỗi "Origin không được phép").
 DEMO_CONFIG_DIR ?= /tmp/lessonai-demo
 DEMO_PORT ?= 5173
+# Bộ phản hồi đã ghi: 2026-12-03 (mặc định) hoặc loi-giang-2026-12-21 (prompt Cảnh v3, mỗi khối có Lời giảng).
+DEMO_REPLAY_SET ?= 2026-12-03
 demo-backend:
 	mkdir -p $(DEMO_CONFIG_DIR)
-	GEMINI_API_KEY= GROQ_API_KEY= OPENROUTER_API_KEY= LESSONAI_CONFIG_DIR=$(DEMO_CONFIG_DIR) LESSONAI_SELF_STUDY_PROVIDER=replay LESSONAI_LOCAL_ORIGINS=http://localhost:$(DEMO_PORT),http://127.0.0.1:$(DEMO_PORT) $(PYTHON) -m uvicorn lessonai.main:app --app-dir app/backend/src --host 127.0.0.1 --port 8000
+	GEMINI_API_KEY= GROQ_API_KEY= OPENROUTER_API_KEY= LESSONAI_CONFIG_DIR=$(DEMO_CONFIG_DIR) LESSONAI_SELF_STUDY_PROVIDER=replay LESSONAI_SELF_STUDY_REPLAY_SET=$(DEMO_REPLAY_SET) LESSONAI_LOCAL_ORIGINS=http://localhost:$(DEMO_PORT),http://127.0.0.1:$(DEMO_PORT) $(PYTHON) -m uvicorn lessonai.main:app --app-dir app/backend/src --host 127.0.0.1 --port 8000
 
 demo-frontend:
 	VITE_LESSONAI_DEMO=replay $(NPM) --prefix app/frontend run dev -- --port $(DEMO_PORT) --strictPort

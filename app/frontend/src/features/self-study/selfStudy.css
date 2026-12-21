@@ -347,3 +347,24 @@
 /* Khung nhỏ chọn hạn mức, xác nhận/không tạo: các nút liền nhau nằm chung một hàng, chữ và ô nhập vẫn chiếm cả dòng. */
 .ss-studio .ss-form .ss-form:has(> .wb-btn + .wb-btn) { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 8px; }
 .ss-studio .ss-form .ss-form:has(> .wb-btn + .wb-btn) > :not(.wb-btn) { flex: 1 0 100%; margin: 0; }
+
+/* Lời giảng: dải riêng dưới vùng nội dung (như sân khấu OpenMAIC), không che nội dung đang học. */
+.ss-learn-column { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.ss-learn-column > .ss-learn-main { flex: 1; }
+.ss-learn-narration, .ss-learn-narration-later { flex: none; padding: 12px max(clamp(20px, 3vw, 42px), calc((100% - 960px) / 2)); background: #fff; border-top: 1px solid #dce1ee; }
+.ss-learn-narration { display: flex; align-items: flex-end; gap: 12px; max-height: 38vh; overflow: auto; }
+.ss-learn-narration-later { margin: 0; color: #64708a; font: 400 13px/1.5 var(--font-tool); }
+.ss-learn-narration-avatar { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 3px solid #fff; background: var(--learn-blue, #2943ad); color: #fff; font: 600 14px/1 var(--font-tool); box-shadow: 0 6px 18px rgba(22, 39, 100, .18); }
+.ss-learn-narration-bubble { flex: 1; min-width: 0; padding: 10px 16px 12px; border: 1px solid #c8d2f1; border-radius: 16px 16px 16px 4px; background: #f7f9ff; }
+.ss-learn-narration-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 4px; }
+.ss-learn-narration-head strong { color: #1d2d75; font: 600 13px/1.3 var(--font-tool); }
+.ss-learn-narration-head span { color: #64708a; font: 400 12px/1.3 var(--font-tool); }
+.ss-learn-narration-voice { margin-left: auto; padding: 5px 12px; border: 1px solid #c8d2f1; border-radius: 20px; background: #fff; color: #1d2d75; font: 500 13px/1.2 var(--font-tool); cursor: pointer; }
+.ss-learn-narration-voice:hover:not(:disabled) { border-color: #9faee1; background: #eef2fd; }
+.ss-learn-narration-voice:disabled { opacity: .5; cursor: not-allowed; }
+.ss-learn-narration p { margin: 0; color: #1c2a50; font: 400 16px/1.6 var(--font-content); overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .ss-learn-narration, .ss-learn-narration-later { padding: 8px 16px; }
+  .ss-learn-narration-avatar { width: 34px; height: 34px; font-size: 12px; }
+  .ss-learn-narration p { font-size: 15px; }
+}
