@@ -6,6 +6,7 @@ import { SourceFigure } from './SelfStudySources.jsx';
 import SelfStudyVisual from './SelfStudyVisual.jsx';
 import { displayableImage, LEGACY_IMAGE_LABEL } from '../../shared/storage/userImage.js';
 import MathText from '../../shared/math/MathText.jsx';
+import { machineExprToTex, mathifyGateText } from '../../shared/math/machineExpr.js';
 import {
   acceptedEvidence, assessmentSummary, confirmedVersionLabel, emptyHistory, historyWriter, leaveGuard, learnScenes, learnVersion, loadHistory, moveTo, needsLeaveWarning, openHint, openSolution, questionHistory, resolvePosition, saveNotice, submitAttempt, visibleBlocks,
 } from '../../shared/storage/selfStudyHistory.js';
@@ -13,6 +14,17 @@ import '../workbench/workbench.css';
 import './selfStudy.css';
 
 const messageOf = error => error?.message || 'Có lỗi không xác định.';
+/** The proven statement in words and typeset math; an expression the display cannot read is shown as written. */
+function proofText(proof) {
+  const { kind, function: fn, expression } = proof.statement;
+  const label = (CLAIM_KINDS.find(entry => entry.kind === kind)?.label ?? kind).toLocaleLowerCase('vi');
+  const variable = fn?.variable ?? 'x';
+  const fnTex = machineExprToTex(fn?.expression);
+  const claimTex = machineExprToTex(expression);
+  const fnText = fnTex === null ? `f(${variable}) = ${fn?.expression}` : `$f(${variable}) = ${fnTex}$`;
+  const claimText = claimTex === null ? String(expression) : `$${claimTex}$`;
+  return `Máy chỉ chứng minh mệnh đề này: ${label} của ${fnText} là ${claimText}. Phạm vi: ${proof.scope}`;
+}
 const STAGE_TEXT = { visual: 'Trực quan', definition: 'Định nghĩa / công thức', example: 'Ví dụ có hướng dẫn', practice: 'Luyện cơ bản', application: 'Vận dụng', advanced: 'Nâng cao (tùy chọn)' };
 
 /** A picture carried over from an old Bài giảng (#75). Shown only if it passes the validator; never presented as a checked source figure. */
@@ -46,7 +58,7 @@ function Block({ block }) {
       <section className="ss-error" role="status" aria-label="Câu hỏi bị chặn">
         <p><strong>Câu hỏi bị chặn vì lỗi Toán đã phát hiện.</strong> Câu này không làm và không tính điểm; các phần khác của Cảnh vẫn học được.</p>
         <p><MathText text={block.prompt} /></p>
-        <ul>{block.problems.map((problem, at) => <li key={at}>{problem}</li>)}</ul>
+        <ul>{block.problems.map((problem, at) => <li key={at}><MathText text={mathifyGateText(problem)} /></li>)}</ul>
       </section>
     );
   }
@@ -80,7 +92,7 @@ function Question({ scene, question, history, verified, proof, verifying, onChan
             : 'Đánh giá: đáp án đã được Cổng toán kiểm chứng.'}</p>
       {/* the proven statement names the answer, so it appears only after a first try or the opened solution (#70) */}
       {verified && proof?.statement && (state.attempts.length > 0 || state.solutionOpened
-        ? <p className="ss-note">{`Máy chỉ chứng minh mệnh đề này: ${proof.statement.kind} của f(${proof.statement.function.variable}) = ${proof.statement.function.expression} là ${proof.statement.expression}. Phạm vi: ${proof.scope}`}</p>
+        ? <p className="ss-note"><MathText text={proofText(proof)} /></p>
         : <p className="ss-note">Mệnh đề máy đã chứng minh sẽ hiện sau khi bạn nộp lượt trả lời hoặc mở lời giải.</p>)}
       <Conditions items={question.conditions} />
       {question.kind === 'single_choice'
@@ -99,10 +111,10 @@ function Question({ scene, question, history, verified, proof, verifying, onChan
       {question.hints.slice(0, state.hintsOpened).map((hint, at) => <p key={at} className="ss-note">{`Gợi ý ${at + 1}: `}<MathText text={hint} /></p>)}
       {state.solutionOpened && <div aria-label="Lời giải"><strong>Lời giải</strong><ol>{question.solution_steps.map((step, at) => <li key={at}><MathText text={step} /></li>)}</ol></div>}
       {state.attempts.length > 0 && (
-        <div aria-label="Lịch sử trả lời">
+        <div className="ss-learn-history" aria-label="Lịch sử trả lời">
           {!verified && <p className="ss-note">Đáp án chưa xác minh nên không chấm đúng/sai và không tính điểm; hãy đối chiếu với lời giải.</p>}
           <ul className="ss-steps">{state.attempts.map((attempt, at) => (
-            <li key={attempt.attempt_id}>{`Lượt ${at + 1}: ${attempt.response.option_id ? optionText(attempt.response.option_id) : attempt.response.text} — ${attempt.recheck_of ? 'kiểm tra lại' : attempt.solution_seen ? 'trả lời sau khi xem lời giải' : 'tự giải, chưa xem lời giải'}${attempt.assessment_at_submission === 'correct' ? ' · Đúng' : attempt.assessment_at_submission === 'incorrect' ? ' · Chưa đúng' : ''}`}</li>
+            <li key={attempt.attempt_id}>{`Lượt ${at + 1}: `}<MathText text={attempt.response.option_id ? optionText(attempt.response.option_id) : attempt.response.text} />{` — ${attempt.recheck_of ? 'kiểm tra lại' : attempt.solution_seen ? 'trả lời sau khi xem lời giải' : 'tự giải, chưa xem lời giải'}${attempt.assessment_at_submission === 'correct' ? ' · Đúng' : attempt.assessment_at_submission === 'incorrect' ? ' · Chưa đúng' : ''}`}</li>
           ))}</ul>
         </div>
       )}

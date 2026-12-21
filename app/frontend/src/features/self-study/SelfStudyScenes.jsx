@@ -14,6 +14,8 @@ import { flagFigureForReview } from '../../shared/storage/sourceFigures.js';
 import { OwnerSessionNotice, useOwnerSession } from './OwnerSession.jsx';
 import { ACTIVE, PAUSE_TEXT, POLL_MS, STATE_TEXT, STEP_TEXT, messageOf } from './SelfStudyTasks.jsx';
 import { DEMO_REPLAY, DEMO_SCENE_TITLES } from '../../shared/demo.js';
+import MathText from '../../shared/math/MathText.jsx';
+import { mathifyGateText } from '../../shared/math/machineExpr.js';
 
 const STAGE_TEXT = { visual: 'Trực quan', definition: 'Định nghĩa / công thức', example: 'Ví dụ có hướng dẫn', practice: 'Luyện cơ bản', application: 'Vận dụng', advanced: 'Nâng cao (tùy chọn)' };
 const STATUS_TEXT = { ready: 'Sẵn sàng', needs_review: 'Cần xem lại', blocked: 'Bị chặn' };
@@ -144,8 +146,8 @@ function SceneCard({ scene, check, basisFor, onOpen, index, count, disabled, can
         <button type="button" className="wb-btn wb-btn--quiet" aria-label={`Xóa Cảnh ${scene.title}`} onClick={onRemove}>Xóa</button>
       </div>
       <ReviewLine scene={scene} line={line} />
-      {scene.status === 'blocked' && <p className="ss-error" role="alert">Cảnh này bị chặn vì lỗi đã phát hiện; các Cảnh khác vẫn dùng được. {scene.problems.join(' ')}</p>}
-      {scene.status === 'needs_review' && scene.problems?.length > 0 && <p className="ss-note">{scene.problems.join(' ')}</p>}
+      {scene.status === 'blocked' && <p className="ss-error" role="alert">Cảnh này bị chặn vì lỗi đã phát hiện; các Cảnh khác vẫn dùng được. <MathText text={mathifyGateText(scene.problems.join(' '))} /></p>}
+      {scene.status === 'needs_review' && scene.problems?.length > 0 && <p className="ss-note"><MathText text={mathifyGateText(scene.problems.join(' '))} /></p>}
       {scene.status === 'needs_review' && hasBlockedQuestion(scene) && <p className="ss-error" role="alert">Cảnh còn câu bị chặn vì lỗi Toán; sửa tay không gỡ chặn và không thể xác nhận chuyên môn. Hãy bấm «Tạo lại» ở Cảnh này để Cổng toán kiểm lại.</p>}
       {scene.status !== 'blocked' && !hasBlockedQuestion(scene) && (!scene.confirmation || line.stale) && (
         <button type="button" className="wb-btn" disabled={!canConfirm} title={canConfirm ? undefined : 'Lưu Bài học trước khi xác nhận chuyên môn'} aria-label={`Xác nhận chuyên môn Cảnh ${scene.title}`} onClick={onConfirm}>Xác nhận chuyên môn</button>
@@ -163,7 +165,7 @@ function SceneCard({ scene, check, basisFor, onOpen, index, count, disabled, can
       ))}
       {scene.blocks.map((block, at) => (block.kind === 'question'
         ? (
-          <fieldset className="ss-field" key={at}><legend>{block.question.blocked ? `Câu bị chặn vì lỗi Toán, không dùng trong Learn (sửa tay không gỡ chặn; dùng «Tạo lại» Cảnh này): ${(block.question.problems ?? []).join(' ')}` : block.question.kind === 'single_choice' ? legendOf(block.question, basisFor(block.question)) : 'Câu tự luận'}</legend>
+          <fieldset className="ss-field" key={at}><legend>{block.question.blocked ? <>Câu bị chặn vì lỗi Toán, không dùng trong Learn (sửa tay không gỡ chặn; dùng «Tạo lại» Cảnh này): <MathText text={mathifyGateText((block.question.problems ?? []).join(' '))} /></> : block.question.kind === 'single_choice' ? legendOf(block.question, basisFor(block.question)) : 'Câu tự luận'}</legend>
             <AnswerBasis question={block.question} basis={basisFor(block.question)} canConfirm={canConfirm} onApprove={() => onApproveQuestion(block.question)} onRevoke={approval => onRevokeQuestion(block.question, approval)} />
             <label className="ss-field">Đề câu hỏi
               <textarea rows={2} value={block.question.prompt} onChange={event => onEditQuestion(block.question.question_id, { prompt: event.target.value })} />

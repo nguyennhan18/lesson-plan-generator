@@ -9,6 +9,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import MathText from '../../shared/math/MathText';
+import { machineExprToTex } from '../../shared/math/machineExpr.js';
 import { postJson } from '../../shared/api/client.js';
 import { VISUAL_KIND_NAMES } from '../../shared/storage/lessonProject.js';
 
@@ -270,7 +271,9 @@ export function GraphFigure({ lesson, slide, visual, mode, source }) {
     <div className="wb-graph-widget" data-testid="wb-graph-widget">
       <div className="wb-graph-head">
         <span className="wb-s-figure-kind">Đồ thị hàm số</span>
-        {visual.label ? <MathText text={visual.label} /> : <code className="wb-s-figure-expr">y = {visual.data?.expression}</code>}
+        {visual.label ? <MathText text={visual.label} />
+          : machineExprToTex(visual.data?.expression) !== null ? <MathText text={`$y = ${machineExprToTex(visual.data.expression)}$`} />
+            : <code className="wb-s-figure-expr">y = {visual.data?.expression}</code>}
         {hoverPt && mode === 'present' && (
           <span className="wb-graph-coords" data-testid="wb-graph-coords">
             ({formatVnCoord(hoverPt.x)}; {formatVnCoord(hoverPt.y)})

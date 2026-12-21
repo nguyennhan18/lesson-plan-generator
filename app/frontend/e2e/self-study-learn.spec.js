@@ -63,7 +63,7 @@ test('Tự tạo và học: gợi ý từng mức, lời giải, câu tương đ
   await expect(quiz.getByText('Hãy chọn một phương án.')).toBeVisible(); // không ghi lượt khi chưa chọn
   await quiz.getByLabel('Phương án A').check();
   await quiz.getByRole('button', { name: 'Nộp câu trả lời' }).click();
-  await expect(quiz.getByText(/Lượt 1: Phương án A: \$\S+\$ — tự giải, chưa xem lời giải/)).toBeVisible();
+  await expect(quiz.getByText(/Lượt 1: Phương án A: [^$]+ — tự giải, chưa xem lời giải/)).toBeVisible();
   await expect(quiz.getByText('Đánh giá: đáp án đã được Cổng toán kiểm chứng.')).toBeVisible();
   await expect(quiz.getByText(/Lượt 1: .* · Chưa đúng/)).toBeVisible(); // câu đã kiểm chứng mới được chấm
   const summary = learn.getByRole('region', { name: 'Đánh giá và Luyện tập' });
@@ -74,7 +74,7 @@ test('Tự tạo và học: gợi ý từng mức, lời giải, câu tương đ
   await expect(quiz.getByLabel('Lời giải')).toBeVisible();
   await quiz.getByLabel('Phương án B').check();
   await quiz.getByRole('button', { name: 'Nộp câu trả lời' }).click();
-  await expect(quiz.getByText(/Lượt 2: Phương án B: \$\S+\$ — trả lời sau khi xem lời giải/)).toBeVisible();
+  await expect(quiz.getByText(/Lượt 2: Phương án B: [^$]+ — trả lời sau khi xem lời giải/)).toBeVisible();
 
   await learn.getByRole('button', { name: 'Tiếp' }).click(); // câu kiểm tra lại đã mở khóa
   await expect(learn.getByText('Bước 3/3')).toBeVisible();
@@ -82,7 +82,7 @@ test('Tự tạo và học: gợi ý từng mức, lời giải, câu tương đ
   await expect(recheck.getByText('Luyện tập · Đáp án chưa xác minh')).toBeVisible();
   await recheck.getByLabel('Phương án B').check();
   await recheck.getByRole('button', { name: 'Nộp câu trả lời' }).click();
-  await expect(recheck.getByText(/Lượt 1: Phương án B: \$\S+\$ — kiểm tra lại$/)).toBeVisible(); // chưa xác minh: không đúng/sai
+  await expect(recheck.getByText(/Lượt 1: Phương án B: [^$]+ — kiểm tra lại$/)).toBeVisible(); // chưa xác minh: không đúng/sai
   await expect(recheck.getByText(/không chấm đúng\/sai và không tính điểm/)).toBeVisible();
   await expect(summary.getByText('0/1 câu đúng ở lần tự giải đầu')).toBeVisible(); // luyện tập không vào mẫu số
 
@@ -90,7 +90,7 @@ test('Tự tạo và học: gợi ý từng mức, lời giải, câu tương đ
   await expect(page.getByRole('region', { name: 'Cảnh học' })).toBeVisible();
   await page.getByRole('button', { name: 'Học', exact: true }).click();
   await expect(learn.getByText('Bước 3/3')).toBeVisible(); // đúng bước đang học
-  await expect(learn.getByRole('region', { name: 'Câu kiểm tra lại' }).getByText(/Lượt 1: Phương án B: \$\S+\$ — kiểm tra lại/)).toBeVisible();
+  await expect(learn.getByRole('region', { name: 'Câu kiểm tra lại' }).getByText(/Lượt 1: Phương án B: [^$]+ — kiểm tra lại/)).toBeVisible();
 
   await page.reload(); // đóng và mở lại trình duyệt
   await page.getByRole('button', { name: 'Soạn Dàn ý tự học' }).click();
@@ -98,8 +98,8 @@ test('Tự tạo và học: gợi ý từng mức, lời giải, câu tương đ
   await page.getByRole('button', { name: 'Học', exact: true }).click();
   await expect(learn.getByText('Bước 3/3')).toBeVisible();
   await learn.getByRole('button', { name: 'Trước' }).click();
-  await expect(learn.getByText(/Lượt 2: Phương án B: \$\S+\$ — trả lời sau khi xem lời giải/)).toBeVisible();
-  await expect(learn.getByText(/Lượt 1: Phương án A: \$\S+\$ — tự giải, chưa xem lời giải/)).toBeVisible();
+  await expect(learn.getByText(/Lượt 2: Phương án B: [^$]+ — trả lời sau khi xem lời giải/)).toBeVisible();
+  await expect(learn.getByText(/Lượt 1: Phương án A: [^$]+ — tự giải, chưa xem lời giải/)).toBeVisible();
 });
 
 test('lịch sử học nằm trong kho riêng, không ghi vào kho nội dung Bài học', async ({ page }) => {
@@ -170,7 +170,7 @@ test('Xác nhận chuyên môn gắn nội dung: chỉ khóa giáo viên trong d
   await expect(learn.getByText('Mệnh đề máy đã chứng minh sẽ hiện sau khi bạn nộp lượt trả lời hoặc mở lời giải.')).toBeVisible();
   await learn.getByLabel('Phương án A').check();
   await learn.getByRole('button', { name: 'Nộp câu trả lời' }).click();
-  await expect(learn.getByText(/^Máy chỉ chứng minh mệnh đề này: derivative của f\(x\) = x\^2 là 2\*x\./)).toBeVisible();
+  await expect(learn.getByText(/^Máy chỉ chứng minh mệnh đề này: đạo hàm của [^*$]+ là [^*$]+\. Phạm vi:/)).toBeVisible();
   await learn.getByRole('button', { name: 'Về workspace' }).click();
 
   await card.getByLabel('Nội dung 1 của Cảnh Cảnh: Sự biến thiên').fill('Nội dung đã sửa sau khi duyệt');
@@ -337,14 +337,14 @@ test('hai tab cùng học một Bài học (#69): gợi ý ở tab này và câu
   await expect(first.getByText('Gợi ý 1: nhớ lại định nghĩa')).toBeVisible();
   await second.getByLabel('Phương án A').check();
   await second.getByRole('button', { name: 'Nộp câu trả lời' }).click();
-  await expect(second.getByText(/Lượt 1: Phương án A: \$\S+\$ — tự giải/)).toBeVisible();
+  await expect(second.getByText(/Lượt 1: Phương án A: [^$]+ — tự giải/)).toBeVisible();
   await expect(other.getByRole('status', { name: 'Lưu lịch sử học' })).toHaveText('Lịch sử học: đã lưu'); // close only once it is stored
   await expect(page.getByRole('status', { name: 'Lưu lịch sử học' })).toHaveText('Lịch sử học: đã lưu');
   await other.close();
 
   const again = await open(page);
   await expect(again.getByText('Gợi ý 1: nhớ lại định nghĩa')).toBeVisible();
-  await expect(again.getByText(/Lượt 1: Phương án A: \$\S+\$ — tự giải/)).toBeVisible();
+  await expect(again.getByText(/Lượt 1: Phương án A: [^$]+ — tự giải/)).toBeVisible();
 });
 
 test('#70: giáo viên duyệt đáp án cấp câu qua giao diện; Learn ghi rõ căn cứ giáo viên, sửa câu hay thu hồi làm mất hiệu lực, lịch sử giữ căn cứ chấm', async ({ page }) => {
@@ -375,7 +375,7 @@ test('#70: giáo viên duyệt đáp án cấp câu qua giao diện; Learn ghi r
   await expect(learn.getByLabel('Căn cứ đáp án')).toHaveText(/^Đánh giá: đáp án do giáo viên duyệt \(chữ ký khớp danh sách khóa giáo viên\), không phải Cổng toán kiểm chứng\.$/);
   await learn.getByLabel('Phương án B').check();
   await learn.getByRole('button', { name: 'Nộp câu trả lời' }).click();
-  await expect(learn.getByText(/Lượt 1: Phương án B: \$\S+\$ — tự giải, chưa xem lời giải · Đúng/)).toBeVisible();
+  await expect(learn.getByText(/Lượt 1: Phương án B: [^$]+ — tự giải, chưa xem lời giải · Đúng/)).toBeVisible();
   await expect(learn.getByRole('region', { name: 'Đánh giá và Luyện tập' }).getByText(/1\/1 câu đúng ở lần tự giải đầu/)).toBeVisible();
   await learn.getByRole('button', { name: 'Về workspace' }).click();
 
@@ -387,7 +387,7 @@ test('#70: giáo viên duyệt đáp án cấp câu qua giao diện; Learn ghi r
   await expect(learn.getByLabel('Căn cứ đáp án')).toHaveText('Luyện tập · Đáp án chưa xác minh');
   await expect(learn.getByRole('region', { name: 'Đánh giá và Luyện tập' }).getByText('Chưa đủ dữ liệu đánh giá')).toBeVisible();
   await expect(learn.getByText(/\b0%/)).toHaveCount(0);
-  await expect(learn.getByText(/Lượt 1: Phương án B: \$\S+\$ — tự giải, chưa xem lời giải · Đúng/)).toBeVisible();
+  await expect(learn.getByText(/Lượt 1: Phương án B: [^$]+ — tự giải, chưa xem lời giải · Đúng/)).toBeVisible();
   await learn.getByRole('button', { name: 'Về workspace' }).click();
 
   // duyệt lại rồi sửa câu: duyệt của bản cũ thôi tính và ghi vào lịch sử
