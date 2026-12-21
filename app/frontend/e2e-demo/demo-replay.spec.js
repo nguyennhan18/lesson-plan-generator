@@ -48,7 +48,11 @@ test('demo: yêu cầu mẫu → Dàn ý đã ghi → Cảnh đã ghi qua Cổng
   await panel.getByRole('button', { name: 'Áp dụng Cảnh AI' }).click();
   await saved(page);
   const derivative = page.getByLabel('Cảnh của Đạo hàm của hàm số lũy thừa');
-  await expect(derivative).toContainText('Câu trắc nghiệm · đã kiểm bằng máy'); // x^4: claim proved by the gate
+  // #98: the machine label is the server's re-check of the Cảnh being opened, not the stored proof: open the Cảnh that holds the x^4 question
+  const practice = derivative.getByRole('listitem', { name: 'Cảnh Luyện tập cơ bản' });
+  await expect(practice).toContainText('chưa kiểm lại với máy chủ');
+  await practice.getByLabel('Tên Cảnh').focus();
+  await expect(practice).toContainText('Câu trắc nghiệm · đã kiểm bằng máy', { timeout: 25000 }); // x^4: claim proved by the gate
   await expect(derivative).toContainText('Câu trắc nghiệm · đáp án chưa xác minh'); // speed question: practice only
   await expect(derivative).toContainText('Cổng toán chứng minh là sai'); // 2nd derivative labelled `derivative`: blocked alone
   await expect(page.getByLabel('Cảnh của Kiểm tra nền tảng')).toContainText(/hình không hợp lệ/i); // prompt v1's empty graph
