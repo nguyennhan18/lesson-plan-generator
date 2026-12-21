@@ -452,7 +452,10 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
                   <button type="button" className="wb-btn" disabled={busy} onClick={() => settleHeld(entry, 'discarded')}>Bỏ kết quả</button>
                 </div>
               ))}
-              {doneSteps.length > 0 && (
+              {doneSteps.length > 0 && ACTIVE.includes(task.state) && (
+                <p className="ss-note" role="status">Đã xong {mySteps.filter(step => step.state === 'completed').length}/{mySteps.length} Mục. Nút «Áp dụng Cảnh AI» hiện khi tác vụ hoàn tất, hoặc khi bạn bấm Tạm dừng.</p>
+              )}
+              {doneSteps.length > 0 && !ACTIVE.includes(task.state) && (
                 <div className="ss-actions">
                   {needsConfirm && !confirmManual
                     ? <><span>Cảnh này đã được sửa tay. Thay bằng bản AI?</span>

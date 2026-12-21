@@ -181,7 +181,8 @@ export default function SelfStudyCourse({ records, courses = [], onApplied }) {
               <button type="button" className="wb-btn" disabled={busy || !(Number(grant) >= 1)} onClick={() => act('grant_calls', { additional_calls: Number(grant) })}>Cấp thêm lượt</button>
             </div>
           )}
-          {doneSteps.length > 0 && <button type="button" className="wb-btn wb-btn--primary" disabled={busy} onClick={applyAll}>Áp dụng Cảnh AI cho các Bài học</button>}
+          {doneSteps.length > 0 && ACTIVE.includes(task.state) && <p className="ss-note" role="status">Đã xong {doneSteps.length} bước. Nút «Áp dụng Cảnh AI cho các Bài học» hiện khi tác vụ hoàn tất, hoặc khi bạn bấm Tạm dừng.</p>}
+          {doneSteps.length > 0 && !ACTIVE.includes(task.state) && <button type="button" className="wb-btn wb-btn--primary" disabled={busy} onClick={applyAll}>Áp dụng Cảnh AI cho các Bài học</button>}
         </div>
       )}
     </section>
