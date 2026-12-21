@@ -6,7 +6,7 @@ PYTEST_ARGS ?=
 # Console script của import-linter. Trên CI, nơi pip cài vào PATH: make lint LINT_IMPORTS=lint-imports
 LINT_IMPORTS ?= app/backend/venv/bin/lint-imports
 
-.PHONY: backend frontend lint test test-backend test-frontend build
+.PHONY: backend frontend demo-backend demo-frontend lint test test-backend test-frontend build
 
 # Backend ở cổng 8000, tự nạp lại khi sửa app/backend/src.
 backend:
@@ -15,6 +15,16 @@ backend:
 # Frontend (Vite) ở cổng 5173.
 frontend:
 	$(NPM) --prefix app/frontend run dev
+
+# Demo tự học: phát lại phản hồi LLM thật đã ghi ngày 2026-12-03, không gọi model (services/self_study/replay.py).
+# Chạy hai lệnh ở hai terminal rồi mở http://localhost:5173. Kho tác vụ và khoá ký riêng ở DEMO_CONFIG_DIR, không đụng cấu hình thật.
+DEMO_CONFIG_DIR ?= /tmp/lessonai-demo
+demo-backend:
+	mkdir -p $(DEMO_CONFIG_DIR)
+	GEMINI_API_KEY= GROQ_API_KEY= OPENROUTER_API_KEY= LESSONAI_CONFIG_DIR=$(DEMO_CONFIG_DIR) LESSONAI_SELF_STUDY_PROVIDER=replay $(PYTHON) -m uvicorn lessonai.main:app --app-dir app/backend/src --host 127.0.0.1 --port 8000
+
+demo-frontend:
+	VITE_LESSONAI_DEMO=replay $(NPM) --prefix app/frontend run dev
 
 # Không gọi API LLM thật và ký bằng khoá tạm (AGENTS.md, Code Conventions).
 test-backend:

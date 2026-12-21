@@ -6,6 +6,7 @@ import { OwnerSessionNotice, useOwnerSession } from './OwnerSession.jsx';
 import { setOutlineItems } from '../../shared/storage/selfStudy.js';
 import { cacheSourceFromServer } from '../../shared/storage/selfStudySources.js';
 import { appliedResult, mergeOutlineItems, outlineDrift, resendReceipts } from '../../shared/storage/selfStudyResults.js';
+import { DEMO_REPLAY, DEMO_REQUEST, sameLines } from '../../shared/demo.js';
 
 export const POLL_MS = 1500;
 export const STEP_TEXT = { pending: 'Chưa tạo', in_flight: 'Đang chạy', completed: 'Xong', failed: 'Lỗi', unknown: 'Chưa rõ kết quả', cancelled: 'Đã hủy' };
@@ -40,8 +41,10 @@ export default function SelfStudyTasks({ record, locked, onDeliver }) {
   const [message, setMessage] = useState('');
   const [typedGoals, setGoals] = useState(null); // null: follow the lesson's goals/title until the person types here
   const goals = typedGoals ?? (record.lesson.goals.join('\n') || record.lesson.title);
-  const [assumptions, setAssumptions] = useState(assumptionLines(record.lesson));
-  const [foundation, setFoundation] = useState(false);
+  // Demo build: a lesson made from the sample request starts with the rest of that request filled in.
+  const demoLesson = DEMO_REPLAY && sameLines(record.lesson.goals, DEMO_REQUEST.goals);
+  const [assumptions, setAssumptions] = useState(demoLesson ? DEMO_REQUEST.learnerContext : assumptionLines(record.lesson));
+  const [foundation, setFoundation] = useState(demoLesson);
   const [plan, setPlan] = useState(null); // { estimated, suggested_cap, max_cap }
   const [cap, setCap] = useState('');
   const [grant, setGrant] = useState('5');
@@ -212,6 +215,14 @@ export default function SelfStudyTasks({ record, locked, onDeliver }) {
 
       {session === 'ready' && showForm && !locked && (
         <div className="ss-form">
+          {DEMO_REPLAY && (
+            <div className="ss-actions">
+              <button type="button" className="wb-btn" onClick={() => {
+                setGoals(DEMO_REQUEST.goals.join('\n')); setAssumptions(DEMO_REQUEST.learnerContext); setFoundation(DEMO_REQUEST.foundationCheck); setPlan(null);
+              }}>Điền yêu cầu mẫu đã ghi</button>
+              <span className="ss-note">Đúng yêu cầu đã gửi cho LLM ngày 03/12/2026.</span>
+            </div>
+          )}
           <label className="ss-field">Chủ đề / nhu cầu học (mỗi dòng một mục tiêu)
             <textarea rows={3} value={goals} onChange={event => { setGoals(event.target.value); setPlan(null); }} />
           </label>

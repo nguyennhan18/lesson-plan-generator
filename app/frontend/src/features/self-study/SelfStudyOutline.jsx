@@ -19,6 +19,8 @@ import SelfStudyCourse from './SelfStudyCourse.jsx';
 import SelfStudyCourses from './SelfStudyCourses.jsx';
 import SelfStudyConvert from './SelfStudyConvert.jsx';
 import SelfStudyTasks from './SelfStudyTasks.jsx';
+import DemoBanner from './DemoBanner.jsx';
+import { DEMO_REPLAY, DEMO_REQUEST } from '../../shared/demo.js';
 import '../workbench/workbench.css';
 import './selfStudy.css';
 
@@ -202,6 +204,7 @@ function Editor({ initial, onBack }) {
           : <button type="button" className="wb-btn wb-btn--primary" disabled={Boolean(problem) || saveState === 'saving'} title={problem || undefined} onClick={confirm}>Xác nhận Dàn ý</button>}
       </header>
       <main className="ss-main">
+        <DemoBanner />
         {error && (
           <div className="ss-error" role="alert">
             <p>{error}</p>
@@ -366,9 +369,11 @@ export default function SelfStudyOutline({ onClose }) {
         <button type="button" className="wb-btn" onClick={() => picker.current?.click()}>Nhập bản sao lưu</button>
         <input ref={picker} type="file" accept="application/json,.json" className="wb-hidden" tabIndex={-1} aria-label="Nhập tệp sao lưu JSON" onChange={importChosen} />
         <button type="button" className="wb-btn" onClick={() => setConverting(!converting)}>Chuyển từ Bài giảng cũ</button>
+        {DEMO_REPLAY && <button type="button" className="wb-btn" onClick={() => setOpen(updateLessonInfo(newSelfStudyLesson(), { title: DEMO_REQUEST.title, goals: DEMO_REQUEST.goals }))}>Bài học mẫu (demo)</button>}
         <button type="button" className="wb-btn wb-btn--primary" onClick={() => setOpen(newSelfStudyLesson())}>Bài học mới</button>
       </header>
       <main className="ss-main">
+        <DemoBanner />
         {error && <div className="ss-error" role="alert"><p>{error}</p></div>}
         {readError && <div className="ss-error" role="alert"><p>{readError}</p></div>}
         {notice && <p className="ss-note" role="status">{notice}</p>}

@@ -13,6 +13,7 @@ import { LEGACY_IMAGE_LABEL } from '../../shared/storage/userImage.js';
 import { flagFigureForReview } from '../../shared/storage/sourceFigures.js';
 import { OwnerSessionNotice, useOwnerSession } from './OwnerSession.jsx';
 import { ACTIVE, PAUSE_TEXT, POLL_MS, STATE_TEXT, STEP_TEXT, messageOf } from './SelfStudyTasks.jsx';
+import { DEMO_REPLAY, DEMO_SCENE_TITLES } from '../../shared/demo.js';
 
 const STAGE_TEXT = { visual: 'Trực quan', definition: 'Định nghĩa / công thức', example: 'Ví dụ có hướng dẫn', practice: 'Luyện cơ bản', application: 'Vận dụng', advanced: 'Nâng cao (tùy chọn)' };
 const STATUS_TEXT = { ready: 'Sẵn sàng', needs_review: 'Cần xem lại', blocked: 'Bị chặn' };
@@ -215,7 +216,11 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
   const version = activeVersion(record);
   const lessonId = record.lesson.lesson_id;
   const [task, setTask] = useState(null);
-  const [selected, setSelected] = useState(null); // null: all Mục
+  // null: all Mục. Demo build: start with the Mục whose recorded scenes pass the gate (DEMO_SCENE_TITLES), when they are there.
+  const [selected, setSelected] = useState(() => {
+    const recorded = DEMO_REPLAY ? version.items.filter(item => DEMO_SCENE_TITLES.includes(item.title.trim())).map(item => item.item_id) : [];
+    return recorded.length ? recorded : null;
+  });
   const [request, setRequest] = useState(null); // { target, plan, cap } before the task exists
   const [grant, setGrant] = useState('5');
   const [confirmManual, setConfirmManual] = useState(false);

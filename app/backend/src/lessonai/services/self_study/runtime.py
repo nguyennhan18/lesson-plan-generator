@@ -89,6 +89,11 @@ def build_executor():
     if os.getenv("LESSONAI_SELF_STUDY_PROVIDER") == "fake":
         logger.warning("self-study: using the FAKE test provider; no real model is called")
         return CompositeExecutor({"outline": FakeOutlineExecutor(float(os.getenv("LESSONAI_SELF_STUDY_FAKE_DELAY", "0"))), "scenes": FakeSceneExecutor(float(os.getenv("LESSONAI_SELF_STUDY_FAKE_SCENE_DELAY", "0")))})
+    if os.getenv("LESSONAI_SELF_STUDY_PROVIDER") == "replay":  # demo: recorded real answers through the real executors, no network
+        from lessonai.services.self_study.replay import ReplayExecutor
+        logger.warning("self-study: using the REPLAY demo provider; recorded answers of 2026-12-03, no model is called")
+        replay = ReplayExecutor(latency=os.getenv("LESSONAI_SELF_STUDY_REPLAY_LATENCY", "1") != "0")
+        return CompositeExecutor({"outline": replay, "scenes": replay})
     return CompositeExecutor({"outline": OutlineExecutor(), "scenes": SceneExecutor()})
 
 

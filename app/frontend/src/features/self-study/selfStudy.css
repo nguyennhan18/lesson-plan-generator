@@ -51,3 +51,8 @@
 .ss-learn-nav { position: sticky; bottom: 0; z-index: 2; align-items: center; justify-content: space-between; padding: 10px 0; background: var(--paper); border-top: 1px solid var(--rule); }
 .ss-user-image { margin: 0; display: grid; gap: 4px; }
 .ss-user-image img { max-width: 100%; height: auto; border: 1px solid var(--ink); }
+/* Demo build only (VITE_LESSONAI_DEMO=replay): where the AI content on screen comes from. */
+.ss-demo { border: 1px dashed var(--ink); background: var(--grid-paper); padding: 10px 16px; display: grid; gap: 4px; font-size: 13px; }
+.ss-demo p { margin: 0; }
+.ss-demo code { font-size: 12px; }
+
