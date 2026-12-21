@@ -461,7 +461,7 @@ test('FF1.2 (S6): bằng chứng máy theo quy tắc cũ trong Backup nhập và
   await expect(quiz.getByText('Đánh giá: đáp án đã được Cổng toán kiểm chứng.')).toBeVisible(); // control: a proof the current rule accepts still counts
   await quiz.getByLabel('Phương án B').check();
   await quiz.getByRole('button', { name: 'Nộp câu trả lời' }).click();
-  await expect(quiz.getByText(/Lượt 1: Phương án B: \$\S+\$ — tự giải, chưa xem lời giải · Đúng/)).toBeVisible();
+  await expect(quiz.getByText(/Lượt 1: Phương án B: [^$]+ — tự giải, chưa xem lời giải · Đúng/)).toBeVisible();
   await learn.getByRole('button', { name: 'Về workspace' }).click();
   await page.getByRole('button', { name: 'Danh sách' }).click();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Tải sao lưu đầy đủ' }).click()]);
@@ -499,7 +499,7 @@ test('FF1.2 (S6): bằng chứng máy theo quy tắc cũ trong Backup nhập và
   const summary = imported.getByRole('region', { name: 'Đánh giá và Luyện tập' });
   await expect(summary.getByText('Chưa đủ dữ liệu đánh giá')).toBeVisible();
   await expect(summary.getByText('Luyện tập: 1 lượt làm')).toBeVisible();                    // the answer given before is kept, as practice
-  await expect(imported.getByText(/Lượt 1: Phương án B: \$\S+\$ — tự giải, chưa xem lời giải · Đúng/)).toBeVisible(); // and still says what it was marked at submission
+  await expect(imported.getByText(/Lượt 1: Phương án B: [^$]+ — tự giải, chưa xem lời giải · Đúng/)).toBeVisible(); // and still says what it was marked at submission
   await imported.getByRole('button', { name: 'Về workspace' }).click();
 
   expect(await rowsOf(fresh, 'lessonai-self-study', 'lessons')).toBe(lessonsBefore);        // opening Learn rewrote no content, evidence or confirmation
