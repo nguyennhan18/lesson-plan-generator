@@ -175,14 +175,14 @@ test.describe('ở 1280×720 (máy chiếu)', () => {
   });
 
   // A step taller than the window (a long worked example), read to its end, then "Tiếp": the next one must open at its top. The scroller is the Learn
-  // root itself (`.ss`), so a scroll offset left over from the step just read would hide the new step's heading.
+  // main column (`.ss-learn-main`), so a scroll offset left over from the step just read would hide the new step's heading.
   test('đọc tới cuối một bước dài rồi bấm Tiếp: bước kế mở từ đầu, tên Cảnh hiện trong khung (DR-H7)', async ({ page }) => {
     const long = label => example(`Tính theo ${label}.`, Array.from({ length: 40 }, (_, at) => `Bước tính ${at + 1} của ${label}.`));
     await seed(page, 'Bài ví dụ dài', [scene('s-long', 'Ví dụ dài', [long('cách một'), long('cách hai')])]);
     const learn = await openLearn(page, 'Bài ví dụ dài');
-    const offset = () => page.evaluate(() => document.querySelector('[aria-label="Học"]').scrollTop);
+    const offset = () => page.evaluate(() => document.querySelector('[aria-label="Học"] .ss-learn-main').scrollTop);
     const headingBottom = await learn.locator('article h2').evaluate(element => element.getBoundingClientRect().bottom); // at offset 0
-    await page.evaluate(() => { const element = document.querySelector('[aria-label="Học"]'); element.scrollTop = element.scrollHeight; });
+    await page.evaluate(() => { const element = document.querySelector('[aria-label="Học"] .ss-learn-main'); element.scrollTop = element.scrollHeight; });
     await expect.poll(offset).toBeGreaterThan(headingBottom); // really read to the end: the heading is above the window now
     await learn.getByRole('button', { name: 'Tiếp' }).click();
     await expect(learn.getByText('Bước 2/2')).toBeVisible();

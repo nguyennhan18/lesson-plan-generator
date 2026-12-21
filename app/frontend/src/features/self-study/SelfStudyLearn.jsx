@@ -135,19 +135,30 @@ function MachineCheck({ scene, blockIndex, block, history, onChange }) {
     } catch (failure) { setError(`${messageOf(failure)} Đề bài bạn đã xác nhận vẫn được giữ.`); } finally { setBusy(false); }
   };
   return (
-    <section className="ss-form" aria-label="Kiểm tra bằng máy">
-      <h3>Đồ thị hàm số</h3>
-      <label className="ss-field">Hàm số f(x)<input value={problem.expression} onChange={edit('expression')} /></label>
-      <label className="ss-field">Miền xét<input value={problem.domain} placeholder="ví dụ ℝ" onChange={edit('domain')} /></label>
-      <label className="ss-field">Điều kiện (nếu có)<input value={problem.conditions} onChange={edit('conditions')} /></label>
-      <p className="ss-note" aria-label="Trạng thái đề bài">{state.confirmed ? 'Đã xác nhận đề bài (bởi bạn, không phải giáo viên duyệt).' : 'Chưa xác nhận đề bài.'}</p>
-      <button type="button" className="wb-btn" disabled={!fingerprint} onClick={() => { try { setError(''); onChange(current => confirmProblem(current, scene.scene_id, blockIndex, problem, fingerprint)); } catch (failure) { setError(messageOf(failure)); } }}>Xác nhận đề bài</button>
-      <label className="ss-field">Mệnh đề cần máy kiểm tra
-        <select value={kind} disabled={!state.confirmed} onChange={event => setKind(event.target.value)}>{CLAIM_KINDS.map(entry => <option key={entry.kind} value={entry.kind}>{entry.label}</option>)}</select>
-      </label>
-      <label className="ss-field">Kết quả của bạn<input value={label} disabled={!state.confirmed} placeholder={CLAIM_KINDS.find(entry => entry.kind === kind)?.example} onChange={event => setLabel(event.target.value)} /></label>
-      <button type="button" className="wb-btn wb-btn--primary" disabled={!state.confirmed || busy || !label.trim()} title={state.confirmed ? undefined : 'Xác nhận đề bài trước khi nhờ máy kiểm tra'} onClick={check}>Kiểm tra bằng máy</button>
-      <p className={result.verified ? 'ss-note' : 'ss-note'} aria-label="Trạng thái kiểm chứng">{result.text}</p>
+    <section className="ss-form ss-machine-check" aria-label="Kiểm tra bằng máy">
+      <header className="ss-machine-check-head">
+        <div><span className="ss-machine-check-eyebrow">Khám phá đồ thị</span><h3>Đồ thị hàm số</h3></div>
+        <p>Nhập đúng đề bài rồi kiểm tra một kết quả toán học.</p>
+      </header>
+      <div className="ss-machine-check-step">
+        <div className="ss-machine-check-step-head"><span className="ss-machine-check-number">1</span><div><h4>Xác nhận đề bài</h4><p>Kiểm tra hàm số và phạm vi trước khi tiếp tục.</p></div></div>
+        <div className="ss-machine-check-fields">
+          <label className="ss-field ss-machine-check-expression">Hàm số f(x)<input value={problem.expression} onChange={edit('expression')} /></label>
+          <label className="ss-field">Miền xét<input value={problem.domain} placeholder="ví dụ ℝ" onChange={edit('domain')} /></label>
+          <label className="ss-field">Điều kiện (nếu có)<input value={problem.conditions} onChange={edit('conditions')} /></label>
+        </div>
+        <div className="ss-machine-check-action"><p className={`ss-machine-check-status${state.confirmed ? ' ss-machine-check-status--done' : ''}`} aria-label="Trạng thái đề bài">{state.confirmed ? 'Đã xác nhận đề bài (bởi bạn, không phải giáo viên duyệt).' : 'Chưa xác nhận đề bài.'}</p><button type="button" className="wb-btn" disabled={!fingerprint} onClick={() => { try { setError(''); onChange(current => confirmProblem(current, scene.scene_id, blockIndex, problem, fingerprint)); } catch (failure) { setError(messageOf(failure)); } }}>Xác nhận đề bài</button></div>
+      </div>
+      <div className={`ss-machine-check-step${state.confirmed ? '' : ' ss-machine-check-step--waiting'}`}>
+        <div className="ss-machine-check-step-head"><span className="ss-machine-check-number">2</span><div><h4>Kiểm tra kết quả của bạn</h4><p>Chọn mệnh đề, nhập kết quả rồi nhờ máy đối chiếu.</p></div></div>
+        <div className="ss-machine-check-fields">
+          <label className="ss-field">Mệnh đề cần máy kiểm tra
+            <select value={kind} disabled={!state.confirmed} onChange={event => setKind(event.target.value)}>{CLAIM_KINDS.map(entry => <option key={entry.kind} value={entry.kind}>{entry.label}</option>)}</select>
+          </label>
+          <label className="ss-field">Kết quả của bạn<input value={label} disabled={!state.confirmed} placeholder={CLAIM_KINDS.find(entry => entry.kind === kind)?.example} onChange={event => setLabel(event.target.value)} /></label>
+        </div>
+        <div className="ss-machine-check-action"><p className="ss-note" aria-label="Trạng thái kiểm chứng">{result.text}</p><button type="button" className="wb-btn wb-btn--primary" disabled={!state.confirmed || busy || !label.trim()} title={state.confirmed ? undefined : 'Xác nhận đề bài trước khi nhờ máy kiểm tra'} onClick={check}>Kiểm tra bằng máy</button></div>
+      </div>
       {error && <p className="ss-error" role="alert">{error}</p>}
     </section>
   );
@@ -249,15 +260,19 @@ export default function SelfStudyLearn({ record, versionId = null, onClose }) {
   // dropped (#69), and a failure never hides the learning screen.
   const unsaved = needsLeaveWarning(saveStatus);
   useEffect(() => leaveGuard(unsaved, window), [unsaved]);
-  // A step opens at its top (DR-H7). The scroller is this screen's root, so without this the offset left from the step just read would carry over to the next one
-  // and hide its heading. The list of parts is a short scroll box of its own; it moves only as far as needed to show the open part, and never moves the page.
+  // A step opens at its top (DR-H7). The main column is the scroller, so without this the offset left from the step just read would carry over to the next one
+  // and hide its heading. The sidebar is a scroll box of its own (vertical, or horizontal on a narrow screen); it moves only as far as needed to show the open
+  // part, and never moves the page.
   const ready = history !== null;
   useEffect(() => {
     if (scroller.current) scroller.current.scrollTop = 0;
     const box = toc.current;
     const open = box?.querySelector('[aria-current="step"]');
     if (!box || !open) return;
-    if (open.offsetTop < box.scrollTop || open.offsetTop + open.offsetHeight + 1 > box.scrollTop + box.clientHeight) box.scrollTop = open.offsetTop; // top-aligned: the row below shows as a cue
+    const outer = box.getBoundingClientRect();
+    const inner = open.getBoundingClientRect();
+    if (inner.top < outer.top || inner.bottom > outer.bottom + 1) box.scrollTop += inner.top - outer.top - 8;
+    if (inner.left < outer.left || inner.right > outer.right + 1) box.scrollLeft += inner.left - outer.left - 8;
   }, [ready, pos.sceneIndex, pos.stepIndex]);
   const persist = next => writer.current.persist(next);
   const change = operation => writer.current.change(operation);
@@ -275,55 +290,63 @@ export default function SelfStudyLearn({ record, versionId = null, onClose }) {
   const previous = () => (stepIndex > 0 ? go(pos.sceneIndex, stepIndex - 1) : pos.sceneIndex > 0 && go(pos.sceneIndex - 1, Math.max(visibleBlocks(scenes[pos.sceneIndex - 1], history).length - 1, 0)));
   const next = () => (stepIndex < blocks.length - 1 ? go(pos.sceneIndex, stepIndex + 1) : pos.sceneIndex < scenes.length - 1 && go(pos.sceneIndex + 1, 0));
   const block = blocks[stepIndex];
+  const stepCount = Math.max(blocks.length, 1);
+  const progress = scenes.length ? Math.round(((pos.sceneIndex + (stepIndex + 1) / stepCount) / scenes.length) * 100) : 0;
 
   return (
-    <div className="wb ss" aria-label="Học" ref={scroller}>
-      <header className="ss-bar">
-        <button type="button" className="wb-btn" onClick={onClose}>Về workspace</button>
-        <h1>{record.lesson.title || 'Bài học tự học'}</h1>
-        <span className="ss-status" aria-label="Bản đang học">{confirmedVersionLabel(record, version)}</span>
-        {scene && <span className="ss-status">{`Phần ${pos.sceneIndex + 1}/${scenes.length}`}</span>}
-        <span className={`ss-status ${saveStatus.error ? 'ss-status--bad' : ''}`} role="status" aria-label="Lưu lịch sử học" title={saveNotice(saveStatus).consequence || undefined}>
-          {saveNotice(saveStatus).text}
-        </span>
+    <div className="wb ss ss-learn" aria-label="Học">
+      <header className="ss-learn-header">
+        <button type="button" className="ss-learn-back" onClick={onClose}>← Về workspace</button>
+        <div className="ss-learn-heading">
+          <span className="ss-learn-heading-label">Bài học tự học</span>
+          <h1>{record.lesson.title || 'Bài học tự học'}</h1>
+        </div>
+        <div className="ss-learn-header-meta">
+          <span className="ss-learn-version" aria-label="Bản đang học">{confirmedVersionLabel(record, version)}</span>
+          <span className={`ss-learn-save${saveStatus.error ? ' ss-learn-save--bad' : ''}`} role="status" aria-label="Lưu lịch sử học" title={saveNotice(saveStatus).consequence || undefined}>{saveNotice(saveStatus).text}</span>
+        </div>
       </header>
-      <main className="ss-main">
-        {note && <p className="ss-note" role="status">{note}</p>}
-        {saveStatus.error && (
-          <div className="ss-error" role="alert">
-            <p>{messageOf(saveStatus.error)} {saveStatus.pending > 0 ? `Còn ${saveStatus.pending} thao tác học chưa lưu (gợi ý, lời giải hoặc câu trả lời); chúng vẫn còn trên màn hình. ${saveNotice(saveStatus).consequence}` : ''}</p>
-            <button type="button" className="wb-btn" onClick={() => writer.current.flush()}>Lưu lại lịch sử học</button>
+      <div className="ss-learn-progress" role="progressbar" aria-label="Tiến độ bài học" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span style={{ width: `${progress}%` }} /></div>
+      <div className="ss-learn-layout">
+        <aside className="ss-learn-sidebar" aria-label="Tiến trình bài học" ref={toc}>
+          <div className="ss-learn-sidebar-top">
+            <span className="ss-learn-sidebar-label">Các phần trong bài</span>
+            <strong>{scene ? `${pos.sceneIndex + 1} / ${scenes.length}` : `0 / ${scenes.length}`}</strong>
           </div>
-        )}
-        {verifyNote && <p className="ss-note" role="status">{verifyNote}</p>}
-        {scenes.length > 0 && <Summary summary={assessmentSummary(history, scenes, verifiedKeys)} approvedCount={scenes.filter(entry => approved[entry.scene_id]?.status === 'valid').length} total={scenes.length} />}
-        {scenes.length === 0 && <p className="ss-note">Chưa có Cảnh nào học được. Dựng Cảnh ở workspace trước.</p>}
-        {scene && (
-          <>
-            <nav aria-label="Các phần">
-              <ol className="ss-toc" ref={toc}>{scenes.map((entry, at) => (
-                <li key={entry.scene_id}><button type="button" className="wb-btn wb-btn--quiet" aria-current={at === pos.sceneIndex ? 'step' : undefined} onClick={() => go(at, 0)}><MathText text={entry.title} /></button></li>
-              ))}</ol>
-            </nav>
-            <article aria-label={`Phần ${scene.title}`}>
+          {scene && <nav aria-label="Các phần"><ol className="ss-learn-scenes">{scenes.map((entry, at) => (
+            <li key={entry.scene_id}><button type="button" aria-current={at === pos.sceneIndex ? 'step' : undefined} onClick={() => go(at, 0)}><span className="ss-learn-scene-number">{String(at + 1).padStart(2, '0')}</span><span><MathText text={entry.title} /></span></button></li>
+          ))}</ol></nav>}
+          {scenes.length > 0 && <div className="ss-learn-summary"><Summary summary={assessmentSummary(history, scenes, verifiedKeys)} approvedCount={scenes.filter(entry => approved[entry.scene_id]?.status === 'valid').length} total={scenes.length} /></div>}
+        </aside>
+        <main className="ss-learn-main" ref={scroller}>
+          <div className="ss-learn-notices">
+            {note && <p className="ss-note" role="status">{note}</p>}
+            {saveStatus.error && <div className="ss-error" role="alert"><p>{messageOf(saveStatus.error)} {saveStatus.pending > 0 ? `Còn ${saveStatus.pending} thao tác học chưa lưu (gợi ý, lời giải hoặc câu trả lời); chúng vẫn còn trên màn hình. ${saveNotice(saveStatus).consequence}` : ''}</p><button type="button" className="wb-btn" onClick={() => writer.current.flush()}>Lưu lại lịch sử học</button></div>}
+            {verifyNote && <p className="ss-note" role="status">{verifyNote}</p>}
+          </div>
+          {scenes.length === 0 && <p className="ss-note">Chưa có Cảnh nào học được. Dựng Cảnh ở workspace trước.</p>}
+          {scene && <article className="ss-learn-card" aria-label={`Phần ${scene.title}`}>
+            <div className="ss-learn-card-head">
+              <div className="ss-learn-card-count">Phần {pos.sceneIndex + 1}/{scenes.length} · Nội dung {stepIndex + 1} trong {blocks.length}</div>
               <h2><MathText text={scene.title} /></h2>
-              <p className="ss-note">{STAGE_TEXT[scene.stage] ?? ''}{scene.status === 'needs_review' ? ' · Bản nháp, chưa được kiểm hết' : ''}</p>
-              <p className="ss-note" aria-label="Nguồn gốc và duyệt">{`Nguồn: ${scene.origin === 'ai' ? 'AI tạo' : scene.origin === 'manual' ? 'đã sửa tay' : 'nhập từ bài cũ'} · ${reviewText(scene, approved[scene.scene_id])}`}</p>
+              <div className="ss-learn-card-meta"><span>{STAGE_TEXT[scene.stage] ?? ''}{scene.status === 'needs_review' ? ' · Bản nháp, chưa được kiểm hết' : ''}</span><span aria-label="Nguồn gốc và duyệt">{`Nguồn: ${scene.origin === 'ai' ? 'AI tạo' : scene.origin === 'manual' ? 'đã sửa tay' : 'nhập từ bài cũ'} · ${reviewText(scene, approved[scene.scene_id])}`}</span></div>
+            </div>
+            <div className="ss-learn-block">
               {block?.kind === 'visual' && <SelfStudyVisual key={`visual-${scene.scene_id}-${scene.blocks.indexOf(block)}`} lessonId={lessonId} versionId={version.version_id} scene={scene} blockIndex={scene.blocks.indexOf(block)} />}
               {block?.kind === 'visual' && ['graph', 'bbt'].includes(block.visual.kind) && block.visual.data?.expression
                 ? <MachineCheck key={`${scene.scene_id}-${scene.blocks.indexOf(block)}`} scene={scene} blockIndex={scene.blocks.indexOf(block)} block={block} history={history} onChange={change} />
                 : block?.kind === 'question'
                 ? <Question key={block.question.question_id} scene={scene} question={block.question} history={history} verified={!block.question.equivalent_of && verifiedKeys.has(`${block.question.question_id}:${block.question.question_fingerprint}`)} proof={proofs[block.question.question_id]} verifying={verifying} onChange={change} />
                 : block && block.kind !== 'visual' && <Block block={block} />}
-            </article>
-            <div className="ss-actions ss-learn-nav">
-              <button type="button" className="wb-btn" disabled={pos.sceneIndex === 0 && stepIndex === 0} onClick={previous}>Trước</button>
-              <span className="ss-status">{`Bước ${stepIndex + 1}/${blocks.length}`}</span>
-              <button type="button" className="wb-btn wb-btn--primary" disabled={pos.sceneIndex === scenes.length - 1 && stepIndex >= blocks.length - 1} onClick={next}>Tiếp</button>
             </div>
-          </>
-        )}
-      </main>
+          </article>}
+        </main>
+      </div>
+      {scene && <footer className="ss-learn-footer">
+        <button type="button" className="ss-learn-nav ss-learn-nav--previous" disabled={pos.sceneIndex === 0 && stepIndex === 0} onClick={previous}>← <span>Trước</span></button>
+        <span className="ss-learn-footer-position">Bước {stepIndex + 1}/{blocks.length}</span>
+        <button type="button" className="ss-learn-nav ss-learn-nav--next" disabled={pos.sceneIndex === scenes.length - 1 && stepIndex >= blocks.length - 1} onClick={next}><span>Tiếp</span> →</button>
+      </footer>}
     </div>
   );
 }
