@@ -497,7 +497,7 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
           {version.items.map(item => {
             const scenes = version.scenes.filter(scene => scene.item_id === item.item_id);
             return (
-              <div key={item.item_id} aria-label={`Cảnh của ${item.title}`}>
+              <div key={item.item_id} className="ss-scene-group" aria-label={`Cảnh của ${item.title}`}>
                 <h3>{item.title}</h3>
                 {scenes.length === 0 && <p className="ss-note">Chưa có Cảnh.</p>}
                 <ol className="ss-items">

@@ -38,6 +38,41 @@ function ListField({ label, values, onChange, disabled, hint }) {
   );
 }
 
+/** Where the Bài học stands in the four-step flow, read from the record itself; a step button only scrolls to its section. */
+function StudioSteps({ version, locked, problem, title, learnable, learnReady, onGo }) {
+  const scenes = version.scenes?.length ?? 0;
+  const steps = [
+    { label: 'Thông tin Bài học', detail: title.trim() ? 'Đã đặt tên' : 'Chưa đặt tên', done: Boolean(title.trim()), target: 'Thông tin Bài học' },
+    { label: 'Dàn ý', detail: `${version.items.length} Mục, ${locked ? 'đã xác nhận' : 'bản nháp'}`, done: locked, target: version.items.length ? 'Các Mục của Dàn ý' : 'Tạo Dàn ý bằng AI' },
+    { label: 'Cảnh học', detail: locked ? `${scenes} Cảnh` : 'Mở sau khi xác nhận Dàn ý', done: locked && scenes > 0, target: locked ? 'Cảnh học' : null },
+    { label: 'Học', detail: !learnable.length ? 'Cần Dàn ý đã xác nhận' : !learnReady ? 'Lưu trước khi học' : locked && scenes === 0 ? 'Chưa có Cảnh để học' : 'Sẵn sàng', done: false, target: null },
+  ];
+  const current = steps.findIndex(step => !step.done);
+  const next = !locked
+    ? (version.items.length === 0 ? 'Việc tiếp theo: tạo Dàn ý bằng AI ở phần dưới, hoặc bấm «Thêm Mục» để tự soạn.'
+      : problem ? `Việc tiếp theo: ${problem} Sửa xong thì bấm «Xác nhận Dàn ý».` : 'Việc tiếp theo: đọc lại các Mục rồi bấm «Xác nhận Dàn ý».')
+    : scenes === 0 ? 'Việc tiếp theo: chọn Mục và tạo Cảnh ở phần Cảnh học.'
+      : 'Việc tiếp theo: đọc và duyệt từng Cảnh, rồi bấm «Học» để học thử.';
+  return (
+    <nav className="ss-flow" aria-label="Các bước soạn">
+      <ol>
+        {steps.map((step, index) => {
+          const state = step.done ? 'done' : index === current ? 'current' : 'todo';
+          const body = <><span className="ss-flow-num" aria-hidden="true">{step.done ? '✓' : index + 1}</span><span className="ss-flow-text"><strong>{step.label}</strong><small>{step.detail}</small></span></>;
+          return (
+            <li key={step.label} className={`ss-flow-step ss-flow-step--${state}`} aria-current={state === 'current' ? 'step' : undefined}>
+              {step.target
+                ? <button type="button" aria-label={`Đi tới bước ${index + 1}, ${step.label}: ${step.detail}`} onClick={() => onGo(step.target)}>{body}</button>
+                : <div aria-label={`Bước ${index + 1}, ${step.label}: ${step.detail}`}>{body}</div>}
+            </li>
+          );
+        })}
+      </ol>
+      <p className="ss-flow-next">{next}</p>
+    </nav>
+  );
+}
+
 function ItemEditor({ item, index, count, disabled, rejection, onChange, onMove, onRemove, onApplySources, onRemoveSources }) {
   return (
     <li className="ss-item" aria-label={`Mục ${index + 1}`}>
@@ -87,6 +122,7 @@ function Editor({ initial, onBack }) {
   handledRef.current = handled;
   const [notice, setNotice] = useState('');
   const recordRef = useRef(record);
+  const mainRef = useRef(null);
   recordRef.current = record;
   const [offerBackup, backupDialog] = useBackupDownload(setNotice);
   const downloadLesson = async () => offerBackup(await lessonBackup(recordRef.current));
@@ -185,7 +221,7 @@ function Editor({ initial, onBack }) {
   const statusText = saveState === 'saving' ? 'Đang lưu…' : saveState === 'saved' ? 'Đã lưu' : 'Chưa lưu';
 
   return (
-    <div className="wb ss">
+    <div className="wb ss ss-studio">
       <header className="ss-bar">
         <button type="button" className="wb-btn" onClick={onBack} disabled={saveState === 'saving'}>Danh sách</button>
         <h1>Dàn ý tự học</h1>
@@ -203,7 +239,13 @@ function Editor({ initial, onBack }) {
           ? <button type="button" className="wb-btn wb-btn--primary" onClick={() => apply(reopenOutline)}>Sửa tiếp</button>
           : <button type="button" className="wb-btn wb-btn--primary" disabled={Boolean(problem) || saveState === 'saving'} title={problem || undefined} onClick={confirm}>Xác nhận Dàn ý</button>}
       </header>
-      <main className="ss-main">
+      <main className="ss-main" ref={mainRef}>
+        <StudioSteps version={version} locked={locked} problem={problem} title={record.lesson.title} learnable={learnable} learnReady={learnReady}
+          onGo={label => {
+            const target = mainRef.current?.querySelector(`section[aria-label="${label}"]`);
+            const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+            target?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
+          }} />
         <DemoBanner />
         {error && (
           <div className="ss-error" role="alert">
@@ -214,6 +256,7 @@ function Editor({ initial, onBack }) {
         )}
         {notice && <p className="ss-note" role="status">{notice}</p>}
         <section className="ss-form" aria-label="Thông tin Bài học">
+          <h2>Thông tin Bài học</h2>
           <label className="ss-field">Tên Bài học
             <input value={record.lesson.title} disabled={locked} onChange={event => apply(current => updateLessonInfo(current, { title: event.target.value }))} />
           </label>
@@ -233,7 +276,8 @@ function Editor({ initial, onBack }) {
           </div>
         </section>
         <SelfStudyTasks record={record} locked={locked} onDeliver={deliver} />
-        <section aria-label="Các Mục của Dàn ý">
+        <section className="ss-form" aria-label="Các Mục của Dàn ý">
+          <h2>Các Mục của Dàn ý</h2>
           <ol className="ss-items">
             {version.items.map((item, index) => (
               <ItemEditor key={item.item_id} item={item} index={index} count={version.items.length} disabled={locked} rejection={rejections[item.item_id]}
@@ -361,7 +405,7 @@ export default function SelfStudyOutline({ onClose }) {
 
   if (open) return <Editor initial={open} onBack={() => { setOpen(null); refresh(); }} />;
   return (
-    <div className="wb ss">
+    <div className="wb ss ss-studio">
       <header className="ss-bar">
         <button type="button" className="wb-btn" onClick={onClose}>Bàn làm việc</button>
         <h1>Bài học tự học</h1>

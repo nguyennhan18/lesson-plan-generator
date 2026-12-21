@@ -207,3 +207,143 @@
   .ss-machine-check-action .wb-btn { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .ss-learn-progress > span { transition: none; } }
+
+/* Màn danh sách và màn soạn Dàn ý/Cảnh: cùng bảng màu, chữ và nhịp với màn Học (.ss-learn). Chỉ đổi hình thức; nhãn và vai trò ARIA giữ nguyên. */
+.ss-studio {
+  --studio-blue: #2943ad;
+  --studio-blue-dark: #1d2d75;
+  --studio-gold: #f7c94e;
+  --studio-paper: #f8f9fd;
+  --studio-line: #dce1ee;
+  --studio-text: #1c2a50;
+  --studio-muted: #64708a;
+  min-height: 100%;
+  color: var(--studio-text);
+  background-color: var(--studio-paper);
+  background-image: linear-gradient(#e9edfa 1px, transparent 1px), linear-gradient(90deg, #e9edfa 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+.ss-studio > .ss-bar {
+  position: sticky; top: 0; z-index: 5; flex-shrink: 0;
+  min-height: 70px; padding: 12px clamp(16px, 3vw, 40px); gap: 10px;
+  border-bottom: 4px solid var(--studio-gold);
+  background: var(--studio-blue-dark); color: #fff;
+}
+.ss-studio > .ss-bar h1 { font: 600 clamp(18px, 2vw, 23px)/1.25 var(--font-content); color: #fff; }
+.ss-studio > .ss-bar .ss-status { padding: 5px 10px; border: 1px solid rgba(255, 255, 255, .3); border-radius: 20px; color: #e5e9f8; font-size: 12px; white-space: nowrap; }
+.ss-studio > .ss-bar .ss-status--bad { border-color: var(--studio-gold); color: var(--studio-gold); }
+.ss-studio > .ss-bar .wb-btn { border-color: rgba(255, 255, 255, .45); background: transparent; color: #fff; }
+.ss-studio > .ss-bar .wb-btn:hover:not(:disabled) { background: rgba(255, 255, 255, .12); }
+.ss-studio > .ss-bar .wb-btn--primary { border-color: var(--studio-gold); background: var(--studio-gold); color: var(--studio-blue-dark); font-weight: 600; }
+.ss-studio > .ss-bar .wb-btn--primary:hover:not(:disabled) { background: #ffd970; }
+.ss-studio > .ss-bar .wb-btn:disabled { opacity: .45; }
+.ss-studio > .ss-bar .wb-btn--primary:disabled { opacity: 1; border-color: rgba(247, 201, 78, .45); background: rgba(247, 201, 78, .14); color: rgba(255, 236, 180, .75); }
+.ss-studio > .ss-bar select { padding: 6px 8px; border: 1px solid rgba(255, 255, 255, .45); border-radius: 8px; background: var(--studio-blue-dark); color: #fff; font: 500 13px/1.2 var(--font-tool); }
+
+.ss-studio .ss-main { flex-shrink: 0; width: min(980px, 100%); padding: 28px clamp(14px, 3vw, 32px) 72px; gap: 18px; }
+
+/* Mỗi vùng chính là một thẻ trắng như thẻ nội dung của màn Học. */
+.ss-studio .ss-main > section, .ss-studio .ss-main > .ss-form, .ss-studio .ss-main > .ss-list {
+  padding: clamp(18px, 2.6vw, 30px);
+  border: 1px solid var(--studio-line); border-radius: 18px;
+  background: #fff; box-shadow: 0 12px 34px rgba(22, 39, 100, .08);
+}
+.ss-studio .ss-main h2 { margin: 0; color: var(--studio-blue-dark); font: 600 clamp(20px, 2.2vw, 25px)/1.25 var(--font-content); }
+.ss-studio .ss-main h3 { margin: 6px 0 2px; color: var(--studio-blue-dark); font: 600 17px/1.35 var(--font-content); }
+.ss-studio .ss-note { color: var(--studio-muted); font: 400 13px/1.55 var(--font-tool); }
+.ss-studio .ss-main > .ss-note[role='status'] { padding: 10px 14px; border: 1px solid var(--studio-line); border-radius: 10px; background: #fff; }
+
+/* Ô nhập */
+.ss-studio .ss-field { gap: 6px; color: #53607c; font: 500 13px/1.4 var(--font-tool); }
+.ss-studio .ss-field input, .ss-studio .ss-field textarea, .ss-studio .ss-field select {
+  padding: 9px 12px; border: 1px solid #d6ddec; border-radius: 10px;
+  background: #fff; color: var(--studio-text); font: 400 14px/1.55 var(--font-tool);
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.ss-studio .ss-field input:focus, .ss-studio .ss-field textarea:focus, .ss-studio .ss-field select:focus { outline: none; border-color: var(--studio-blue); box-shadow: 0 0 0 3px rgba(41, 67, 173, .15); }
+.ss-studio .ss-field input:disabled, .ss-studio .ss-field textarea:disabled { border-color: #e4e8f2; background: #f5f7fc; color: #4b5875; }
+.ss-studio .ss-field textarea { resize: vertical; }
+
+/* Nút trong thân trang */
+.ss-studio .ss-main .wb-btn { border-color: #c8d2f1; border-radius: 9px; color: var(--studio-blue-dark); }
+.ss-studio .ss-main .wb-btn:hover:not(:disabled) { border-color: #9faee1; background: #f0f3fc; }
+.ss-studio .ss-main .wb-btn--primary { border-color: var(--studio-blue); background: var(--studio-blue); color: #fff; }
+.ss-studio .ss-main .wb-btn--primary:hover:not(:disabled) { background: var(--studio-blue-dark); }
+.ss-studio .ss-main .wb-btn--quiet { border-color: transparent; background: transparent; }
+.ss-studio .ss-main .wb-btn--quiet:hover:not(:disabled) { border-color: transparent; background: #eef2fd; }
+.ss-studio .ss-form > .wb-btn, .ss-studio .ss-item > .wb-btn, .ss-studio .ss-main > section > .wb-btn { justify-self: start; }
+/* Thanh tiêu đề dính: chừa chỗ khi trang tự cuộn tới một ô (focus, scrollIntoView). */
+.ss-studio { scroll-padding-top: 90px; }
+
+/* Mục và Cảnh */
+.ss-studio .ss-items { gap: 12px; }
+.ss-studio .ss-item { gap: 10px; padding: 16px 18px; border: 1px solid var(--studio-line); border-left: 4px solid var(--studio-blue); border-radius: 12px; background: #fbfcff; }
+.ss-studio .ss-item-head { flex-wrap: wrap; gap: 6px 8px; }
+.ss-studio .ss-item-head strong { color: var(--studio-blue-dark); font: 600 15px/1.35 var(--font-tool); }
+.ss-studio .ss-item-head .ss-status { padding: 3px 9px; border-radius: 20px; background: #eef2fd; color: #3b4a7a; font-size: 12px; }
+.ss-studio .ss-scene-group { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid #e8ecf6; }
+
+/* Khối AI: tác vụ, tiến độ, chọn Mục */
+.ss-studio .ss-ai { gap: 14px; }
+.ss-studio .ss-task { gap: 10px; padding: 14px 16px; border: 1px solid #c8d2f1; border-radius: 12px; background: #f3f6ff; }
+.ss-studio .ss-task > p:first-child strong { color: var(--studio-blue-dark); }
+.ss-studio .ss-steps { padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+.ss-studio .ss-steps li { padding: 5px 11px; border: 1px solid #d6ddec; border-radius: 20px; background: #fff; color: #34405f; font-size: 13px; }
+.ss-studio fieldset.ss-field { min-width: 0; margin: 0; padding: 10px 14px 14px; border: 1px solid #e1e6f2; border-radius: 12px; background: #fff; display: grid; gap: 10px; }
+.ss-studio fieldset.ss-field > legend { padding: 0 6px; color: #53607c; font: 500 13px/1.4 var(--font-tool); }
+/* Nhóm chỉ gồm ô đánh dấu (chọn Mục, chọn Bài học, phần phụ thuộc hình): xếp thành các viên chọn trên một hàng. */
+.ss-studio fieldset.ss-field:has(> label > input[type='checkbox']) { padding: 0; border: 0; background: none; display: flex; flex-flow: row wrap; align-items: center; gap: 8px; }
+.ss-studio fieldset.ss-field:has(> label > input[type='checkbox']) > legend { margin-bottom: 8px; padding: 0; }
+.ss-studio fieldset.ss-field:has(> label > input[type='checkbox']) > :is(p, div, ul) { flex: 1 0 100%; margin: 0; }
+.ss-studio fieldset.ss-field > label:has(> input[type='checkbox'], > input[type='radio']) {
+  display: inline-flex; align-items: center; gap: 8px; padding: 7px 13px; border: 1px solid #d6ddec; border-radius: 20px;
+  background: #fff; color: var(--studio-text); font: 500 13px/1.3 var(--font-tool); cursor: pointer;
+}
+.ss-studio fieldset.ss-field > label:has(> input:checked) { border-color: var(--studio-blue); background: #edf2ff; box-shadow: inset 0 0 0 1px var(--studio-blue); }
+.ss-studio fieldset.ss-field input[type='radio'] { accent-color: var(--studio-blue); }
+.ss-studio fieldset.ss-field:has(> label > input[type='radio']) > label { justify-self: start; }
+.ss-studio input[type='checkbox'] { accent-color: var(--studio-blue); }
+
+/* Thông báo lỗi và băng demo */
+.ss-studio .ss-error { border: 1px solid #f0c9c4; border-left: 4px solid #c2412d; border-radius: 10px; background: #fff7f5; box-shadow: none; color: #5a1f16; }
+.ss-studio .ss-demo { border: 1px dashed #e3b93c; border-radius: 12px; background: #fff8e1; color: #4a3b0f; }
+.ss-studio .ss-demo strong { color: #3a2d05; }
+
+/* Danh sách Bài học ở màn đầu */
+.ss-studio .ss-list { padding: 6px 12px; border-top: 1px solid var(--studio-line); }
+.ss-studio .ss-list li { padding: 10px 4px; border-bottom-color: #edf0f7; }
+.ss-studio .ss-list li:last-child { border-bottom: 0; }
+.ss-studio .ss-list .ss-grow { justify-content: flex-start; color: var(--studio-blue-dark); font: 600 16px/1.35 var(--font-content); }
+.ss-studio .ss-list .ss-status { padding: 4px 10px; border-radius: 20px; background: #eef2fd; color: #3b4a7a; font-size: 12px; white-space: nowrap; }
+
+@media (max-width: 640px) {
+  .ss-studio > .ss-bar { position: static; }
+  .ss-studio > .ss-bar h1 { flex-basis: 100%; order: -1; }
+  .ss-studio .ss-list li { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) { .ss-studio .ss-field input, .ss-studio .ss-field textarea { transition: none; } }
+
+/* Thanh bước soạn: Thông tin → Dàn ý → Cảnh học → Học, đọc từ chính bản ghi. */
+.ss-studio .ss-flow { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--studio-line); border-radius: 16px; background: #fff; box-shadow: 0 8px 24px rgba(22, 39, 100, .06); }
+.ss-studio .ss-flow ol { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.ss-studio .ss-flow-step > button, .ss-studio .ss-flow-step > div {
+  width: 100%; height: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+  border: 1px solid #e1e6f2; border-radius: 12px; background: #f8f9fd; color: var(--studio-text); text-align: left; font: inherit;
+}
+.ss-studio .ss-flow-step > button { cursor: pointer; transition: border-color .15s ease, background .15s ease; }
+.ss-studio .ss-flow-step > button:hover { border-color: #9faee1; background: #f0f3fc; }
+.ss-studio .ss-flow-step > button:focus-visible { outline: 3px solid rgba(41, 67, 173, .35); outline-offset: 2px; }
+.ss-studio .ss-flow-num { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1px solid #c8d2f1; background: #fff; color: #53607c; font: 600 13px/1 var(--font-tool); }
+.ss-studio .ss-flow-text { display: grid; gap: 1px; min-width: 0; }
+.ss-studio .ss-flow-text strong { font: 600 14px/1.3 var(--font-tool); }
+.ss-studio .ss-flow-text small { color: var(--studio-muted); font: 400 12px/1.35 var(--font-tool); }
+.ss-studio .ss-flow-step--done .ss-flow-num { border-color: #2f8a57; background: #2f8a57; color: #fff; }
+.ss-studio .ss-flow-step--current > button, .ss-studio .ss-flow-step--current > div { border-color: var(--studio-blue); background: #edf2ff; box-shadow: inset 0 0 0 1px var(--studio-blue); }
+.ss-studio .ss-flow-step--current .ss-flow-num { border-color: var(--studio-blue); background: var(--studio-blue); color: #fff; }
+.ss-studio .ss-flow-step--todo .ss-flow-text strong { color: #53607c; }
+.ss-studio .ss-flow-next { margin: 0; padding: 0 4px; color: var(--studio-blue-dark); font: 500 14px/1.5 var(--font-tool); }
+@media (max-width: 760px) { .ss-studio .ss-flow ol { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: reduce) { .ss-studio .ss-flow-step > button { transition: none; } }
+/* Khung nhỏ chọn hạn mức, xác nhận/không tạo: các nút liền nhau nằm chung một hàng, chữ và ô nhập vẫn chiếm cả dòng. */
+.ss-studio .ss-form .ss-form:has(> .wb-btn + .wb-btn) { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 8px; }
+.ss-studio .ss-form .ss-form:has(> .wb-btn + .wb-btn) > :not(.wb-btn) { flex: 1 0 100%; margin: 0; }
