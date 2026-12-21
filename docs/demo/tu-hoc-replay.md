@@ -17,6 +17,7 @@ Mở `http://localhost:5173`. Bản demo vào thẳng màn hình Bài học tự
 
 - Kho tác vụ và khóa ký của demo nằm ở `DEMO_CONFIG_DIR` (mặc định `/tmp/lessonai-demo`), tách khỏi cấu hình thật. Đổi bằng `make demo-backend DEMO_CONFIG_DIR=...`.
 - Worktree không có venv riêng: `make demo-backend PYTHON=<đường dẫn tới venv>/bin/python`.
+- Cổng 5173 bận: chọn cổng khác cho cả hai lệnh, ví dụ `make demo-backend DEMO_PORT=5175` và `make demo-frontend DEMO_PORT=5175`, rồi mở `http://localhost:5175`. Vite chạy `--strictPort` nên báo lỗi khi cổng bận, thay vì tự sang cổng mà máy chủ không cho phép (lỗi "Origin không được phép").
 - Mỗi lượt phát lại chờ đúng độ trễ đã đo của lượt thật (tối đa 6 giây), để bảng tác vụ hiện trạng thái "Đang chạy" như khi gọi thật. Tắt bằng `LESSONAI_SELF_STUDY_REPLAY_LATENCY=0`.
 
 ## Kịch bản trình diễn

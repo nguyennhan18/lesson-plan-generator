@@ -17,14 +17,17 @@ frontend:
 	$(NPM) --prefix app/frontend run dev
 
 # Demo tự học: phát lại phản hồi LLM thật đã ghi ngày 2026-12-03, không gọi model (services/self_study/replay.py).
-# Chạy hai lệnh ở hai terminal rồi mở http://localhost:5173. Kho tác vụ và khoá ký riêng ở DEMO_CONFIG_DIR, không đụng cấu hình thật.
+# Chạy hai lệnh ở hai terminal rồi mở http://localhost:$(DEMO_PORT). Kho tác vụ và khoá ký riêng ở DEMO_CONFIG_DIR, không đụng cấu hình thật.
+# Cổng 5173 bận thì chọn cổng khác cho CẢ HAI lệnh, ví dụ: make demo-backend DEMO_PORT=5175 và make demo-frontend DEMO_PORT=5175.
+# Vite chạy --strictPort: cổng bận thì dừng và báo, không tự sang cổng khác mà máy chủ không cho phép (lỗi "Origin không được phép").
 DEMO_CONFIG_DIR ?= /tmp/lessonai-demo
+DEMO_PORT ?= 5173
 demo-backend:
 	mkdir -p $(DEMO_CONFIG_DIR)
-	GEMINI_API_KEY= GROQ_API_KEY= OPENROUTER_API_KEY= LESSONAI_CONFIG_DIR=$(DEMO_CONFIG_DIR) LESSONAI_SELF_STUDY_PROVIDER=replay $(PYTHON) -m uvicorn lessonai.main:app --app-dir app/backend/src --host 127.0.0.1 --port 8000
+	GEMINI_API_KEY= GROQ_API_KEY= OPENROUTER_API_KEY= LESSONAI_CONFIG_DIR=$(DEMO_CONFIG_DIR) LESSONAI_SELF_STUDY_PROVIDER=replay LESSONAI_LOCAL_ORIGINS=http://localhost:$(DEMO_PORT),http://127.0.0.1:$(DEMO_PORT) $(PYTHON) -m uvicorn lessonai.main:app --app-dir app/backend/src --host 127.0.0.1 --port 8000
 
 demo-frontend:
-	VITE_LESSONAI_DEMO=replay $(NPM) --prefix app/frontend run dev
+	VITE_LESSONAI_DEMO=replay $(NPM) --prefix app/frontend run dev -- --port $(DEMO_PORT) --strictPort
 
 # Không gọi API LLM thật và ký bằng khoá tạm (AGENTS.md, Code Conventions).
 test-backend:
