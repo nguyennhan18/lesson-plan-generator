@@ -57,20 +57,31 @@ def statement(function, claim):
     return {"function": function.model_dump(mode="json"), "kind": claim.kind, "expression": claim.expression}
 
 
+# Why a claim stayed unverified, for callers inside the backend (the API response model does not carry it):
+# "no_check" and "out_of_scope" put the claim outside the Phạm vi công bố, "invalid_input" means the gate could not
+# read it (the expression parser's own `expression_*` codes), "gate_unavailable" means the gate did not run (busy, timed
+# out, crashed, failed inside the worker) and says nothing about the claim.
+
+
 def verify_claim(function, claim):
     proven = statement(function, claim)
     digest = fingerprint(proven)
     result = {"id": claim.id, "kind": claim.kind, "claim_hash": digest, "hash_version": CANONICAL_HASH_VERSION, "record": None}
     check = CHECKS.get(claim.kind)
     if check is None:
-        return {**result, "status": "unverified", "reason": "Chưa có phép kiểm cho loại mệnh đề này; cần giáo viên duyệt"}
+        return {**result, "status": "unverified", "reason": "Chưa có phép kiểm cho loại mệnh đề này; cần giáo viên duyệt", "cause": "no_check"}
     try:
         outcome = get_runner().run(check["operation"], {
             "function": function.expression, "label": claim.expression,
             "variable": function.variable, "parameters": function.parameters})
     except ValueError as error:  # JobError and parser errors
-        return {**result, "status": "unverified", "reason": str(error)}
+        # only the expression parser's own codes say the claim is unreadable; any other failure (a worker that ran out of
+        # memory, an internal error, an unknown code) is the gate not running, which says nothing about the claim
+        cause = "invalid_input" if str(getattr(error, "code", "")).startswith("expression_") else "gate_unavailable"
+        return {**result, "status": "unverified", "reason": str(error), "cause": cause}
     result.update(status=outcome["status"], reason=outcome["reason"])
+    if outcome["status"] == "unverified":
+        result["cause"] = "out_of_scope"
     if outcome["status"] == "verified":
         result["record"] = {"statement": proven, "claim_hash": digest, "hash_version": CANONICAL_HASH_VERSION,
                             "check": {"name": check["name"], "version": check["version"]},

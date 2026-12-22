@@ -1,0 +1,909 @@
+{
+ "_doc": "FF1.2 (S4): bằng chứng máy đã lưu và nội dung câu của nó, với trạng thái mà POST /api/v1/self-study/assessment/verify phải trả. `fingerprint` là SHA-256 chuẩn hóa của prompt, conditions, options, answer_option_id, solution_steps (tasks.fingerprint, tính bằng Python một lần); frontend phải tính ra đúng chuỗi này. Mỗi ca ghi lý do ở `why`. Không có quy tắc toán nào được sao chép ở frontend: kỳ vọng chỉ do máy chủ phán.",
+ "cases": [
+  {
+   "name": "chuan-dao-ham",
+   "why": "Đề đúng loại, đáp án là đúng công thức đã kiểm, nhiễu sai: bằng chứng còn hiệu lực.",
+   "check": {
+    "function": {
+     "variable": "x",
+     "parameters": [],
+     "expression": "x^2"
+    },
+    "kind": "derivative",
+    "expression": "2*x"
+   },
+   "question": {
+    "prompt": "Cho hàm số $y=x^2$. Đạo hàm của hàm số là",
+    "conditions": [],
+    "options": [
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000001",
+      "text": "$x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000002",
+      "text": "$2x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000003",
+      "text": "$x^2$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000004",
+      "text": "$2$"
+     }
+    ],
+    "answer_option_id": "6f1d0000-0000-4000-8000-000000000002",
+    "solution_steps": [
+     "Áp dụng quy tắc."
+    ]
+   },
+   "fingerprint": "965ffb748619721844a3e323e007f7044608cd35038da7a686cf8a31366dfc3a",
+   "expected": "valid"
+  },
+  {
+   "name": "nhieu-chu-khong-cong-thuc",
+   "why": "Nhiễu chỉ có lời: không có gì để thử, bằng chứng giữ.",
+   "check": {
+    "function": {
+     "variable": "x",
+     "parameters": [],
+     "expression": "x^2"
+    },
+    "kind": "derivative",
+    "expression": "2*x"
+   },
+   "question": {
+    "prompt": "Cho hàm số $y=x^2$. Đạo hàm của hàm số là",
+    "conditions": [],
+    "options": [
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000001",
+      "text": "Không xác định"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000002",
+      "text": "$2x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000003",
+      "text": "$x^2$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000004",
+      "text": "$2$"
+     }
+    ],
+    "answer_option_id": "6f1d0000-0000-4000-8000-000000000002",
+    "solution_steps": [
+     "Áp dụng quy tắc."
+    ]
+   },
+   "fingerprint": "e2dc0fd22f47d2b16e475a046a5c2c787882c87e7f325db6adce64c176b3b21c",
+   "expected": "valid"
+  },
+  {
+   "name": "cu-cau-hoi-ve",
+   "why": "Câu cũ 'Câu hỏi về …' với 'Phương án A–D': không hiển thị biểu thức đã kiểm.",
+   "check": {
+    "function": {
+     "variable": "x",
+     "parameters": [],
+     "expression": "x^2"
+    },
+    "kind": "derivative",
+    "expression": "2*x"
+   },
+   "question": {
+    "prompt": "Câu hỏi về Sự biến thiên",
+    "conditions": [],
+    "options": [
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000001",
+      "text": "Phương án A"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000002",
+      "text": "Phương án B"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000003",
+      "text": "Phương án C"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000004",
+      "text": "Phương án D"
+     }
+    ],
+    "answer_option_id": "6f1d0000-0000-4000-8000-000000000002",
+    "solution_steps": [
+     "Áp dụng quy tắc."
+    ]
+   },
+   "fingerprint": "b8e238764f3db3ae592e0ad6691b0f7f7b976710d5fd3dd0e3d09acb2bc15e97",
+   "expected": "unknown"
+  },
+  {
+   "name": "dap-an-y-bang-0",
+   "why": "Quy tắc cũ nhận `y=0` là điểm dừng 0; nay đáp án phải nói đúng đại lượng.",
+   "check": {
+    "function": {
+     "variable": "x",
+     "parameters": [],
+     "expression": "x^2"
+    },
+    "kind": "stationary_points",
+    "expression": "y=0"
+   },
+   "question": {
+    "prompt": "Cho hàm số $y=x^2$. Điểm dừng của hàm số là",
+    "conditions": [],
+    "options": [
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000001",
+      "text": "$y=0$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000002",
+      "text": "$1$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000003",
+      "text": "$2$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000004",
+      "text": "$-1$"
+     }
+    ],
+    "answer_option_id": "6f1d0000-0000-4000-8000-000000000001",
+    "solution_steps": [
+     "Áp dụng quy tắc."
+    ]
+   },
+   "fingerprint": "f1ab6fbe27749042235db508461e93e02d1de088092687e3b96f8f1a96b431a6",
+   "expected": "unknown"
+  },
+  {
+   "name": "de-hoi-tai-diem",
+   "why": "Đề hỏi đạo hàm tại một điểm, không phải hàm đạo hàm.",
+   "check": {
+    "function": {
+     "variable": "x",
+     "parameters": [],
+     "expression": "x^2"
+    },
+    "kind": "derivative",
+    "expression": "2*x"
+   },
+   "question": {
+    "prompt": "Cho hàm số $y=x^2$. Đạo hàm của hàm số tại $x=1$ là",
+    "conditions": [],
+    "options": [
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000001",
+      "text": "$x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000002",
+      "text": "$2x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000003",
+      "text": "$x^2$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000004",
+      "text": "$2$"
+     }
+    ],
+    "answer_option_id": "6f1d0000-0000-4000-8000-000000000002",
+    "solution_steps": [
+     "Áp dụng quy tắc."
+    ]
+   },
+   "fingerprint": "b3d865b44bef5782f811e4e4fe12df91bcd576d84c127dc8712d182e5f245a44",
+   "expected": "unknown"
+  },
+  {
+   "name": "de-dao-ham-bac-hai",
+   "why": "Quy tắc cũ chỉ cần chứa 'đạo hàm'.",
+   "check": {
+    "function": {
+     "variable": "x",
+     "parameters": [],
+     "expression": "x^2"
+    },
+    "kind": "derivative",
+    "expression": "2*x"
+   },
+   "question": {
+    "prompt": "Cho hàm số $y=x^2$. Đạo hàm bậc hai của hàm số là",
+    "conditions": [],
+    "options": [
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000001",
+      "text": "$x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000002",
+      "text": "$2x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000003",
+      "text": "$x^2$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000004",
+      "text": "$2$"
+     }
+    ],
+    "answer_option_id": "6f1d0000-0000-4000-8000-000000000002",
+    "solution_steps": [
+     "Áp dụng quy tắc."
+    ]
+   },
+   "fingerprint": "d26cc816ef98e12e6ef8f7710b9c3cd8f8ffa6dc1e9d98d1a72081d7715260a8",
+   "expected": "unknown"
+  },
+  {
+   "name": "de-tap-xac-dinh",
+   "why": "Quy tắc cũ nhận 'tập xác định' cho kiểu mệnh đề điểm loại trừ.",
+   "check": {
+    "function": {
+     "variable": "x",
+     "parameters": [],
+     "expression": "x/(x-1)"
+    },
+    "kind": "exclusions",
+    "expression": "1"
+   },
+   "question": {
+    "prompt": "Cho hàm số $y=x/(x-1)$. Tập xác định của hàm số là",
+    "conditions": [],
+    "options": [
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000001",
+      "text": "$1$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000002",
+      "text": "$0$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000003",
+      "text": "$2$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000004",
+      "text": "$-1$"
+     }
+    ],
+    "answer_option_id": "6f1d0000-0000-4000-8000-000000000001",
+    "solution_steps": [
+     "Áp dụng quy tắc."
+    ]
+   },
+   "fingerprint": "81d8fbe33a0e906bc2e032e95bd0effafda834047efb284ec2bd4bafd39c6f5c",
+   "expected": "unknown"
+  },
+  {
+   "name": "nhieu-chu-thuan",
+   "why": "Phương án nhiễu viết `2x` không có dấu phân cách: máy không đọc nên không cấp bằng chứng.",
+   "check": {
+    "function": {
+     "variable": "x",
+     "parameters": [],
+     "expression": "x^2"
+    },
+    "kind": "derivative",
+    "expression": "2*x"
+   },
+   "question": {
+    "prompt": "Cho hàm số $y=x^2$. Đạo hàm của hàm số là",
+    "conditions": [],
+    "options": [
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000001",
+      "text": "2x"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000002",
+      "text": "$2x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000003",
+      "text": "$x^2$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000004",
+      "text": "$2$"
+     }
+    ],
+    "answer_option_id": "6f1d0000-0000-4000-8000-000000000002",
+    "solution_steps": [
+     "Áp dụng quy tắc."
+    ]
+   },
+   "fingerprint": "19991ae1271e75de4075d7c758a21faafa92e166631613042d13df0102260cbd",
+   "expected": "unknown"
+  },
+  {
+   "name": "nhieu-ngoac-latex-trung-dap-an",
+   "why": "Phương án nhiễu `\\(2x\\)` là đáp án thứ hai đã được chứng minh.",
+   "check": {
+    "function": {
+     "variable": "x",
+     "parameters": [],
+     "expression": "x^2"
+    },
+    "kind": "derivative",
+    "expression": "2*x"
+   },
+   "question": {
+    "prompt": "Cho hàm số $y=x^2$. Đạo hàm của hàm số là",
+    "conditions": [],
+    "options": [
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000001",
+      "text": "\\(2x\\)"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000002",
+      "text": "$2x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000003",
+      "text": "$x^2$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000004",
+      "text": "$2$"
+     }
+    ],
+    "answer_option_id": "6f1d0000-0000-4000-8000-000000000002",
+    "solution_steps": [
+     "Áp dụng quy tắc."
+    ]
+   },
+   "fingerprint": "f595112e0dbb0bed503a2d1e8d603ab603c1f8735fe99f8efd6057ea7708842d",
+   "expected": "revoked"
+  },
+  {
+   "name": "nhieu-viet-khac-trung-dap-an",
+   "why": "Phương án nhiễu `2 x` cùng đáp án viết khác.",
+   "check": {
+    "function": {
+     "variable": "x",
+     "parameters": [],
+     "expression": "x^2"
+    },
+    "kind": "derivative",
+    "expression": "2*x"
+   },
+   "question": {
+    "prompt": "Cho hàm số $y=x^2$. Đạo hàm của hàm số là",
+    "conditions": [],
+    "options": [
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000001",
+      "text": "$2 x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000002",
+      "text": "$2x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000003",
+      "text": "$x^2$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000004",
+      "text": "$2$"
+     }
+    ],
+    "answer_option_id": "6f1d0000-0000-4000-8000-000000000002",
+    "solution_steps": [
+     "Áp dụng quy tắc."
+    ]
+   },
+   "fingerprint": "29e8915a9f2df752fc6d2d114a816de9920f30a08ad3753063f9d21475811589",
+   "expected": "revoked"
+  },
+  {
+   "name": "nhieu-sai-trong-ngoac",
+   "why": "Phương án nhiễu sai trong dấu phân cách: giữ bằng chứng.",
+   "check": {
+    "function": {
+     "variable": "x",
+     "parameters": [],
+     "expression": "x^2"
+    },
+    "kind": "derivative",
+    "expression": "2*x"
+   },
+   "question": {
+    "prompt": "Cho hàm số $y=x^2$. Đạo hàm của hàm số là",
+    "conditions": [],
+    "options": [
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000001",
+      "text": "$3x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000002",
+      "text": "$2x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000003",
+      "text": "$x^2$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000004",
+      "text": "$2$"
+     }
+    ],
+    "answer_option_id": "6f1d0000-0000-4000-8000-000000000002",
+    "solution_steps": [
+     "Áp dụng quy tắc."
+    ]
+   },
+   "fingerprint": "4cc168110bcb0d91c6c1301b7d63170d822032aaefe67cb5aa3dca941074cbcb",
+   "expected": "valid"
+  },
+  {
+   "name": "co-dieu-kien",
+   "why": "Câu có miền riêng: Cổng toán chỉ chứng minh trên toàn tập số thực.",
+   "check": {
+    "function": {
+     "variable": "x",
+     "parameters": [],
+     "expression": "x^2"
+    },
+    "kind": "derivative",
+    "expression": "2*x"
+   },
+   "question": {
+    "prompt": "Cho hàm số $y=x^2$. Đạo hàm của hàm số là",
+    "conditions": [
+     "$x>0$"
+    ],
+    "options": [
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000001",
+      "text": "$x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000002",
+      "text": "$2x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000003",
+      "text": "$x^2$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000004",
+      "text": "$2$"
+     }
+    ],
+    "answer_option_id": "6f1d0000-0000-4000-8000-000000000002",
+    "solution_steps": [
+     "Áp dụng quy tắc."
+    ]
+   },
+   "fingerprint": "07f7e6d9c364505160d0d9b1299493bf147064637ccce9b48b82c51b6e6a4b04",
+   "expected": "unknown"
+  },
+  {
+   "name": "de-ve-ham-khac",
+   "why": "Mệnh đề đúng nhưng đề hỏi hàm khác.",
+   "check": {
+    "function": {
+     "variable": "x",
+     "parameters": [],
+     "expression": "x^2"
+    },
+    "kind": "derivative",
+    "expression": "2*x"
+   },
+   "question": {
+    "prompt": "Cho hàm số $y=x^3$. Đạo hàm của hàm số là",
+    "conditions": [],
+    "options": [
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000001",
+      "text": "$x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000002",
+      "text": "$2x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000003",
+      "text": "$x^2$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000004",
+      "text": "$2$"
+     }
+    ],
+    "answer_option_id": "6f1d0000-0000-4000-8000-000000000002",
+    "solution_steps": [
+     "Áp dụng quy tắc."
+    ]
+   },
+   "fingerprint": "6ccb515093537d046e73d352eb827415f0cd30732647ff919ca418ae5a1a2631",
+   "expected": "unknown"
+  },
+  {
+   "name": "nghiem-nhieu-sai",
+   "why": "Tập nghiệm đúng, nhiễu sai.",
+   "check": {
+    "function": {
+     "variable": "x",
+     "parameters": [],
+     "expression": "x^2-1"
+    },
+    "kind": "real_roots",
+    "expression": "-1, 1"
+   },
+   "question": {
+    "prompt": "Cho hàm số $y=x^2-1$. Nghiệm của hàm số là",
+    "conditions": [],
+    "options": [
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000001",
+      "text": "$1$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000002",
+      "text": "$-1, 1$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000003",
+      "text": "$-1$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000004",
+      "text": "$0$"
+     }
+    ],
+    "answer_option_id": "6f1d0000-0000-4000-8000-000000000002",
+    "solution_steps": [
+     "Áp dụng quy tắc."
+    ]
+   },
+   "fingerprint": "d39dbadb89f76ab3a62ad5bc039f224491941e385b04ec1f01c7def9271dd187",
+   "expected": "valid"
+  },
+  {
+   "name": "nghiem-nhieu-loi-noi",
+   "why": "Phương án nhiễu `$1$ và $-1$` có lời nối các công thức: máy không đọc.",
+   "check": {
+    "function": {
+     "variable": "x",
+     "parameters": [],
+     "expression": "x^2-1"
+    },
+    "kind": "real_roots",
+    "expression": "-1, 1"
+   },
+   "question": {
+    "prompt": "Cho hàm số $y=x^2-1$. Nghiệm của hàm số là",
+    "conditions": [],
+    "options": [
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000001",
+      "text": "$1$ và $-1$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000002",
+      "text": "$-1, 1$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000003",
+      "text": "$-1$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000004",
+      "text": "$0$"
+     }
+    ],
+    "answer_option_id": "6f1d0000-0000-4000-8000-000000000002",
+    "solution_steps": [
+     "Áp dụng quy tắc."
+    ]
+   },
+   "fingerprint": "c58697764685e2f7e1479a608b2a4ab1f3a023b9a8e1fce888ac0b4fcd9fc2cd",
+   "expected": "unknown"
+  },
+  {
+   "name": "dao-ham-co-ten-y",
+   "why": "FF1.2: `y'=2x` là đạo hàm 2x viết kèm tên; đáp án hiển thị đúng điều Cổng toán kiểm.",
+   "check": {
+    "function": {
+     "variable": "x",
+     "parameters": [],
+     "expression": "x^2"
+    },
+    "kind": "derivative",
+    "expression": "2*x"
+   },
+   "question": {
+    "prompt": "Cho hàm số $y=x^2$. Đạo hàm của hàm số là",
+    "conditions": [],
+    "options": [
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000001",
+      "text": "$x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000002",
+      "text": "$y'=2x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000003",
+      "text": "$x^2$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000004",
+      "text": "$2$"
+     }
+    ],
+    "answer_option_id": "6f1d0000-0000-4000-8000-000000000002",
+    "solution_steps": [
+     "Áp dụng quy tắc."
+    ]
+   },
+   "fingerprint": "4d5e75607529b9bb38ca3cdb98f80f2f520d0713ba74d6d0ebb3e914271cdd45",
+   "expected": "valid"
+  },
+  {
+   "name": "dao-ham-co-ten-f",
+   "why": "FF1.2: `f'(x)=2x` cùng quy tắc.",
+   "check": {
+    "function": {
+     "variable": "x",
+     "parameters": [],
+     "expression": "x^2"
+    },
+    "kind": "derivative",
+    "expression": "2*x"
+   },
+   "question": {
+    "prompt": "Cho hàm số $y=x^2$. Đạo hàm của hàm số là",
+    "conditions": [],
+    "options": [
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000001",
+      "text": "$x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000002",
+      "text": "$f'(x)=2x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000003",
+      "text": "$x^2$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000004",
+      "text": "$2$"
+     }
+    ],
+    "answer_option_id": "6f1d0000-0000-4000-8000-000000000002",
+    "solution_steps": [
+     "Áp dụng quy tắc."
+    ]
+   },
+   "fingerprint": "ea6bf036e977655f4fa562b6d0952ab933d2817f58964082abfc72ebcbf2b975",
+   "expected": "valid"
+  },
+  {
+   "name": "nhieu-y-phay-trung-dap-an",
+   "why": "FF1.2: phương án nhiễu `y'=2x` là đáp án thứ hai đã được chứng minh.",
+   "check": {
+    "function": {
+     "variable": "x",
+     "parameters": [],
+     "expression": "x^2"
+    },
+    "kind": "derivative",
+    "expression": "2*x"
+   },
+   "question": {
+    "prompt": "Cho hàm số $y=x^2$. Đạo hàm của hàm số là",
+    "conditions": [],
+    "options": [
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000001",
+      "text": "$y'=2x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000002",
+      "text": "$2x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000003",
+      "text": "$x^2$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000004",
+      "text": "$2$"
+     }
+    ],
+    "answer_option_id": "6f1d0000-0000-4000-8000-000000000002",
+    "solution_steps": [
+     "Áp dụng quy tắc."
+    ]
+   },
+   "fingerprint": "7e9e3133bb01eb7922107ab42fae6efa6ba21b3ac1082a37ed5fbb134f4ce7eb",
+   "expected": "revoked"
+  },
+  {
+   "name": "nhieu-y-phay-sai",
+   "why": "FF1.2: phương án nhiễu `y'=x` sai: giữ bằng chứng.",
+   "check": {
+    "function": {
+     "variable": "x",
+     "parameters": [],
+     "expression": "x^2"
+    },
+    "kind": "derivative",
+    "expression": "2*x"
+   },
+   "question": {
+    "prompt": "Cho hàm số $y=x^2$. Đạo hàm của hàm số là",
+    "conditions": [],
+    "options": [
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000001",
+      "text": "$y'=x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000002",
+      "text": "$2x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000003",
+      "text": "$x^2$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000004",
+      "text": "$2$"
+     }
+    ],
+    "answer_option_id": "6f1d0000-0000-4000-8000-000000000002",
+    "solution_steps": [
+     "Áp dụng quy tắc."
+    ]
+   },
+   "fingerprint": "8a3e69100648dc4ed131b82a5fbb6aad2f7579be1d407e31c9f361d4fa5ccf97",
+   "expected": "valid"
+  },
+  {
+   "name": "nhan-phuong-an",
+   "why": "Nhãn 'Phương án B:' của bản nháp đã mất mã gốc khi lưu (UUID): vẫn chỉ là nhãn.",
+   "check": {
+    "function": {
+     "variable": "x",
+     "parameters": [],
+     "expression": "x^2"
+    },
+    "kind": "derivative",
+    "expression": "2*x"
+   },
+   "question": {
+    "prompt": "Cho hàm số $y=x^2$. Đạo hàm của hàm số là",
+    "conditions": [],
+    "options": [
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000001",
+      "text": "Phương án A: $x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000002",
+      "text": "Phương án B: $2x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000003",
+      "text": "Phương án C: $x^2$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000004",
+      "text": "Phương án D: $2$"
+     }
+    ],
+    "answer_option_id": "6f1d0000-0000-4000-8000-000000000002",
+    "solution_steps": [
+     "Áp dụng quy tắc."
+    ]
+   },
+   "fingerprint": "3bfc79e541f839cbf4cc8a424f8c099539a7c280289a5a160ced1e2fca0b88b2",
+   "expected": "valid"
+  },
+  {
+   "name": "dao-ham-bac-hai-trong-dap-an",
+   "why": "`y''=2x` không phải cách viết được hỗ trợ: đáp án không hiển thị đúng biểu thức đã kiểm.",
+   "check": {
+    "function": {
+     "variable": "x",
+     "parameters": [],
+     "expression": "x^2"
+    },
+    "kind": "derivative",
+    "expression": "2*x"
+   },
+   "question": {
+    "prompt": "Cho hàm số $y=x^2$. Đạo hàm của hàm số là",
+    "conditions": [],
+    "options": [
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000001",
+      "text": "$x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000002",
+      "text": "$y''=2x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000003",
+      "text": "$x^2$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000004",
+      "text": "$2$"
+     }
+    ],
+    "answer_option_id": "6f1d0000-0000-4000-8000-000000000002",
+    "solution_steps": [
+     "Áp dụng quy tắc."
+    ]
+   },
+   "fingerprint": "aabaedd48244b61fc04a71f81233cab2bf8f7d0c99f6f1eb255d2c9b4f915920",
+   "expected": "unknown"
+  },
+  {
+   "name": "unicode-dac-biet",
+   "why": "Vân tay phải khớp ở cả hai ngôn ngữ với Unicode, emoji, ký tự điều khiển và gạch chéo ngược; đề không hỏi đúng đạo hàm nên không phải bằng chứng.",
+   "check": {
+    "function": {
+     "variable": "x",
+     "parameters": [],
+     "expression": "x^2"
+    },
+    "kind": "derivative",
+    "expression": "2*x"
+   },
+   "question": {
+    "prompt": "Cho $y=\\frac{x}{x-1}$ — “trích” 😀 Ạ\u001f",
+    "conditions": [],
+    "options": [
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000001",
+      "text": "$x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000002",
+      "text": "$2x$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000003",
+      "text": "$x^2$"
+     },
+     {
+      "option_id": "6f1d0000-0000-4000-8000-000000000004",
+      "text": "$2$"
+     }
+    ],
+    "answer_option_id": "6f1d0000-0000-4000-8000-000000000002",
+    "solution_steps": [
+     "Áp dụng quy tắc."
+    ]
+   },
+   "fingerprint": "054893b56899dacb4deed593dce05d1fc1a805fc5ee1b4b759ab03227bb48c2b",
+   "expected": "unknown"
+  }
+ ]
+}

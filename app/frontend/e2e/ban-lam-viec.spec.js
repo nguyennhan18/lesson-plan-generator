@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { SERVER_FIGURE_TIMEOUT } from './serverFigure.js';
 
 // A Bài giảng bản 3 as the teacher's JSON file holds it (spec #36, ticket #38). 45 minutes, 10 slides.
 const lessonFile = () => ({
@@ -778,7 +779,7 @@ test('xác nhận và trình chiếu Đồ thị tương tác (miền tô, cực
   // Chọn Slide 2 và vào Trình chiếu
   await page.getByRole('region', { name: 'Dải slide' }).getByRole('button', { name: 'Slide 2' }).click();
   await expect(page.getByTestId('wb-canvas').getByTestId('wb-graph-widget')).toBeVisible();
-  await expect(page.getByTestId('wb-canvas').getByTestId('wb-bbt-widget')).toBeVisible();
+  await expect(page.getByTestId('wb-canvas').getByTestId('wb-bbt-widget')).toBeVisible({ timeout: SERVER_FIGURE_TIMEOUT }); // the server computes it (see serverFigure.js)
 
   await page.getByRole('button', { name: 'Trình chiếu' }).click();
   const presenter = page.getByRole('region', { name: 'Màn trình chiếu' });

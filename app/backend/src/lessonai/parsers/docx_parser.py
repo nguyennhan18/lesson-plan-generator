@@ -1,8 +1,10 @@
+import weakref
 from io import BytesIO
 from pathlib import Path
 from typing import List, Dict, Any, Iterator, Union, BinaryIO, TypeAlias
 from docx import Document
 from docx.document import Document as _Document
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.oxml.text.paragraph import CT_P
 from docx.oxml.table import CT_Tbl
 from docx.table import _Cell, Table
@@ -12,7 +14,24 @@ from docx.text.paragraph import Paragraph
 Source: TypeAlias = Union[str, Path, bytes, BinaryIO, BytesIO]
 
 from .common import read_source, clean_text
-from lessonai.parsers.office_math import extract_docx_paragraph_text
+from lessonai.parsers.office_math import DocxStyles, extract_docx_paragraph_text
+
+_STYLES = weakref.WeakKeyDictionary()
+
+
+def document_styles(part: Any) -> DocxStyles:
+    """The styles of the document a paragraph belongs to (S5.1b), read once per part. A part without a styles part has none."""
+    try:
+        styles = _STYLES.get(part)
+    except TypeError:  # not a python-docx part (a stand-in in a test): no styles
+        return DocxStyles()
+    if styles is None:
+        try:
+            root = part.part_related_by(RT.STYLES).element
+        except (AttributeError, KeyError):
+            root = None
+        styles = _STYLES[part] = DocxStyles(root)
+    return styles
 
 
 def _get_docx_paragraph_text(para: Any) -> str:
@@ -21,7 +40,7 @@ def _get_docx_paragraph_text(para: Any) -> str:
         return ""
     p_elm = getattr(para, "_p", None)
     if p_elm is not None:
-        raw = extract_docx_paragraph_text(p_elm)
+        raw = extract_docx_paragraph_text(p_elm, document_styles(getattr(para, "part", None)))
         if raw.strip():
             return clean_text(raw)
     return clean_text(getattr(para, "text", ""))

@@ -3,6 +3,8 @@ on: [push, pull_request]
 jobs:
   backend:
     runs-on: ubuntu-latest
+    # Trần an toàn, không phải thời lượng dự kiến: một ca server thật bị treo trên Linux thì job dừng ở đây, không chiếm 6 giờ mặc định.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -20,6 +22,75 @@ jobs:
         with:
           name: backend-test-results
           path: backend-tests.xml
+      # Kiểm chứng Linux của #99 (L1 đến L3). Hai bước dưới đây chỉ ĐỌC kết quả pytest ở trên và ĐO; chúng không chạy lại, bỏ qua hay nới ca nào.
+      # Chúng chạy cả khi pytest đỏ để FAILED hiện ra, và đỏ khi chưa xác minh được. Chưa có gì ở đây đổi trạng thái nghiệm thu: người đọc kết quả quyết định.
+      - name: AC8 và các ca Linux (ac8_report.py)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          # Ba kết luận, ba mã thoát: VERIFIED (0), FAILED (1: có ca bắt buộc hỏng), NOT VERIFIED (3: không ca nào hỏng nhưng có ca bị bỏ qua hoặc thiếu).
+          # Bước đỏ với cả FAILED lẫn NOT VERIFIED: trên Ubuntu mọi ca bắt buộc phải chạy, nên "chưa xác minh" không được trông như xanh.
+          status=0
+          if [ -f backend-tests.xml ]; then
+            python scripts/quality/ac8_report.py backend-tests.xml > ac8-report.txt 2>&1 || status=$?
+          else
+            echo "AC8: NOT VERIFIED (không có backend-tests.xml: bước pytest không để lại báo cáo JUnit)" > ac8-report.txt
+            status=3
+          fi
+          cat ac8-report.txt
+          {
+            echo "### AC8 và các ca Linux của #99 (L1, L3)"
+            echo
+            echo "Runner: $(. /etc/os-release && echo "$PRETTY_NAME") · kernel $(uname -r) · $(nproc) CPU · Python $(python -c 'import sys; print(sys.version.split()[0])')"
+            echo
+            echo "passed = đã chạy và đạt (VERIFIED) · failed = hỏng (FAILED) · skipped hoặc missing = chưa chạy (NOT VERIFIED)"
+            echo
+            echo '```'
+            cat ac8-report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          # Tiêu đề lấy từ dòng kết luận `AC8: ...` mà ac8_report.py in, không chỉ từ mã thoát: công cụ sập (ví dụ JUnit hỏng) cũng thoát mã 1 như FAILED nhưng không phải một ca bắt buộc hỏng.
+          # Xanh chỉ khi mã thoát 0 VÀ có dòng `AC8: VERIFIED`; mọi trường hợp khác đỏ.
+          verdict="$(grep -m1 '^AC8:' ac8-report.txt || true)"
+          case "$status:$verdict" in
+            "0:AC8: VERIFIED"*) ;;
+            "1:AC8: FAILED"*) echo "::error title=AC8 FAILED::$verdict" ;;
+            "3:AC8: NOT VERIFIED"*) echo "::error title=AC8 NOT VERIFIED::$verdict" ;;
+            *)
+              echo "::error title=AC8 không có kết luận::ac8_report.py thoát với mã $status và không in dòng kết luận khớp với mã đó (xem log)"
+              [ "$status" -ne 0 ] || status=1
+              ;;
+          esac
+          exit "$status"
+      - name: Bộ nhớ worker spawn và forkserver (job_memory_probe.py, chỉ đo)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          # Chỉ ĐO: chưa đặt ngưỡng nào vì chưa có số Linux nào làm căn cứ (#99, L2). Con số đầu tiên để đọc, không để so với một mốc đoán.
+          # Bước chỉ đỏ khi phép đo không hợp lệ (công cụ lỗi, lượt Toán không `verified`, thiếu worker), không vì con số lớn hay nhỏ.
+          PYTHONPATH=app/backend/src python scripts/quality/job_memory_probe.py --workers 2 --hold 2.0 > memory-probe.json
+          cat memory-probe.json
+          {
+            echo "### Bộ nhớ worker của #99 (L2): chỉ đo, chưa có ngưỡng"
+            echo
+            jq -r '"Nền tảng `\(.platform)` · Python \(.python) · cách đo `\(.method)` · \(.workers) worker · giữ \(.hold_seconds) s", ""' memory-probe.json
+            echo "| Cách khởi động | worker đo được | RSS tổng (MiB) | PSS tổng (MiB) | RSS server | PSS server | mọi lượt verified |"
+            echo "|---|---|---|---|---|---|---|"
+            jq -r 'def cell(x): if x == null then "–" else (x | tostring) end;
+                   ("spawn", "forkserver") as $k | .[$k] as $m
+                   | "| \($k) | \($m.workers | length) | \(cell($m.footprint_while_running.rss_mib)) | \(cell($m.footprint_while_running.pss_mib)) | \(cell($m.server.rss_mib)) | \(cell($m.server.pss_mib)) | \($m.all_jobs_ok) |"' memory-probe.json
+            echo
+            echo 'RSS đếm trùng các trang dùng chung giữa server và worker; PSS (chỉ có trên Linux) chia đều chúng, nên tổng PSS là dấu chân thật.'
+          } >> "$GITHUB_STEP_SUMMARY"
+          jq -e '.workers as $n | all(.spawn, .forkserver; .all_jobs_ok and (.workers | length) == $n)' memory-probe.json > /dev/null
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: linux-verification
+          path: |
+            ac8-report.txt
+            memory-probe.json
+          if-no-files-found: warn
   frontend:
     runs-on: ubuntu-latest
     steps:
@@ -32,3 +103,69 @@ jobs:
       - run: npm --prefix app/frontend ci
       - run: make test-frontend
       - run: make build
+  # E2E (Playwright) trên backend thật (uvicorn), provider LLM giả; không khóa API, không gọi LLM thật. Không có retry và không có ca nào bị bỏ để CI xanh (D6).
+  e2e:
+    runs-on: ubuntu-latest
+    # Trần an toàn, không phải thời lượng dự kiến (cục bộ 117 ca mất khoảng 7 phút).
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: app/frontend/package-lock.json
+      - run: python -m pip install -r app/backend/requirements-lock.txt
+      - run: python -m pip install --no-deps -e app/backend
+      - run: npm --prefix app/frontend ci
+      # parsers/office_render.py gọi `soffice` để dựng trang DOCX/slide. Thiếu nó thì ca "Kịch bản 2b" của self-study-acceptance.spec.js TỰ BỎ QUA (test.skip) và CI xanh mà ca đó
+      # không chạy, còn nguồn tài liệu mất bản dựng trang (source_renderer_unavailable). Nên kiểm soffice ngay đây: thiếu thì đỏ ở bước này, không lặng lẽ bỏ ca.
+      - name: Cài LibreOffice
+        run: |
+          # `sudo env …` vì sudo mặc định đặt lại môi trường (một `env:` ở cấp bước có thể không tới được apt-get): không hộp thoại debconf nào được phép chặn lượt chạy.
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get update
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libreoffice-core libreoffice-writer libreoffice-impress libreoffice-math
+          command -v soffice
+          soffice --version
+      # Chromium đi kèm Playwright 1.64.1 (khóa trong package-lock.json) cùng thư viện hệ thống; cấu hình chỉ dùng Chrome cục bộ trên macOS.
+      - run: npm --prefix app/frontend exec -- playwright install --with-deps chromium
+      # Backend phục vụ app/frontend/dist, nên phải dựng frontend trước khi chạy E2E.
+      - run: make build
+      - name: Môi trường chạy E2E
+        shell: bash
+        run: |
+          {
+            echo "### Môi trường E2E"
+            echo
+            echo '```'
+            echo "Runner: $(. /etc/os-release && echo "$PRETTY_NAME") · kernel $(uname -r) · $(nproc) CPU · $(free -m | awk '/^Mem:/ {print $2}') MiB RAM"
+            echo "Python $(python -c 'import sys; print(sys.version.split()[0])') · Node $(node --version) · Playwright $(npm --prefix app/frontend exec -- playwright --version | tail -1 | sed 's/^Version //')"
+            soffice --version
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: E2E (Playwright)
+        env:
+          LESSONAI_TEST_PYTHON: python
+          LESSONAI_SELF_STUDY_PROVIDER: fake
+          GEMINI_API_KEY: ''
+          GROQ_API_KEY: ''
+          OPENROUTER_API_KEY: ''
+        run: |
+          # Cấu hình, dữ liệu và đầu ra của backend nằm trong thư mục tạm của riêng lượt chạy này (AGENTS.md mục 6): khóa ký, khóa giáo viên thử nghiệm và nguồn tải lên không chạm gì khác.
+          isolated="$(mktemp -d)"
+          mkdir -p "$isolated/config" "$isolated/data" "$isolated/output"
+          export LESSONAI_CONFIG_DIR="$isolated/config" LESSONAI_DATA_DIR="$isolated/data" LESSONAI_OUTPUT_DIR="$isolated/output"
+          npm --prefix app/frontend run test:e2e
+      # playwright.config.js giữ trace và ảnh chụp màn hình của ca đỏ (retain-on-failure, only-on-failure) trong test-results, kèm báo cáo HTML trong playwright-report.
+      # always(): cả khi bước E2E đỏ hoặc job bị dừng vì hết thời gian, để vẫn có trace của các ca đã xong.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-report
+          path: |
+            app/frontend/playwright-report
+            app/frontend/test-results
+          if-no-files-found: ignore

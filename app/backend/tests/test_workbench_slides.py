@@ -1,4 +1,6 @@
 """Backend contract and behavioral tests for Bàn làm việc slide generation and item regeneration (#40, #43, #46)."""
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -30,6 +32,12 @@ REQUEST = {
 }
 
 
+def no_new_points(kwargs):
+    """Trả lời bước làm giàu (content_deepen) rằng không có ý nào cần thêm, để test chỉ đo bước dựng slide."""
+    offered = json.loads(kwargs["prompt"])["mục dàn ý"]
+    return {"items": [{"item_id": entry["item_id"], "new_points": []} for entry in offered]}
+
+
 @pytest.fixture
 def fake_slide_ai(monkeypatch):
     generated = [
@@ -42,6 +50,8 @@ def fake_slide_ai(monkeypatch):
     calls = []
 
     def generate(**kwargs):
+        if kwargs["task_type"] == "content_deepen":
+            return no_new_points(kwargs)
         calls.append(kwargs)
         return {"slides": generated}
 
@@ -116,6 +126,8 @@ def test_regenerate_single_item_slides_replaces_only_target_item_in_one_call(mon
     calls = []
 
     def generate(**kwargs):
+        if kwargs["task_type"] == "content_deepen":
+            return no_new_points(kwargs)
         calls.append(kwargs)
         return {
             "slides": [

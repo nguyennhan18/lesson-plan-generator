@@ -1643,10 +1643,1051 @@
           }
         }
       }
+    },
+    "/api/v1/providers/catalog": {
+      "get": {
+        "tags": [
+          "Provider catalog"
+        ],
+        "summary": "Catalog",
+        "description": "Preset metadata only: no secret, no network call, no owner required.",
+        "operationId": "catalog_api_v1_providers_catalog_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderCatalogResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/providers/config": {
+      "get": {
+        "tags": [
+          "Provider catalog"
+        ],
+        "summary": "Get Config",
+        "description": "Connections đã che bí mật (chỉ secret_ref + có đặt biến môi trường chưa) và assignments.",
+        "operationId": "get_config_api_v1_providers_config_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderConfigResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Provider catalog"
+        ],
+        "summary": "Post Config",
+        "description": "Lưu cấu hình; không tự gọi vendor. 409 nếu expected_revision đã cũ (hai tab/hai phiên).",
+        "operationId": "post_config_api_v1_providers_config_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderConfigUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderConfigResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/providers/check": {
+      "post": {
+        "tags": [
+          "Provider catalog"
+        ],
+        "summary": "Post Check",
+        "description": "`mode=\"config_only\"` (duy nhất hỗ trợ): không gọi mạng, không tốn quota.",
+        "operationId": "post_check_api_v1_providers_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderCheckResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/visuals/authorize": {
+      "post": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Authorize Render",
+        "operationId": "authorize_render_api_v1_self_study_visuals_authorize_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderAuthorizationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderAuthorizationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/visuals/render": {
+      "post": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Render Visual",
+        "operationId": "render_visual_api_v1_self_study_visuals_render_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/recovery": {
+      "post": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Recovery Action",
+        "operationId": "recovery_action_api_v1_self_study_recovery_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/tasks/estimate": {
+      "post": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Estimate",
+        "operationId": "estimate_api_v1_self_study_tasks_estimate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EstimateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EstimateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/tasks": {
+      "post": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Create Task",
+        "operationId": "create_task_api_v1_self_study_tasks_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "List Tasks",
+        "operationId": "list_tasks_api_v1_self_study_tasks_get",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskList"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/tasks/{task_id}": {
+      "get": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Get Task",
+        "operationId": "get_task_api_v1_self_study_tasks__task_id__get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/tasks/{task_id}/actions": {
+      "post": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Task Action",
+        "operationId": "task_action_api_v1_self_study_tasks__task_id__actions_post",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/tasks/{task_id}/results/{result_id}": {
+      "get": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Get Result",
+        "operationId": "get_result_api_v1_self_study_tasks__task_id__results__result_id__get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "result_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Result Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/tasks/{task_id}/results/{result_id}/receipt": {
+      "post": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Receipt",
+        "operationId": "receipt_api_v1_self_study_tasks__task_id__results__result_id__receipt_post",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "result_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Result Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceiptRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/assessment/verify": {
+      "post": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Verify Assessment",
+        "description": "Stateless and LLM-free: `valid` only after the math gate re-proves the claim, or a listed teacher key signed this question version.",
+        "operationId": "verify_assessment_api_v1_self_study_assessment_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/confirmations": {
+      "post": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Confirm Content",
+        "description": "Teacher confirmation of one content version: owner session AND a listed teacher key on this machine; no generation or learner path calls this.",
+        "operationId": "confirm_content_api_v1_self_study_confirmations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/confirmations/verify": {
+      "post": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Verify Confirmations",
+        "description": "valid only for exactly this scope, subject and content version, signed by a key the owner lists now, and not revoked.",
+        "operationId": "verify_confirmations_api_v1_self_study_confirmations_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmationVerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationVerifyResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/confirmations/{evidence_id}/revoke": {
+      "post": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Revoke Confirmation",
+        "description": "Append-only revocation by the holder of the key that signed the record; revoking twice keeps the first record.",
+        "operationId": "revoke_confirmation_api_v1_self_study_confirmations__evidence_id__revoke_post",
+        "parameters": [
+          {
+            "name": "evidence_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Evidence Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/confirmations/keys": {
+      "get": {
+        "tags": [
+          "Self-study"
+        ],
+        "summary": "Teacher Keys",
+        "description": "The owner's teacher key list as this machine reads it: ids, labels, status; never key material.",
+        "operationId": "teacher_keys_api_v1_self_study_confirmations_keys_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherKeyList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/sources": {
+      "post": {
+        "tags": [
+          "Self-study sources"
+        ],
+        "summary": "Import Source",
+        "operationId": "import_source_api_v1_self_study_sources_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_source_api_v1_self_study_sources_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/sources/{source_id}/assets/{asset_id}": {
+      "get": {
+        "tags": [
+          "Self-study sources"
+        ],
+        "summary": "Get Asset",
+        "operationId": "get_asset_api_v1_self_study_sources__source_id__assets__asset_id__get",
+        "parameters": [
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Source Id"
+            }
+          },
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Asset Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/self-study/sources/{source_id}/resolve": {
+      "post": {
+        "tags": [
+          "Self-study sources"
+        ],
+        "summary": "Resolve",
+        "operationId": "resolve_api_v1_self_study_sources__source_id__resolve_post",
+        "parameters": [
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Source Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceFigureRef"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "ActionRequest": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected Revision"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "pause",
+              "retry",
+              "cancel",
+              "grant_calls"
+            ],
+            "title": "Action"
+          },
+          "additional_calls": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Additional Calls"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "request_id",
+          "expected_revision",
+          "action"
+        ],
+        "title": "ActionRequest"
+      },
+      "Assignment": {
+        "properties": {
+          "task": {
+            "type": "string",
+            "enum": [
+              "outline",
+              "content_deepen",
+              "content_build",
+              "chat",
+              "self_study_outline",
+              "self_study_scenes"
+            ],
+            "title": "Task"
+          },
+          "primary_connection_id": {
+            "type": "string",
+            "title": "Primary Connection Id"
+          },
+          "primary_model": {
+            "type": "string",
+            "title": "Primary Model"
+          },
+          "fallback_connection_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Connection Id"
+          },
+          "fallback_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Model"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "task",
+          "primary_connection_id",
+          "primary_model"
+        ],
+        "title": "Assignment"
+      },
       "Body_classify_grades_endpoint_api_v1_ingest_classify_grades_post": {
         "properties": {
           "file": {
@@ -1661,6 +2702,20 @@
         ],
         "title": "Body_classify_grades_endpoint_api_v1_ingest_classify_grades_post"
       },
+      "Body_import_source_api_v1_self_study_sources_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_import_source_api_v1_self_study_sources_post"
+      },
       "Body_parse_document_endpoint_api_v1_ingest_parse_document_post": {
         "properties": {
           "file": {
@@ -1674,6 +2729,115 @@
           "file"
         ],
         "title": "Body_parse_document_endpoint_api_v1_ingest_parse_document_post"
+      },
+      "Budget": {
+        "properties": {
+          "estimated": {
+            "type": "integer",
+            "title": "Estimated"
+          },
+          "cap": {
+            "type": "integer",
+            "title": "Cap"
+          },
+          "used": {
+            "type": "integer",
+            "title": "Used"
+          },
+          "max_cap": {
+            "type": "integer",
+            "title": "Max Cap"
+          }
+        },
+        "type": "object",
+        "required": [
+          "estimated",
+          "cap",
+          "used",
+          "max_cap"
+        ],
+        "title": "Budget"
+      },
+      "Candidate": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "slide",
+              "page"
+            ],
+            "title": "Kind"
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Index"
+          },
+          "snapshot_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Sha256"
+          },
+          "candidate_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Id"
+          },
+          "original_sha256": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Sha256"
+          },
+          "page_asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Asset Id"
+          },
+          "box": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Region"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "index"
+        ],
+        "title": "Candidate",
+        "description": "One place a figure may be (#72). The server made it: it names the region on the page of one render of one file.\nAll extras are optional so a candidate stored before #72 (page only) still loads."
       },
       "ChartSpec": {
         "properties": {
@@ -1910,6 +3074,638 @@
           "advanced"
         ],
         "title": "ClassProficiency"
+      },
+      "ConfirmRequest": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "scene",
+              "question"
+            ],
+            "title": "Scope"
+          },
+          "lesson_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Lesson Id"
+          },
+          "version_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Version Id"
+          },
+          "subject_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Subject Id"
+          },
+          "content_fingerprint": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Content Fingerprint"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "scope",
+          "lesson_id",
+          "version_id",
+          "subject_id",
+          "content_fingerprint"
+        ],
+        "title": "ConfirmRequest"
+      },
+      "ConfirmResponse": {
+        "properties": {
+          "evidence_id": {
+            "type": "string",
+            "title": "Evidence Id"
+          },
+          "confirmed_at": {
+            "type": "integer",
+            "title": "Confirmed At"
+          },
+          "signer_key_id": {
+            "type": "string",
+            "title": "Signer Key Id"
+          },
+          "token": {
+            "type": "string",
+            "title": "Token"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "evidence_id",
+          "confirmed_at",
+          "signer_key_id",
+          "token"
+        ],
+        "title": "ConfirmResponse"
+      },
+      "ConfirmationCheck": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Token"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "scene",
+              "question"
+            ],
+            "title": "Scope"
+          },
+          "subject_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Subject Id"
+          },
+          "content_fingerprint": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Content Fingerprint"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "token",
+          "scope",
+          "subject_id",
+          "content_fingerprint"
+        ],
+        "title": "ConfirmationCheck"
+      },
+      "ConfirmationStatus": {
+        "properties": {
+          "subject_id": {
+            "type": "string",
+            "title": "Subject Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid",
+              "key_not_listed",
+              "revoked"
+            ],
+            "title": "Status"
+          },
+          "key_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Id"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "subject_id",
+          "status"
+        ],
+        "title": "ConfirmationStatus"
+      },
+      "ConfirmationVerifyRequest": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ConfirmationCheck"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Items"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ConfirmationVerifyRequest"
+      },
+      "ConfirmationVerifyResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ConfirmationStatus"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ConfirmationVerifyResponse"
+      },
+      "ConnectionInput": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "preset_id": {
+            "type": "string",
+            "title": "Preset Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "default": ""
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
+          "secret_ref": {
+            "type": "string",
+            "title": "Secret Ref"
+          },
+          "allowed_models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allowed Models"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "preset_id",
+          "secret_ref"
+        ],
+        "title": "ConnectionInput",
+        "description": "What the teacher submits. `secret_ref` names an env var; it never carries a key value."
+      },
+      "ConnectionView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "preset_id": {
+            "type": "string",
+            "title": "Preset Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "default": ""
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
+          "secret_ref": {
+            "type": "string",
+            "title": "Secret Ref"
+          },
+          "allowed_models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allowed Models"
+          },
+          "secret_configured": {
+            "type": "boolean",
+            "title": "Secret Configured"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "preset_id",
+          "secret_ref",
+          "secret_configured"
+        ],
+        "title": "ConnectionView",
+        "description": "What `GET /providers/config` returns: the same shape plus whether the env var is set now."
+      },
+      "Crop": {
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id"
+          },
+          "x": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Y"
+          },
+          "width": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Width"
+          },
+          "height": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Height"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "asset_id",
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "Crop"
+      },
+      "EstimateRequest": {
+        "properties": {
+          "targets": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/OutlineTarget"
+                },
+                {
+                  "$ref": "#/components/schemas/ScenesTarget"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "kind",
+                "mapping": {
+                  "outline": "#/components/schemas/OutlineTarget",
+                  "scenes": "#/components/schemas/ScenesTarget"
+                }
+              }
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Targets"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "targets"
+        ],
+        "title": "EstimateRequest"
+      },
+      "EstimateResponse": {
+        "properties": {
+          "estimated": {
+            "type": "integer",
+            "title": "Estimated"
+          },
+          "suggested_cap": {
+            "type": "integer",
+            "title": "Suggested Cap"
+          },
+          "max_cap": {
+            "type": "integer",
+            "title": "Max Cap"
+          }
+        },
+        "type": "object",
+        "required": [
+          "estimated",
+          "suggested_cap",
+          "max_cap"
+        ],
+        "title": "EstimateResponse"
+      },
+      "Evidence": {
+        "properties": {
+          "evidence_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Evidence Id"
+          },
+          "question_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Question Id"
+          },
+          "question_fingerprint": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Question Fingerprint"
+          },
+          "issued_at": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Issued At"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "machine_proof",
+              "teacher_confirmation"
+            ],
+            "title": "Kind"
+          },
+          "check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvidenceCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "claim_hash": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claim Hash"
+          },
+          "statement": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
+          },
+          "signer_key_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signer Key Id"
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signature"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "evidence_id",
+          "question_id",
+          "question_fingerprint",
+          "issued_at",
+          "kind"
+        ],
+        "title": "Evidence"
+      },
+      "EvidenceCheck": {
+        "properties": {
+          "function": {
+            "$ref": "#/components/schemas/MathFunction"
+          },
+          "kind": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Kind"
+          },
+          "expression": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Expression"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "function",
+          "kind",
+          "expression"
+        ],
+        "title": "EvidenceCheck"
+      },
+      "EvidenceStatus": {
+        "properties": {
+          "evidence_id": {
+            "type": "string",
+            "title": "Evidence Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "revoked",
+              "unknown"
+            ],
+            "title": "Status"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "statement": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "evidence_id",
+          "status"
+        ],
+        "title": "EvidenceStatus"
       },
       "ExecutionSteps": {
         "properties": {
@@ -2174,6 +3970,80 @@
         ],
         "title": "ImageBlock"
       },
+      "ImportResponse": {
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/SourceFigureRef"
+            },
+            "type": "array",
+            "title": "References"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/Unit"
+            },
+            "type": "array",
+            "title": "Units"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source",
+          "references",
+          "units"
+        ],
+        "title": "ImportResponse"
+      },
+      "ItemRef": {
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "title": "Item Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "points": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Points"
+          },
+          "scene_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "item_id",
+          "title"
+        ],
+        "title": "ItemRef"
+      },
+      "JsonValue": {},
       "LessonActivity": {
         "properties": {
           "activity_number": {
@@ -2578,6 +4448,41 @@
         ],
         "title": "LessonReviewResponse"
       },
+      "Locator": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "slide",
+              "page"
+            ],
+            "title": "Kind"
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Index"
+          },
+          "snapshot_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Sha256"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "index"
+        ],
+        "title": "Locator"
+      },
       "MathClaim": {
         "properties": {
           "id": {
@@ -2683,6 +4588,329 @@
         ],
         "title": "MathSpecVerifyResponse"
       },
+      "OutlineTarget": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "outline",
+            "title": "Kind"
+          },
+          "lesson_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Lesson Id"
+          },
+          "goals": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Goals"
+          },
+          "learner_context": {
+            "type": "string",
+            "title": "Learner Context",
+            "default": ""
+          },
+          "foundation_check": {
+            "type": "boolean",
+            "title": "Foundation Check",
+            "default": false
+          },
+          "source_facts": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Source Facts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "lesson_id"
+        ],
+        "title": "OutlineTarget"
+      },
+      "PresetView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "capability": {
+            "type": "string",
+            "enum": [
+              "llm",
+              "image",
+              "search",
+              "document",
+              "web_read"
+            ],
+            "title": "Capability"
+          },
+          "adapter": {
+            "type": "string",
+            "title": "Adapter"
+          },
+          "support_status": {
+            "type": "string",
+            "enum": [
+              "existing",
+              "planned",
+              "blocked-design",
+              "contract-tested",
+              "live-verified"
+            ],
+            "title": "Support Status"
+          },
+          "cost_label": {
+            "type": "string",
+            "enum": [
+              "F",
+              "T",
+              "L",
+              "U"
+            ],
+            "title": "Cost Label"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "capability",
+          "adapter",
+          "support_status",
+          "cost_label",
+          "note"
+        ],
+        "title": "PresetView"
+      },
+      "ProviderCatalogResponse": {
+        "properties": {
+          "presets": {
+            "items": {
+              "$ref": "#/components/schemas/PresetView"
+            },
+            "type": "array",
+            "title": "Presets"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "presets"
+        ],
+        "title": "ProviderCatalogResponse"
+      },
+      "ProviderCheckRequest": {
+        "properties": {
+          "connection_id": {
+            "type": "string",
+            "title": "Connection Id"
+          },
+          "mode": {
+            "type": "string",
+            "const": "config_only",
+            "title": "Mode",
+            "default": "config_only"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "connection_id"
+        ],
+        "title": "ProviderCheckRequest"
+      },
+      "ProviderCheckResponse": {
+        "properties": {
+          "connection_id": {
+            "type": "string",
+            "title": "Connection Id"
+          },
+          "mode": {
+            "type": "string",
+            "const": "config_only",
+            "title": "Mode"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "unconfigured",
+              "unknown_connection",
+              "unknown_preset"
+            ],
+            "title": "Status"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "connection_id",
+          "mode",
+          "status",
+          "detail"
+        ],
+        "title": "ProviderCheckResponse"
+      },
+      "ProviderConfigResponse": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectionView"
+            },
+            "type": "array",
+            "title": "Connections"
+          },
+          "assignments": {
+            "items": {
+              "$ref": "#/components/schemas/Assignment"
+            },
+            "type": "array",
+            "title": "Assignments"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "revision",
+          "connections",
+          "assignments"
+        ],
+        "title": "ProviderConfigResponse"
+      },
+      "ProviderConfigUpdateRequest": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "title": "Expected Revision"
+          },
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectionInput"
+            },
+            "type": "array",
+            "title": "Connections"
+          },
+          "assignments": {
+            "items": {
+              "$ref": "#/components/schemas/Assignment"
+            },
+            "type": "array",
+            "title": "Assignments"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_revision",
+          "connections",
+          "assignments"
+        ],
+        "title": "ProviderConfigUpdateRequest"
+      },
+      "QuestionContent": {
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Prompt"
+          },
+          "conditions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "title": "Conditions"
+          },
+          "options": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/QuestionOptionContent"
+                },
+                "type": "array",
+                "maxItems": 4
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Options"
+          },
+          "answer_option_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Option Id"
+          },
+          "solution_steps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "title": "Solution Steps"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "prompt",
+          "conditions",
+          "solution_steps"
+        ],
+        "title": "QuestionContent",
+        "description": "The question as Learn holds it: exactly the fields its fingerprint covers, with the limits of the Cảnh draft (FF1.2)."
+      },
+      "QuestionOptionContent": {
+        "properties": {
+          "option_id": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Option Id"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "option_id",
+          "text"
+        ],
+        "title": "QuestionOptionContent"
+      },
       "QuizOptionDetail": {
         "properties": {
           "label": {
@@ -2779,6 +5007,538 @@
         },
         "type": "object",
         "title": "RAGPreviewRequest"
+      },
+      "ReceiptRequest": {
+        "properties": {
+          "disposition": {
+            "type": "string",
+            "enum": [
+              "applied",
+              "discarded"
+            ],
+            "title": "Disposition"
+          },
+          "input_fingerprint": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Input Fingerprint"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "disposition",
+          "input_fingerprint"
+        ],
+        "title": "ReceiptRequest"
+      },
+      "ReceiptResponse": {
+        "properties": {
+          "disposition": {
+            "type": "string",
+            "enum": [
+              "applied",
+              "discarded"
+            ],
+            "title": "Disposition"
+          }
+        },
+        "type": "object",
+        "required": [
+          "disposition"
+        ],
+        "title": "ReceiptResponse"
+      },
+      "RecoveryRequest": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "enroll",
+              "bind",
+              "revoke"
+            ],
+            "title": "Action"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "title": "RecoveryRequest"
+      },
+      "RecoveryResponse": {
+        "properties": {
+          "recovery_status": {
+            "type": "string",
+            "enum": [
+              "enrolled",
+              "bound",
+              "revoked"
+            ],
+            "title": "Recovery Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recovery_status"
+        ],
+        "title": "RecoveryResponse"
+      },
+      "Region": {
+        "properties": {
+          "x": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Y"
+          },
+          "width": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Width"
+          },
+          "height": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Height"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "Region"
+      },
+      "RenderAuthorizationRequest": {
+        "properties": {
+          "lesson_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Lesson Id"
+          },
+          "version_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Version Id"
+          },
+          "scene_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Scene Id"
+          },
+          "block_index": {
+            "type": "integer",
+            "maximum": 11.0,
+            "minimum": 0.0,
+            "title": "Block Index"
+          },
+          "content_fingerprint": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Content Fingerprint"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/RenderScene"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "lesson_id",
+          "version_id",
+          "scene_id",
+          "block_index",
+          "content_fingerprint",
+          "scene"
+        ],
+        "title": "RenderAuthorizationRequest"
+      },
+      "RenderAuthorizationResponse": {
+        "properties": {
+          "render_token": {
+            "type": "string",
+            "title": "Render Token"
+          },
+          "content_fingerprint": {
+            "type": "string",
+            "title": "Content Fingerprint"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "render_token",
+          "content_fingerprint"
+        ],
+        "title": "RenderAuthorizationResponse"
+      },
+      "RenderRequest": {
+        "properties": {
+          "lesson_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Lesson Id"
+          },
+          "version_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Version Id"
+          },
+          "scene_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Scene Id"
+          },
+          "block_index": {
+            "type": "integer",
+            "maximum": 11.0,
+            "minimum": 0.0,
+            "title": "Block Index"
+          },
+          "content_fingerprint": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Content Fingerprint"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/RenderScene"
+          },
+          "render_token": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Render Token"
+          },
+          "viewport": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RenderViewport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "lesson_id",
+          "version_id",
+          "scene_id",
+          "block_index",
+          "content_fingerprint",
+          "scene",
+          "render_token"
+        ],
+        "title": "RenderRequest"
+      },
+      "RenderResponse": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "graph",
+              "bbt",
+              "solid",
+              "oxyz"
+            ],
+            "title": "Kind"
+          },
+          "content_fingerprint": {
+            "type": "string",
+            "title": "Content Fingerprint"
+          },
+          "block_index": {
+            "type": "integer",
+            "title": "Block Index"
+          },
+          "data": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Data"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "content_fingerprint",
+          "block_index",
+          "data"
+        ],
+        "title": "RenderResponse"
+      },
+      "RenderScene": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Title"
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "visual",
+              "definition",
+              "example",
+              "practice",
+              "application",
+              "advanced"
+            ],
+            "title": "Stage"
+          },
+          "blocks": {
+            "items": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/JsonValue"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Blocks"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "needs_review",
+              "blocked"
+            ],
+            "title": "Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title",
+          "stage",
+          "blocks",
+          "status"
+        ],
+        "title": "RenderScene"
+      },
+      "RenderSnapshot": {
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "renderer": {
+            "type": "string",
+            "title": "Renderer"
+          },
+          "renderer_version": {
+            "type": "string",
+            "title": "Renderer Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "asset_id",
+          "sha256",
+          "renderer",
+          "renderer_version"
+        ],
+        "title": "RenderSnapshot"
+      },
+      "RenderViewport": {
+        "properties": {
+          "x_min": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": -1000000.0,
+            "title": "X Min"
+          },
+          "x_max": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": -1000000.0,
+            "title": "X Max"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "x_min",
+          "x_max"
+        ],
+        "title": "RenderViewport"
+      },
+      "ResolveRequest": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Request Id"
+          },
+          "original_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Original Sha256"
+          },
+          "reference": {
+            "$ref": "#/components/schemas/SourceFigureRef"
+          },
+          "candidate_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Id"
+          },
+          "conditions_confirmed": {
+            "type": "boolean",
+            "title": "Conditions Confirmed",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "request_id",
+          "original_sha256",
+          "reference"
+        ],
+        "title": "ResolveRequest"
+      },
+      "RevokeRequest": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Token"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "token",
+          "reason"
+        ],
+        "title": "RevokeRequest"
+      },
+      "RevokeResponse": {
+        "properties": {
+          "evidence_id": {
+            "type": "string",
+            "title": "Evidence Id"
+          },
+          "key_id": {
+            "type": "string",
+            "title": "Key Id"
+          },
+          "revoked_at": {
+            "type": "string",
+            "title": "Revoked At"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "evidence_id",
+          "key_id",
+          "revoked_at",
+          "reason"
+        ],
+        "title": "RevokeResponse"
+      },
+      "ScenesTarget": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "scenes",
+            "title": "Kind"
+          },
+          "lesson_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Lesson Id"
+          },
+          "outline_version_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Outline Version Id"
+          },
+          "item_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Item Ids"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ItemRef"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "source_facts": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Source Facts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "lesson_id",
+          "outline_version_id",
+          "item_ids"
+        ],
+        "title": "ScenesTarget"
       },
       "SlideDeckSchema": {
         "properties": {
@@ -3248,6 +6008,168 @@
         "title": "SlideType",
         "description": "Phân loại các trang slide trong bài giảng"
       },
+      "Source": {
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "content_sha256": {
+            "type": "string",
+            "title": "Content Sha256"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "docx",
+              "pptx",
+              "pdf_text"
+            ],
+            "title": "Format"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "original_asset_id": {
+            "type": "string",
+            "title": "Original Asset Id"
+          },
+          "render_snapshot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RenderSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source_id",
+          "content_sha256",
+          "format",
+          "display_name",
+          "original_asset_id"
+        ],
+        "title": "Source"
+      },
+      "SourceFigureRef": {
+        "properties": {
+          "ref_id": {
+            "type": "string",
+            "title": "Ref Id"
+          },
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "original_sha256": {
+            "type": "string",
+            "title": "Original Sha256"
+          },
+          "figure_kind": {
+            "type": "string",
+            "enum": [
+              "raster",
+              "vector_group"
+            ],
+            "title": "Figure Kind"
+          },
+          "locator": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Locator"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/Candidate"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Candidates"
+          },
+          "crop": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Crop"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "page_asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Asset Id"
+          },
+          "condition_locators": {
+            "items": {
+              "$ref": "#/components/schemas/Locator"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Condition Locators"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "resolved",
+              "needs_location_review",
+              "needs_condition_review",
+              "blocked"
+            ],
+            "title": "Status"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "nearby_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nearby Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ref_id",
+          "source_id",
+          "original_sha256",
+          "figure_kind",
+          "status"
+        ],
+        "title": "SourceFigureRef"
+      },
       "SourceRef": {
         "properties": {
           "source_type": {
@@ -3339,6 +6261,126 @@
         "type": "object",
         "title": "SourceRef"
       },
+      "Step": {
+        "properties": {
+          "step_id": {
+            "type": "string",
+            "title": "Step Id"
+          },
+          "lesson_id": {
+            "type": "string",
+            "title": "Lesson Id"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "outline",
+              "scenes"
+            ],
+            "title": "Kind"
+          },
+          "depends_on_step_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Depends On Step Ids"
+          },
+          "input_fingerprint": {
+            "type": "string",
+            "title": "Input Fingerprint"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "in_flight",
+              "completed",
+              "failed",
+              "unknown",
+              "cancelled"
+            ],
+            "title": "State"
+          },
+          "result_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Id"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step_id",
+          "lesson_id",
+          "kind",
+          "depends_on_step_ids",
+          "input_fingerprint",
+          "state"
+        ],
+        "title": "Step"
+      },
+      "StepResult": {
+        "properties": {
+          "result_id": {
+            "type": "string",
+            "title": "Result Id"
+          },
+          "step_id": {
+            "type": "string",
+            "title": "Step Id"
+          },
+          "input_fingerprint": {
+            "type": "string",
+            "title": "Input Fingerprint"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "payload": {
+            "items": {},
+            "type": "array",
+            "title": "Payload"
+          }
+        },
+        "type": "object",
+        "required": [
+          "result_id",
+          "step_id",
+          "input_fingerprint",
+          "created_at",
+          "payload"
+        ],
+        "title": "StepResult"
+      },
       "TableBlock": {
         "properties": {
           "type": {
@@ -3386,6 +6428,244 @@
         ],
         "title": "TableBlock"
       },
+      "Task": {
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "title": "Task Id"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "reconciling",
+              "paused",
+              "completed",
+              "cancelled"
+            ],
+            "title": "State"
+          },
+          "pause_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "cap_reached",
+                  "provider_error",
+                  "invalid_output",
+                  "recovery_exhausted",
+                  "configuration_error",
+                  "source_changed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pause Reason"
+          },
+          "targets": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Targets"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At"
+          },
+          "budget": {
+            "$ref": "#/components/schemas/Budget"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/Step"
+            },
+            "type": "array",
+            "title": "Steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id",
+          "revision",
+          "state",
+          "targets",
+          "created_at",
+          "updated_at",
+          "budget",
+          "steps"
+        ],
+        "title": "Task"
+      },
+      "TaskInput": {
+        "properties": {
+          "targets": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/OutlineTarget"
+                },
+                {
+                  "$ref": "#/components/schemas/ScenesTarget"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "kind",
+                "mapping": {
+                  "outline": "#/components/schemas/OutlineTarget",
+                  "scenes": "#/components/schemas/ScenesTarget"
+                }
+              }
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Targets"
+          },
+          "initial_cap": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Initial Cap"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "targets",
+          "initial_cap",
+          "request_id"
+        ],
+        "title": "TaskInput"
+      },
+      "TaskList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Task"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "TaskList"
+      },
+      "TeacherKey": {
+        "properties": {
+          "key_id": {
+            "type": "string",
+            "title": "Key Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "scopes": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "scene",
+                "question"
+              ]
+            },
+            "type": "array",
+            "title": "Scopes"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "removed"
+            ],
+            "title": "Status"
+          },
+          "can_sign": {
+            "type": "boolean",
+            "title": "Can Sign"
+          },
+          "added_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Added At"
+          },
+          "removed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key_id",
+          "label",
+          "scopes",
+          "status",
+          "can_sign"
+        ],
+        "title": "TeacherKey"
+      },
+      "TeacherKeyList": {
+        "properties": {
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/TeacherKey"
+            },
+            "type": "array",
+            "title": "Keys"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "keys"
+        ],
+        "title": "TeacherKeyList"
+      },
       "TextBlock": {
         "properties": {
           "type": {
@@ -3417,6 +6697,81 @@
           "modern_blue"
         ],
         "title": "ThemeType"
+      },
+      "Unit": {
+        "properties": {
+          "unit_id": {
+            "type": "string",
+            "title": "Unit Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "paragraph",
+              "table"
+            ],
+            "title": "Kind"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rows"
+          },
+          "locator": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Locator"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "clear",
+              "unclear"
+            ],
+            "title": "Status"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "unit_id",
+          "kind",
+          "text",
+          "status"
+        ],
+        "title": "Unit"
       },
       "ValidationError": {
         "properties": {
@@ -3511,6 +6866,58 @@
           "method"
         ],
         "title": "VerificationRecord"
+      },
+      "VerifyRequest": {
+        "properties": {
+          "question_fingerprint": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Question Fingerprint"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/Evidence"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Evidence"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuestionContent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "question_fingerprint",
+          "evidence"
+        ],
+        "title": "VerifyRequest"
+      },
+      "VerifyResponse": {
+        "properties": {
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceStatus"
+            },
+            "type": "array",
+            "title": "Evidence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "evidence"
+        ],
+        "title": "VerifyResponse"
       },
       "WorkbenchApprovedOutline": {
         "properties": {
@@ -3692,6 +7099,30 @@
           "patched_slide"
         ],
         "title": "WorkbenchAssistantResponse"
+      },
+      "WorkbenchBuildModel": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "fallback": {
+            "type": "boolean",
+            "title": "Fallback"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "model",
+          "fallback"
+        ],
+        "title": "WorkbenchBuildModel",
+        "description": "Model đã dựng Bộ slide (ADR 0014). fallback = True khi model chính lỗi và bài do model dự phòng dựng."
       },
       "WorkbenchDeckPayload": {
         "properties": {
@@ -4520,6 +7951,16 @@
           "prompt_chars": {
             "type": "integer",
             "title": "Prompt Chars"
+          },
+          "built_with": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkbenchBuildModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",

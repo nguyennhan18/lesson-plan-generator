@@ -163,6 +163,15 @@ class WorkbenchSlide(BaseModel):
     elements: list[WorkbenchSlideElement]
 
 
+class WorkbenchBuildModel(BaseModel):
+    """Model đã dựng Bộ slide (ADR 0014). fallback = True khi model chính lỗi và bài do model dự phòng dựng."""
+
+    provider: str
+    model: str
+    fallback: bool
+
+
 class WorkbenchSlidesResponse(BaseModel):
     slides: list[WorkbenchSlide]
     prompt_chars: int
+    built_with: WorkbenchBuildModel | None = None
