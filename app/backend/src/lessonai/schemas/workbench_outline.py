@@ -78,7 +78,6 @@ class GeneratedOutline(BaseModel):
 
     title: Text
     items: list[GeneratedOutlineItem]
-    used_sources: list[Annotated[int, Field(strict=True, ge=1)]]
 
     @model_validator(mode="after")
     def check_activities(self):

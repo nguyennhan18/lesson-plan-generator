@@ -4,7 +4,7 @@
 
 ![Học sinh tự học Toán tại bàn với máy tính và vở ghi đồ thị](docs/images/readme/self-study-cover.webp)
 
-**Trạng thái dự án.** Trải nghiệm Tự học đang phát triển. Bản hiện tại chạy trên máy cá nhân và mở Bàn làm việc dành cho giáo viên. [Đặc tả Tự học](https://github.com/nguyennhan18/lesson-plan-generator/blob/8b0d729402eb1b65334b60b1b4658ecd8cde8ad4/project-management/phases/spec_self_study_mvp_2026-12-03.md) · [Tiến độ dự án](project-management/PROGRESS.md)
+**Trạng thái dự án.** Trải nghiệm Tự học đang phát triển. Bản hiện tại chạy trên máy cá nhân và mở Bàn làm việc dành cho giáo viên. [Đặc tả Tự học](project-management/phases/spec_self_study_mvp_2026-12-03.md) · [Tiến độ dự án](project-management/PROGRESS.md)
 
 ## Một Bài học sẽ diễn ra như thế nào?
 
@@ -19,7 +19,7 @@
 3. **Tự luyện và xem phản hồi.** Học sinh làm một bài tương tự, có thể mở gợi ý hoặc xem lời giải. Chỉ câu có đáp án được máy kiểm chứng trong phạm vi hỗ trợ hoặc được giáo viên duyệt mới được tính vào kết quả đánh giá.
 4. **Học tiếp khi quay lại.** Tiến độ học giúp học sinh trở lại đúng phần đang học dở.
 
-Dự án hướng tới các chủ đề **Toán 12**. Phiên bản Tự học đầu tiên dự kiến được nghiệm thu với nhóm chủ đề **đạo hàm và ứng dụng**. [Phạm vi và tiêu chí nghiệm thu](https://github.com/nguyennhan18/lesson-plan-generator/blob/8b0d729402eb1b65334b60b1b4658ecd8cde8ad4/project-management/phases/spec_self_study_mvp_2026-12-03.md)
+Dự án hướng tới các chủ đề **Toán 12**. Phiên bản Tự học đầu tiên dự kiến được nghiệm thu với nhóm chủ đề **đạo hàm và ứng dụng**. [Phạm vi và tiêu chí nghiệm thu](project-management/phases/spec_self_study_mvp_2026-12-03.md)
 
 ## Có thể dùng hôm nay
 
@@ -48,7 +48,7 @@ make build
 make backend
 ```
 
-Mở `http://127.0.0.1:8000` để vào Bàn làm việc. Để dùng tính năng AI, sao chép `infra/env.example` thành `app/backend/.env`, điền `GEMINI_API_KEY`, `GROQ_API_KEY` hoặc `OPENROUTER_API_KEY` theo nhà cung cấp và khởi động lại backend. Có thể mở Bàn làm việc và biên tập thủ công khi chưa cấu hình khóa. Một số thao tác nhận diện và đổi bài SGK cần tệp chương trình Toán 12 trong thư mục dữ liệu cục bộ. [Cấu hình và dữ liệu](infra/README.md) · [Các vấn đề đã biết](project-management/PROGRESS.md#known-issues--technical-debt-vấn-đề-đã-biết--nợ-kỹ-thuật)
+Mở `http://127.0.0.1:8000` để vào Bàn làm việc. Để dùng tính năng AI, sao chép `infra/env.example` thành `app/backend/.env`, điền `GEMINI_API_KEY` hoặc `GROQ_API_KEY` theo nhà cung cấp và khởi động lại backend. Có thể mở Bàn làm việc và biên tập thủ công khi chưa cấu hình khóa. Một số thao tác nhận diện và đổi bài SGK cần tệp chương trình Toán 12 trong thư mục dữ liệu cục bộ. [Cấu hình và dữ liệu](infra/README.md) · [Các vấn đề đã biết](project-management/PROGRESS.md#known-issues--technical-debt-vấn-đề-đã-biết--nợ-kỹ-thuật)
 
 Khi phát triển giao diện, giữ `make backend` chạy, mở terminal khác để chạy `make frontend`, rồi truy cập `http://localhost:5173`.
 
@@ -64,7 +64,7 @@ make build
 ```
 
 - Tra cứu cấu trúc backend FastAPI và frontend React. [Bản đồ mã nguồn](docs/architecture/repository.md)
-- Xem thuật ngữ về Bài học, Bài giảng và Tiến độ học. [Thuật ngữ dự án](https://github.com/nguyennhan18/lesson-plan-generator/blob/8b0d729402eb1b65334b60b1b4658ecd8cde8ad4/GLOSSARY.md)
+- Xem thuật ngữ về Bài học, Bài giảng và Tiến độ học. [Thuật ngữ dự án](GLOSSARY.md)
 - Xem quy ước đóng góp và bằng chứng kiểm thử theo từng mốc. [Hướng dẫn làm việc](AGENTS.md) · [Tiến độ và nghiệm thu](project-management/PROGRESS.md)
 
 Dự án dùng giấy phép MIT. [Giấy phép](LICENSE)

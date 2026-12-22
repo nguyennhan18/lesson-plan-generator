@@ -67,7 +67,7 @@ nên để thành việc riêng. Không thêm dòng mới vào đó mà chưa đ
 | `services/math/` | Cổng toán: `math_expression` (AST có ngân sách, không bao giờ `eval`), `math_worker` (chứng minh SymPy trong tiến trình con), `math_spec` (hợp đồng `POST /api/v1/math-spec/verify`). |
 | `services/assistant/` | Trợ giảng AI: `copilot`, `workbench_assistant`. Chỉ đề xuất, giáo viên quyết định. |
 | `services/` (đứng riêng) | `jobs.py` chạy worker `spawn`; `uploads.py` giới hạn tài nguyên khi đọc tệp tải lên; `analytics.py` phân tích bảng điểm. |
-| `llm/` | `gateway.py` định tuyến Gemini/Groq/OpenRouter; `tracing.py` phát span Langfuse v5. |
+| `llm/` | `gateway.py` định tuyến Gemini/Groq; `tracing.py` phát span Langfuse v5. |
 | `rag/` | `curriculum_registry`, `retriever`, `content_units`, `context_builder`. Đang tạm ngừng trong luồng tạo bài. |
 | `prompts/` | `lesson_plan`, `roles`, `slides`, `validation`. |
 | `parsers/` | `docx_parser`, `pptx_parser`, `common`, `office_math` (trích công thức OMML). |

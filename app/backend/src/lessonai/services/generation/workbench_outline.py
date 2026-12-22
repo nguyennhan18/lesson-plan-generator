@@ -67,17 +67,12 @@ def generate_outline(request: WorkbenchOutlineRequest, lesson_id: str | None, ti
             role_obs.set_output({
                 "title": generated.title,
                 "items_count": len(generated.items),
-                "used_sources": generated.used_sources,
             })
 
         with tracing.observe_evaluator(
             "gate.workbench_outline_contract",
-            input_data={"items_count": len(generated.items), "used_sources": generated.used_sources},
+            input_data={"items_count": len(generated.items)},
         ) as gate_obs:
-            if generated.used_sources:
-                gate_obs.fail("Không chấp nhận trích dẫn nguồn khi RAG tạm ngừng.")
-                tracing.record_trace_score("workbench_outline_valid", 0.0)
-                raise ValueError("Không chấp nhận trích dẫn nguồn khi RAG tạm ngừng.")
             minutes = sum(item.minutes for item in generated.items)
             warnings = [] if minutes == LESSON_MINUTES else [
                 f"Dàn ý dự kiến {minutes} phút, chuẩn một tiết là {LESSON_MINUTES} phút."

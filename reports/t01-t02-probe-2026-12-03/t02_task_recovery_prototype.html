@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>[PROTOTYPE – vứt đi] T02 — Mô hình trạng thái Tác vụ tạo &amp; phục hồi</title>
+<style>
+  :root { --accent:#2563eb; --bg:#f7f7f5; --panel:#fff; --ink:#1a1a1a; --muted:#6b6b6b; --ok:#16833e; --bad:#b42318; --warn:#b45309; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); margin:0; padding:24px; line-height:1.5; }
+  .wrap { max-width: 980px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .badge { display:inline-block; background:#fde68a; color:#7c2d12; font-size:11px; font-weight:700; padding:2px 8px; border-radius:4px; letter-spacing:.03em; }
+  .intro { background:#fff; border:1px solid #e5e5e0; border-radius:10px; padding:16px 20px; margin:14px 0 20px; }
+  .intro p { margin: 6px 0; color:#333; }
+  .panel { background:var(--panel); border:1px solid #e5e5e0; border-radius:10px; padding:18px 20px; margin-bottom:18px; }
+  .panel h2 { font-size:14px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 12px; }
+  .state-grid { display:grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .stat { background:#fafaf8; border:1px solid #ececec; border-radius:8px; padding:10px 12px; }
+  .stat .label { font-size:11px; color:var(--muted); text-transform:uppercase; }
+  .stat .value { font-size:18px; font-weight:700; margin-top:2px; }
+  .steps { display:flex; flex-direction:column; gap:6px; margin-top:6px; }
+  .step { display:flex; justify-content:space-between; align-items:center; border:1px solid #ececec; border-radius:8px; padding:8px 12px; font-size:13px; }
+  .step .s-status { font-weight:700; padding:2px 8px; border-radius:20px; font-size:11px; }
+  .st-pending { background:#eee; color:#555; }
+  .st-in_flight { background:#dbeafe; color:#1e40af; }
+  .st-done { background:#dcfce7; color:#166534; }
+  .st-paused_cap { background:#fee2e2; color:#991b1b; }
+  .log { font-family: ui-monospace, monospace; font-size:12px; background:#111827; color:#d1d5db; border-radius:8px; padding:12px; max-height:220px; overflow-y:auto; }
+  .log .line { padding:2px 0; }
+  .log .ok { color:#86efac; } .log .bad { color:#fca5a5; } .log .warn { color:#fcd34d; }
+  .btn-row { display:flex; flex-wrap:wrap; gap:8px; margin-top:4px; }
+  button { background:#fff; border:1px solid #d4d4d4; border-radius:8px; padding:8px 14px; font-size:13px; cursor:pointer; color:var(--ink); }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.danger { background:#fff; border-color:var(--bad); color:var(--bad); }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+  .tab { padding:6px 12px; border-radius:20px; border:1px solid #d4d4d4; font-size:12px; cursor:pointer; background:#fff; }
+  .tab.active { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .scenario-desc { background:#fef9ec; border:1px solid #f5e3b3; border-radius:8px; padding:10px 14px; font-size:13px; margin-bottom:10px; }
+  .walk-steps { display:flex; flex-direction:column; gap:6px; }
+  .walk-step { display:flex; align-items:center; gap:8px; }
+  .walk-step .n { width:20px; height:20px; border-radius:50%; background:#ececec; font-size:11px; display:flex; align-items:center; justify-content:center; }
+  .walk-step.done .n { background:var(--ok); color:#fff; }
+  footer { font-size:12px; color:var(--muted); margin-top:30px; text-align:center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Mô hình trạng thái Tác vụ tạo &amp; phục hồi <span class="badge">PROTOTYPE — VỨT ĐI, KHÔNG PHẢI SẢN PHẨM</span></h1>
+  <div class="intro">
+    <p><strong>Câu hỏi đang kiểm chứng (T02):</strong> mô hình checkpoint + worker ownership + bộ đếm lượt gọi có chịu được các ca khó suy luận trên giấy không — mất kết nối/restart trước và sau khi gửi provider, trước và sau khi lưu kết quả; hai worker tranh một bước; Retry không reset bộ đếm; chạm cap thì tạm dừng đúng cách.</p>
+    <p>Đây KHÔNG phải backend thật. "Gửi provider", "lưu checkpoint", "crash" đều là nút bấm giả lập. Logic nằm trong một module JS thuần (<code>TaskRecoveryModel</code>) có thể lấy thẳng sang module thật khi quyết định được chốt; phần HTML quanh nó chỉ để bấm thử.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Trạng thái hiện tại</h2>
+    <div class="state-grid">
+      <div class="stat"><div class="label">Bộ đếm lượt gọi (bền, qua crash)</div><div class="value" id="stat-counter">0 / <span id="stat-cap">6</span></div></div>
+      <div class="stat"><div class="label">Trạng thái máy chủ</div><div class="value" id="stat-server">Đang chạy</div></div>
+    </div>
+    <div class="steps" id="steps"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Tự do bấm thử</h2>
+    <div class="btn-row">
+      <button onclick="UI.claim('A')">Worker A nhận bước kế tiếp</button>
+      <button onclick="UI.claim('B')">Worker B nhận bước kế tiếp</button>
+      <button onclick="UI.send('A')">Worker A gửi provider (bước đang giữ)</button>
+      <button onclick="UI.send('B')">Worker B gửi provider (bước đang giữ)</button>
+      <button class="primary" onclick="UI.respond('A')">Provider trả kết quả cho A — OK</button>
+      <button class="primary" onclick="UI.respond('B')">Provider trả kết quả cho B — OK</button>
+      <button class="danger" onclick="UI.crash()">💥 Crash máy chủ (mất kết nối/restart)</button>
+      <button onclick="UI.reconcile()">Đối chiếu trạng thái sau restart</button>
+      <button onclick="UI.retry('A')">Retry bước lỗi/còn treo (Worker A)</button>
+      <button onclick="UI.raiseCap()">Chủ dự án cấp thêm ngân sách (+4)</button>
+      <button onclick="UI.reset()">↺ Reset về trạng thái đầu</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Kịch bản dẫn dắt</h2>
+    <div class="tabs" id="tabs"></div>
+    <div id="scenario-body"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Nhật ký</h2>
+    <div class="log" id="log"></div>
+  </div>
+
+  <footer>Prototype cho T02 (#64) — không commit vào main; xem SKILL "prototype" (mattpocock-skills) về cách lưu làm primary source.</footer>
+</div>
+
+<script>
+// ============================================================
+// PURE MODULE — không chạm DOM. Đây là phần đáng giữ lại nếu
+// mô hình được chốt; phần HTML/JS còn lại trong file là lớp vỏ
+// dùng để bấm thử, vứt đi sau khi câu hỏi được trả lời.
+// ============================================================
+const TaskRecoveryModel = (() => {
+  function initialState(cap = 6) {
+    return {
+      cap,
+      counter: 0,                 // bền: KHÔNG bị xóa khi crash() — tăng lúc GỬI, không phải lúc lưu
+      serverUp: true,
+      leases: {},                 // bộ nhớ: { stepId: ownerId } — MẤT khi crash()
+      steps: {
+        s1: { id: "s1", status: "pending", result: null },
+        s2: { id: "s2", status: "pending", result: null },
+      },
+      log: [],
+    };
+  }
+
+  function clone(state) {
+    return JSON.parse(JSON.stringify(state));
+  }
+
+  function nextPendingStep(state) {
+    return Object.values(state.steps).find(s => s.status === "pending");
+  }
+
+  function logLine(state, text, kind = "info") {
+    state.log.push({ text, kind });
+    return state;
+  }
+
+  // Worker cố nhận bước kế tiếp còn "pending". Không giữ được nếu đã có owner.
+  function claim(state, workerId) {
+    const s = clone(state);
+    const step = nextPendingStep(s);
+    if (!step) return logLine(s, `Worker ${workerId}: không còn bước "pending" để nhận.`, "warn");
+    if (s.leases[step.id]) return logLine(s, `Worker ${workerId}: bước ${step.id} đã có owner, không nhận được.`, "warn");
+    s.leases[step.id] = workerId;
+    step.status = "in_flight";
+    return logLine(s, `Worker ${workerId} nhận quyền xử lý ${step.id}.`, "ok");
+  }
+
+  // Gửi provider = tăng counter NGAY (trước khi có kết quả), không phải lúc lưu.
+  // Đây là điểm mấu chốt T02.AC03: "lượt đã gửi nhưng chưa lưu vẫn tính vào bộ đếm".
+  function send(state, workerId) {
+    const s = clone(state);
+    const stepId = Object.keys(s.leases).find(id => s.leases[id] === workerId && s.steps[id].status === "in_flight");
+    if (!stepId) return logLine(s, `Worker ${workerId}: không giữ bước nào đang "in_flight" để gửi.`, "warn");
+    if (s.counter >= s.cap) {
+      s.steps[stepId].status = "paused_cap";
+      return logLine(s, `Worker ${workerId}: CHẠM CAP (${s.counter}/${s.cap}) — tạm dừng, không gửi.`, "bad");
+    }
+    s.counter += 1; // <-- tăng ở đây, không phải ở respond()
+    return logLine(s, `Worker ${workerId} gửi provider cho ${stepId}. Bộ đếm = ${s.counter}/${s.cap} (chưa lưu kết quả).`, "ok");
+  }
+
+  // Provider trả OK. Chỉ áp dụng nếu worker vẫn còn là owner của lease (chưa bị crash+reconcile cướp mất)
+  // và bước chưa "done" từ trước (chặn kết quả trùng/đến muộn áp lên bước đã xong).
+  function respond(state, workerId) {
+    const s = clone(state);
+    const stepId = Object.keys(s.leases).find(id => s.leases[id] === workerId);
+    if (!stepId) return logLine(s, `Kết quả cho Worker ${workerId} ĐẾN MUỘN — không còn owner bước nào, bị BỎ QUA (không áp dụng).`, "bad");
+    if (s.steps[stepId].status === "done") return logLine(s, `Kết quả cho Worker ${workerId} trên ${stepId} bị bỏ qua — bước đã "done" từ trước (chặn trùng).`, "bad");
+    s.steps[stepId].status = "done";
+    s.steps[stepId].result = `ok-by-${workerId}`;
+    delete s.leases[stepId];
+    return logLine(s, `Lưu checkpoint: ${stepId} = done (worker ${workerId}).`, "ok");
+  }
+
+  // Crash: mất MỌI lease trong bộ nhớ (worker không còn ai sở hữu gì), nhưng counter và các
+  // bước đã "done" (đã lưu) thì giữ nguyên — đó là phần "bền".
+  function crash(state) {
+    const s = clone(state);
+    s.serverUp = false;
+    s.leases = {};
+    return logLine(s, `💥 Máy chủ crash. Mọi lease (quyền sở hữu tạm) bị xóa khỏi bộ nhớ. Counter=${s.counter} và các bước "done" vẫn còn (đã lưu bền).`, "bad");
+  }
+
+  // Đối chiếu sau restart: bước nào đang "in_flight" nhưng không còn ai sở hữu (lease mất do crash)
+  // bị coi là CHƯA LƯU -> quay lại "pending" để được nhận lại, KHÔNG coi là "done".
+  function reconcile(state) {
+    const s = clone(state);
+    s.serverUp = true;
+    let reverted = 0;
+    for (const step of Object.values(s.steps)) {
+      if (step.status === "in_flight" && !s.leases[step.id]) {
+        step.status = "pending";
+        reverted += 1;
+      }
+    }
+    return logLine(s, `Đối chiếu trạng thái xong. Máy chủ chạy lại. ${reverted} bước "in_flight" mất owner được đưa lại "pending" để nhận lại (không chạy trùng, không coi là xong).`, "ok");
+  }
+
+  // Retry: chỉ đổi status, KHÔNG reset counter, và vẫn phải qua đúng check cap ở send().
+  function retry(state, workerId) {
+    const s = clone(state);
+    const stuck = Object.values(s.steps).find(st => st.status === "paused_cap");
+    if (stuck) {
+      if (s.counter >= s.cap) return logLine(s, `Retry: vẫn chạm cap (${s.counter}/${s.cap}) — còn tạm dừng. Counter KHÔNG bị reset bởi Retry.`, "warn");
+      stuck.status = "pending";
+      return logLine(s, `Retry: cap đã được nâng, bước tạm dừng quay lại "pending" để nhận lại. Counter giữ nguyên = ${s.counter}.`, "ok");
+    }
+    return logLine(s, `Retry: không có bước nào đang tạm dừng/lỗi để thử lại.`, "warn");
+  }
+
+  function raiseCap(state, amount = 4) {
+    const s = clone(state);
+    s.cap += amount;
+    return logLine(s, `Chủ dự án cấp thêm ngân sách: cap mới = ${s.cap} (counter không đổi = ${s.counter}).`, "ok");
+  }
+
+  return { initialState, claim, send, respond, crash, reconcile, retry, raiseCap };
+})();
+
+// ============================================================
+// SHELL — DOM/UI thuần, vứt đi. Gọi vào module ở trên, không
+// bao giờ chiều ngược lại.
+// ============================================================
+let state = TaskRecoveryModel.initialState();
+
+const UI = {
+  claim: (w) => { state = TaskRecoveryModel.claim(state, w); render(); },
+  send: (w) => { state = TaskRecoveryModel.send(state, w); render(); },
+  respond: (w) => { state = TaskRecoveryModel.respond(state, w); render(); },
+  crash: () => { state = TaskRecoveryModel.crash(state); render(); },
+  reconcile: () => { state = TaskRecoveryModel.reconcile(state); render(); },
+  retry: (w) => { state = TaskRecoveryModel.retry(state, w); render(); },
+  raiseCap: () => { state = TaskRecoveryModel.raiseCap(state); render(); },
+  reset: () => { state = TaskRecoveryModel.initialState(); render(); },
+};
+
+function render() {
+  document.getElementById("stat-counter").textContent = state.counter;
+  document.getElementById("stat-cap").textContent = state.cap;
+  document.getElementById("stat-server").textContent = state.serverUp ? "Đang chạy" : "ĐÃ CRASH (mất kết nối/restart)";
+  const stepsEl = document.getElementById("steps");
+  stepsEl.innerHTML = "";
+  for (const step of Object.values(state.steps)) {
+    const owner = state.leases[step.id] || "—";
+    const div = document.createElement("div");
+    div.className = "step";
+    div.innerHTML = `<span>${step.id} — owner hiện tại: ${owner}</span><span class="s-status st-${step.status}">${step.status}</span>`;
+    stepsEl.appendChild(div);
+  }
+  const logEl = document.getElementById("log");
+  logEl.innerHTML = state.log.slice(-20).map(l => `<div class="line ${l.kind}">${l.text}</div>`).join("");
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+// ---- Kịch bản dẫn dắt ----
+const scenarios = [
+  {
+    title: "Luồng bình thường",
+    desc: "Một worker nhận bước, gửi provider, nhận kết quả, lưu xong. Không có gì bất ngờ — đây là cơ sở để so sánh với các ca dưới.",
+    steps: [
+      { label: "Worker A nhận s1", run: () => UI.claim("A") },
+      { label: "Worker A gửi provider", run: () => UI.send("A") },
+      { label: "Provider trả OK cho A", run: () => UI.respond("A") },
+    ],
+  },
+  {
+    title: "Mất kết nối SAU khi gửi, TRƯỚC khi lưu",
+    desc: "Đây là ca hay bị hiểu sai: nhiều người nghĩ 'chưa lưu thì chưa tốn lượt gọi'. Theo T02.AC03, lượt đã gửi vẫn phải tính vào bộ đếm dù sau đó crash trước khi lưu. Xem counter không bị hoàn lại, và bước không bị coi là 'đã xong'.",
+    steps: [
+      { label: "Worker A nhận s1", run: () => UI.claim("A") },
+      { label: "Worker A gửi provider (counter = 1)", run: () => UI.send("A") },
+      { label: "💥 Crash TRƯỚC khi provider trả kết quả", run: () => UI.crash() },
+      { label: "Đối chiếu sau restart — s1 quay lại pending", run: () => UI.reconcile() },
+      { label: "Worker A nhận lại s1", run: () => UI.claim("A") },
+      { label: "Worker A gửi lại (counter = 2, KHÔNG phải 1)", run: () => UI.send("A") },
+      { label: "Provider trả OK — giờ mới lưu xong", run: () => UI.respond("A") },
+    ],
+  },
+  {
+    title: "Hai worker tranh một bước + kết quả đến muộn",
+    desc: "Worker A giữ bước rồi crash. Worker B nhận lại SAU khi đối chiếu. Sau đó kết quả cũ của A (gửi từ trước khi crash) mới về tới — phải bị bỏ qua, không được ghi đè kết quả của B.",
+    steps: [
+      { label: "Worker A nhận s1", run: () => UI.claim("A") },
+      { label: "Worker A gửi provider (counter = 1)", run: () => UI.send("A") },
+      { label: "💥 Crash — lease của A mất", run: () => UI.crash() },
+      { label: "Đối chiếu sau restart — s1 về pending", run: () => UI.reconcile() },
+      { label: "Worker B nhận s1 (A không còn giữ nữa)", run: () => UI.claim("B") },
+      { label: "Worker B gửi provider (counter = 2)", run: () => UI.send("B") },
+      { label: "Provider trả OK cho B — lưu xong", run: () => UI.respond("B") },
+      { label: "Kết quả CŨ của A giờ mới về — phải bị bỏ qua", run: () => UI.respond("A") },
+    ],
+  },
+  {
+    title: "Chạm ngân sách — Retry không reset counter",
+    desc: "Đẩy counter chạm cap (6). Lần gửi tiếp theo bị chặn, không phải lỗi provider. Retry khi chưa được cấp thêm vẫn bị chặn — không tự vượt cap. Chỉ sau khi chủ dự án cấp thêm, Retry mới cho tiếp tục, và counter KHÔNG bị reset về 0.",
+    steps: [
+      { label: "Worker A nhận s1", run: () => UI.claim("A") },
+      { label: "Gửi x6 để chạm cap", run: () => { for (let i = 0; i < 6; i++) UI.send("A"); } },
+      { label: "Gửi lần nữa — bị chặn vì chạm cap", run: () => UI.send("A") },
+      { label: "Retry ngay — vẫn bị chặn (chưa cấp thêm)", run: () => UI.retry("A") },
+      { label: "Chủ dự án cấp thêm ngân sách (+4)", run: () => UI.raiseCap() },
+      { label: "Retry lại — cho tiếp tục, counter vẫn = 6", run: () => UI.retry("A") },
+    ],
+  },
+];
+
+function renderTabs(activeIdx) {
+  const tabsEl = document.getElementById("tabs");
+  tabsEl.innerHTML = scenarios.map((sc, i) =>
+    `<div class="tab ${i === activeIdx ? "active" : ""}" onclick="showScenario(${i})">${sc.title}</div>`
+  ).join("");
+}
+
+let scenarioStepIdx = 0;
+function showScenario(idx) {
+  UI.reset();
+  scenarioStepIdx = 0;
+  renderTabs(idx);
+  const sc = scenarios[idx];
+  const body = document.getElementById("scenario-body");
+  function renderWalk() {
+    body.innerHTML = `
+      <div class="scenario-desc">${sc.desc}</div>
+      <div class="walk-steps">
+        ${sc.steps.map((st, i) => `
+          <div class="walk-step ${i < scenarioStepIdx ? "done" : ""}">
+            <span class="n">${i + 1}</span>
+            <button ${i !== scenarioStepIdx ? "disabled" : ""} onclick="runWalkStep(${idx}, ${i})">${st.label}</button>
+          </div>
+        `).join("")}
+      </div>`;
+  }
+  window.runWalkStep = (sIdx, stepIdx) => {
+    scenarios[sIdx].steps[stepIdx].run();
+    scenarioStepIdx = stepIdx + 1;
+    render();
+    renderWalk();
+  };
+  renderWalk();
+}
+
+renderTabs(-1);
+document.getElementById("scenario-body").innerHTML = '<div class="scenario-desc">Chọn một kịch bản ở trên để chạy từng bước, hoặc dùng các nút "Tự do bấm thử" phía trên.</div>';
+render();
+</script>
+</body>
+</html>

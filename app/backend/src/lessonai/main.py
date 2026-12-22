@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from lessonai.api.routes import (
     web, system, curriculum, presentation, lesson_plan, exports,
     slides, chat, ingest, validation, geometry, visuals, quality, math_spec,
+    providers,
 )
 
 
@@ -81,7 +82,8 @@ def create_app() -> FastAPI:
     if assets.exists():
         app.mount("/assets", StaticFiles(directory=str(assets)), name="assets")
     for routes in (web, system, curriculum, presentation, lesson_plan, exports,
-                   slides, chat, ingest, validation, geometry, visuals, quality, math_spec):
+                   slides, chat, ingest, validation, geometry, visuals, quality, math_spec,
+                   providers):
         app.include_router(routes.router)
     return app
 

@@ -18,7 +18,6 @@ def api(tmp_path, monkeypatch):
     monkeypatch.setenv("LESSONAI_CONFIG_DIR", str(tmp_path / "signing-config"))
     monkeypatch.setenv("GEMINI_API_KEY", "")
     monkeypatch.setenv("GROQ_API_KEY", "")
-    monkeypatch.setenv("OPENROUTER_API_KEY", "")
     with TestClient(create_app()) as client:
         assert client.post("/api/v1/session").status_code == 200
         yield client
@@ -229,7 +228,9 @@ def test_workbench_lesson_plan_from_outline_and_dual_package_zip(api):
         res = api.post("/api/v1/workbench/lesson-plan", json=req)
     assert res.status_code == 200, res.text
     assert mock_gen.call_count == 1
-    assert mock_gen.call_args.kwargs["single_attempt"] is True
+    # Không chọn model trong Cài đặt: tuyến dựng mặc định có thử lại và model dự phòng (ADR 0014).
+    assert mock_gen.call_args.kwargs["task_type"] == "content_build"
+    assert "single_attempt" not in mock_gen.call_args.kwargs
 
     # Missing outline item in generated plan -> rejected with 503 invalid_ai_output
     broken_plan = copy.deepcopy(valid_plan) if "copy" in globals() else json.loads(json.dumps(valid_plan))

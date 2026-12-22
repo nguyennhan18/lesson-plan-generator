@@ -66,5 +66,5 @@ Cập nhật 2026-11-14: local đạt 15 tests trên hai suite. Corpus tổng h�
 Test tự dựng fixture/manifest trong mã và ghi các tệp CLI vào thư mục tạm của pytest. Không phụ thuộc fixture mẫu hoặc corpus cục bộ chưa được theo dõi; kiểm tra kho approval thật chỉ thực hiện so hash nếu tệp có mặt. Chạy bằng:
 
 ```sh
-GEMINI_API_KEY= GROQ_API_KEY= OPENROUTER_API_KEY= app/backend/venv/bin/python -m pytest -c app/backend/pyproject.toml app/backend/tests/test_retrieval_fixture.py
+GEMINI_API_KEY= GROQ_API_KEY= app/backend/venv/bin/python -m pytest -c app/backend/pyproject.toml app/backend/tests/test_retrieval_fixture.py
 ```

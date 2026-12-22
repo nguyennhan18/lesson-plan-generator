@@ -1,0 +1,38 @@
+---
+status: accepted
+confirmed: 2026-11-29
+---
+
+# Làm giàu nội dung giữa Dàn ý đã duyệt và sản phẩm cuối (tạm thời chưa kiểm chứng)
+
+Từ Dàn ý đã duyệt, Bộ slide và Kế hoạch bài dạy của Bàn làm việc đi qua một bước làm giàu nằm bên trong cùng một lần bấm "Tạo bài giảng", không thêm cổng duyệt nào cho giáo viên:
+
+1. **Lập Dàn ý** — Groq `openai/gpt-oss-120b`. Giáo viên duyệt, đây vẫn là cổng duy nhất.
+2. **Làm giàu nội dung** — một lượt Gemini `gemini-3.1-flash-lite` (`GEMINI_DEEPEN_MODEL`, `task_type="content_deepen"`, `services/generation/content_deepen.py`). Với các Mục có `kind` thuộc `ONLY_DEEPEN_KINDS` (chỉ "Kiến thức trọng tâm"), model viết tối đa 3 ý lý thuyết bổ sung mỗi Mục vào `EnrichedOutline.items[].new_points` (`schemas/enriched_outline.py`). Code giữ nguyên mọi ý gốc, nối thêm ý mới của đúng các Mục đã gửi, loại ý trùng ý đã có hoặc vượt giới hạn, cắt ý dài quá `MAX_NEW_POINT_CHARS`. Đầu ra lệch tập Mục đã gửi là `ValueError` (`invalid_ai_output`). Gemini quá tải thoáng qua (503/504) thì tự thử lại một lần sau 4 giây trên cùng model, rồi chuyển sang `GEMINI_DEEPEN_FALLBACK_MODEL` (`gemini-4-hydrogen`); chỉ khi cả hai đều lỗi mới dừng bài (ADR 0001). Mỗi lượt gọi Gemini được tối đa `GEMINI_CALL_TIMEOUT_SEC` = 45 giây trong thời hạn tổng `GENERATION_DEADLINE_SEC` = 90 giây. Ghi nhận thật 2026-11-29: (1) một lần `503 high demand` từng chặn cả bài vì bước này khi đó chỉ gọi một lần, một tuyến; (2) 503 là Google cắt bớt tải theo từng model, không phải quota — cùng key cùng phút `gemini-3.1-flash-lite` 4/4 thành công trong khi `gemini-3.8-flash` 0/12, nên `gemini-3.8-flash` không được dùng làm dự phòng; (3) `gemini-4-hydrogen` có lượt thành công sau ~37 giây, giới hạn 20 giây cũ tự hủy những lượt đó. Đánh đổi: `gemini-3.1-flash-lite` không suy luận nên ý mới có thể nông hơn ý do `gemini-4-hydrogen` viết, và giáo viên có thể chờ tới 90 giây cho bước này.
+3. **Dựng Bộ slide / Kế hoạch bài dạy** — Gemini `gemini-4-hydrogen` (`GEMINI_BUILD_MODEL`, `task_type="content_build"`, tham số gọi từ `build_call_options()`), nhận Dàn ý đã làm giàu. Cùng cơ chế với bước 2: 503/504 thì thử lại một lần sau 4 giây, rồi chuyển sang `GEMINI_BUILD_FALLBACK_MODEL` (`gemini-3.1-flash-lite`). Giáo viên tự chọn model trong Cài đặt thì gọi đúng model đó một lần (`single_attempt=True`), không tự đổi sang model khác. Lý do (đo thật 2026-11-29): trước đây bước này chỉ gọi một lần, một model, nên trong ba lượt demo liên tiếp nó hỏng vì quá 45 giây, vì 503 và vì hết hạn mức, dù bước 2 đã xong.
+
+**Hạn mức theo ngày.** Bản miễn phí của `gemini-4-hydrogen` chỉ có 20 lượt/ngày cho mỗi model (lỗi 429 có `quotaId` `GenerateRequestsPerDayPerProjectPerModel-FreeTier`, mở lại lúc nửa đêm giờ Thái Bình Dương, khoảng 15:00 giờ Việt Nam). Vì vậy hydrogen được dành cho bước dựng, là bước ảnh hưởng chất lượng nhiều nhất, còn bước làm giàu chạy flash-lite trước. Gateway phân biệt 429 hết hạn mức ngày với 429 quá tốc độ theo phút: hết hạn mức ngày thì không chờ thử lại mà bỏ qua model đó tới lúc Google báo mở lại (`retryDelay`, không có thì 1 giờ) và đi thẳng sang model dự phòng. Khi mọi model của tác vụ đều hết hạn mức ngày, giáo viên nhận lỗi `generation_quota_exhausted` kèm giờ mở lại. Nếu chỉ một model hết hạn mức còn model kia quá tải thì vẫn là `generation_unavailable`, vì thử lại sớm có thể được. Khi một bước chạy bằng model dự phòng, server ghi cảnh báo vào logger `lessonai.llm`. Phản hồi Bộ slide (`/api/v1/workbench/slides` và `/slides/item`) có trường `built_with` = `{provider, model, fallback}` cho biết model đã dựng bài; `fallback` là `true` khi model chính lỗi và bài do model dự phòng dựng, để giáo viên biết cần soát kỹ hơn (model dự phòng nhẹ hơn). Kế hoạch bài dạy đã có thông tin tương tự trong `plan.generation_metadata` (provider, model), nhưng chưa có cờ `fallback`. Giao diện chưa hiển thị `built_with` (chủ dự án duyệt thêm trường vào `api_contract.json` ngày 2026-11-29).
+
+**Ý mới ở bước 2 hiện chưa có nguồn và chưa qua module kiểm chứng nào.** Đây là bản nháp AI do model viết từ kiến thức huấn luyện sẵn, mang rủi ro bịa hoặc lệch công thức/định lý (ví dụ trả lời nhầm định lý Viète thay cho Pytago) — rủi ro mà bản có nguồn từng được thiết kế để chặn. Chủ dự án chấp nhận trạng thái này tạm thời (2026-11-29) để tiếp tục xây luồng, và sẽ thay bằng các module Python kiểm chứng. Giáo viên phải tự kiểm tra nội dung.
+
+## Vì sao gỡ Google Search (thay thế phiên bản 2026-11-28)
+
+Phiên bản trước tìm nguồn web bằng Grounding with Google Search theo từng Mục rồi chỉ cho model chọn các tuyên bố đã có nguồn (`grounding_supports`). Nó đã bị gỡ vì không chạy được trên free-tier: `429 RESOURCE_EXHAUSTED` lặp lại ngay cả với một lượt gọi đơn lẻ, đổi model, thêm backoff, thu hẹp phạm vi tra cứu hay gọi tuần tự đều không khắc phục (đo thật ngày 2026-11-28; các thảo luận công khai của Google AI Studio cũng báo hạn mức Grounding của Gemini 3.x ở free-tier bằng 0 hoặc rất thấp và tính riêng khỏi hạn mức sinh văn bản). Cơ chế và trường `web_sources` của ADR 0013 bị gỡ cùng lúc (xem ADR 0013).
+
+## Hướng thay thế đang chờ (chưa làm)
+
+Kiểm chứng bằng máy thay cho trích dẫn web, theo tinh thần ADR 0008 (`services/math/math_spec.py`):
+
+- Mở rộng `math_spec` với các `kind` mới trong cùng khuôn "SymPy tính lại, so khớp, `verified`/`failed`/`unverified`": khảo sát hàm số mở rộng (giới hạn, tích phân, bất phương trình), vectơ và Oxyz (vuông góc, song song, khoảng cách, giao điểm), tổ hợp và xác suất trên mô hình đã hình thức hóa. Mở rộng loại phép toán an toàn hơn mở rộng bậc hay số tham số (bị chặn bởi `ExpressionBudget` và thời gian của worker `spawn`).
+- Giới hạn không vượt qua được bằng cách thêm `kind`: máy chỉ kiểm được biểu thức đại số đã hình thức hóa, không kiểm được phát biểu bằng lời (định nghĩa, định lý) và không kiểm được việc model dịch đề bài sang mô hình có đúng ý đề hay không. Phần này cần bảng tham chiếu nhỏ do giáo viên duyệt một lần, không phải RAG lớn.
+
+## Quan hệ với các ADR khác
+
+- **ADR 0002:** giữ nguyên tinh thần. Không có văn bản trung gian nào hiện ra, không thêm cổng duyệt; dữ liệu vẫn chảy một chiều từ Dàn ý. Đổi ở chỗ mỗi sản phẩm tốn thêm một lượt gọi Gemini nội bộ.
+- **ADR 0010:** bước 2 (`gemini-3.1-flash-lite`) và bước 3 (`gemini-4-hydrogen`) dùng hai model khác nhau, đúng luật "khác Model giữa 2 Vai trò liên tiếp". Ngoại lệ dùng chung hydrogen (quyết định 2026-11-28) chấm dứt ngày 2026-11-29. Hai bước chỉ trùng model khi một bước phải dùng model dự phòng; khi đó bước dựng không "nhìn khác" được lỗi bước làm giàu vừa mắc.
+- **ADR 0001:** lỗi ở bước 2 hoặc 3 trả lỗi phân loại (`classify_generation_error`), Dàn ý đã duyệt không đổi. Exception thật (loại, thông điệp, traceback) được ghi ở server qua logger `lessonai.content_deepen` và `lessonai.llm`; giáo viên chỉ thấy thông báo tiếng Việt. Khung lỗi `{code, message, request_id}` không đổi; chỉ thêm giá trị `code` mới `generation_quota_exhausted`.
+
+## Consequences
+
+- Bộ slide và Kế hoạch bài dạy cần `GEMINI_API_KEY` còn hạn mức; thiếu khóa, hay cả hai model của một bước cùng hết hạn mức, thì không tạo được bài. Trong trường hợp xấu nhất (cả hai bước đều phải thử lại và chuyển model), giáo viên chờ tới khoảng 3 phút. Mỗi lần tạo tốn thêm một lượt Gemini cho bước 2 (bỏ qua khi Dàn ý không có Mục kiến thức trọng tâm); sinh lại slide của một Mục tốn thêm một lượt tương tự.
+- Bộ slide, Kế hoạch bài dạy và Dàn ý không còn trả `web_sources`; `app/backend/tests/fixtures/api_contract.json` đã bỏ 4 trường đó và schema `WebSourceRef` (chủ dự án duyệt 2026-11-29). Bốn chuỗi sinh cũ (`outline.py`, `workbench_outline.py`, `lesson_plan.py`, `slides.py`) không còn tìm nguồn ngoài hay nhúng khối "[NGHIÊN CỨU NGUỒN NGOÀI]" vào prompt.
