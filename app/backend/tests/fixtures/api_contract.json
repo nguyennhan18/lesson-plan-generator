@@ -2637,7 +2637,9 @@
               "outline",
               "content_deepen",
               "content_build",
-              "chat"
+              "chat",
+              "self_study_outline",
+              "self_study_scenes"
             ],
             "title": "Task"
           },

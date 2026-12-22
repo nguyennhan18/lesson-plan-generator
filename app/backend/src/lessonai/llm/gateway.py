@@ -58,6 +58,12 @@ _GEMINI_STEP_ROUTES: Dict[str, tuple[str, str]] = {
     "content_deepen": (GEMINI_DEEPEN_MODEL, GEMINI_DEEPEN_FALLBACK_MODEL),
     "content_build": (GEMINI_BUILD_MODEL, GEMINI_BUILD_FALLBACK_MODEL),
 }
+# Hai bước của luồng tự học (Dàn ý tự học, Cảnh) có task riêng: Groq trước, vì `openai/gpt-oss-120b` là model miễn phí
+# duy nhất đã trả Cảnh hợp lệ (đo 2026-12-03, 2,6–5,4 s mỗi lượt); rồi gemini-3.1-flash-lite làm dự phòng: không suy
+# luận nên nhanh, và không tiêu hạn mức 20 lượt/ngày của gemini-4-hydrogen mà bước dựng của Bàn làm việc cần.
+# `text_routes` của Tự học giữ đúng hai tuyến đầu và ghim từng lượt vào một tuyến (`pin_strict`).
+SELF_STUDY_TASKS = ("self_study_outline", "self_study_scenes")
+SELF_STUDY_GEMINI_FALLBACK_MODEL = "gemini-3.1-flash-lite"
 # Model Gemini có suy luận trả lời thành công sau tới ~37 giây trong cùng phép đo; giới hạn 20 giây cũ tự
 # hủy cả lượt đang trả lời. Thời hạn tổng đủ cho một lần thử lại hoặc một tuyến dự phòng sau lượt chậm.
 GEMINI_CALL_TIMEOUT_SEC = 45
@@ -290,9 +296,9 @@ class LLMGateway:
         waits = [until - now for until in self._exhausted_until.values() if until > now]
         return min(waits) if waits else None
 
-    # Chỉ 4 task này có thể có Assignment (ADR 0015 mục 3); các task_type khác (lesson_plan, slide,
+    # Chỉ các task này có thể có Assignment (ADR 0015 mục 3, thêm hai task tự học khi gộp vào main); các task_type khác (lesson_plan, slide,
     # math_code, ...) luôn dùng bảng cứng bên dưới, không đọc provider_settings.json.
-    _ASSIGNABLE_TASKS = ("outline", "content_deepen", "content_build", "chat")
+    _ASSIGNABLE_TASKS = ("outline", "content_deepen", "content_build", "chat", *SELF_STUDY_TASKS)
     # Preset có dispatch thật trong generate_structured (nhánh google/groq ở dưới). Một Assignment
     # trỏ tới preset khác (ví dụ "openai") không được coi là route khả dụng — route đó sẽ bị bỏ qua
     # thay vì tạo một ProviderRoute không nhánh nào xử lý được (im lặng không làm gì tới hết deadline).
@@ -380,6 +386,14 @@ class LLMGateway:
             if self.gemini_key:
                 for m in google_models[:2]:
                     routes.append(ProviderRoute("google", m, api_key=self.gemini_key))
+
+        elif task_type in SELF_STUDY_TASKS:
+            # Tự học: Groq trước, Gemini không suy luận làm dự phòng (xem SELF_STUDY_TASKS).
+            if self.groq_key:
+                for m in groq_models[:1]:
+                    routes.append(ProviderRoute("groq", m, "https://api.groq.com/openai/v1", self.groq_key))
+            if self.gemini_key and not self._unavailable(f"google:{SELF_STUDY_GEMINI_FALLBACK_MODEL}"):
+                routes.append(ProviderRoute("google", SELF_STUDY_GEMINI_FALLBACK_MODEL, api_key=self.gemini_key))
 
         elif task_type in _GEMINI_STEP_ROUTES:
             # Làm giàu nội dung và dựng Bộ slide/Kế hoạch bài dạy (ADR 0014): chỉ Gemini; model chính đứng đầu,

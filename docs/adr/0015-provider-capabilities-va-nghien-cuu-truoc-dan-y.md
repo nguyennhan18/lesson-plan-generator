@@ -76,3 +76,14 @@ Ràng buộc:
 - `api_contract.json` thêm field mới theo bảng API ở tài liệu kế hoạch mục 5 — mỗi thay đổi cần diff kiểm tra riêng, không regenerate rồi chấp nhận toàn bộ.
 - Đợt P1 (nền) theo thiết kế này vượt ngưỡng 15 file của AGENTS.md mục 3.5; chủ dự án đã xác nhận phạm vi này ngày 2026-12-03. **Sửa 2026-12-03:** không có issue GitHub theo dõi việc này — `#62` là một đặc tả khác hoàn toàn (MVP tự học Toán, xem `project-management/phases/`), bị ghi nhầm vào đây lúc tạo ADR; cần tạo issue riêng nếu muốn theo dõi provider-expansion trên GitHub.
 - Nghiên cứu web (P2) thêm tối đa một lượt gọi mạng mỗi lần tạo Dàn ý khi bật; tắt thì không đổi hành vi so với hiện tại.
+
+## Phụ lục 2026-12-22: hai task của luồng tự học
+
+Khi gộp dòng Tự học (`feature/self-study-demo-mvp`) vào main, hai bước gọi LLM của nó không còn mượn task của Bàn làm việc. Trước đó Dàn ý tự học gọi `outline` và Cảnh gọi `content_build`; sau khi gộp, `content_build` đi theo bước Gemini của ADR 0014 (`gemini-4-hydrogen` trước), nên Cảnh sẽ âm thầm tiêu hạn mức 20 lượt/ngày mà bước dựng Bàn làm việc cần.
+
+Quyết định (chủ dự án duyệt trong chat ngày 2026-12-22, đề xuất D1):
+- Hai task mới `self_study_outline` và `self_study_scenes` (`SELF_STUDY_TASKS` trong `llm/gateway.py`). Bảng cứng: Groq `openai/gpt-oss-120b` trước, vì đây là model miễn phí duy nhất đã trả Cảnh hợp lệ (đo 2026-12-03); rồi `gemini-3.1-flash-lite` làm dự phòng, vì không suy luận nên nhanh và không chạm hạn mức của hydrogen.
+- Hai task này thêm vào danh sách gán được (`_ASSIGNABLE_TASKS`, `TaskName`, bảng task của UI Cài đặt), nên `api_contract.json` đổi đúng một chỗ: enum `Assignment.task`.
+- `text_routes` của Tự học vẫn giữ hai tuyến đầu và ghim mỗi lượt vào một tuyến (`pin_strict`). Gateway hợp nhất không còn OpenRouter.
+
+Chưa đo: `gpt-oss-120b` cho bước Dàn ý (trước khi gộp, Dàn ý chạy `qwen/qwen3.8-27b`), và `gemini-3.1-flash-lite` cho Cảnh.

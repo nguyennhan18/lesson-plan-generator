@@ -29,7 +29,7 @@ class ProviderCatalogResponse(BaseModel):
 # "-" (sk-proj-..., AIza...), which this pattern does not allow.
 _ENV_VAR_NAME = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 
-TaskName = Literal["outline", "content_deepen", "content_build", "chat"]
+TaskName = Literal["outline", "content_deepen", "content_build", "chat", "self_study_outline", "self_study_scenes"]
 
 
 class ConnectionInput(BaseModel):

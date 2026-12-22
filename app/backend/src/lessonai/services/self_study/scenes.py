@@ -275,7 +275,7 @@ class SceneExecutor(Executor):
         self.gateway = gateway or llm_gateway
 
     def routes(self, step):
-        return text_routes(self.gateway, "content_build")
+        return text_routes(self.gateway, "self_study_scenes")
 
     def run(self, step, route):
         refuse_image_route(route)
@@ -291,7 +291,7 @@ class SceneExecutor(Executor):
         prompt = json.dumps(request, ensure_ascii=False)
         try:
             draft = ScenesDraft.model_validate(self.gateway.generate_structured(
-                prompt=prompt, system_prompt=SYSTEM_PROMPT + (SOURCE_RULE if facts else ""), response_schema=ScenesDraft, task_type="content_build",
+                prompt=prompt, system_prompt=SYSTEM_PROMPT + (SOURCE_RULE if facts else ""), response_schema=ScenesDraft, task_type="self_study_scenes",
                 model_provider=route.provider, model_id=route.model, single_attempt=True, pin_strict=True,
                 prompt_name="self_study_scenes", prompt_version=SCENE_PROMPT_VERSION,
             ))

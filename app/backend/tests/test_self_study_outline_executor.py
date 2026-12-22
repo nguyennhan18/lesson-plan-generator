@@ -31,7 +31,7 @@ class SpyGateway:
         self.error = error
 
     def get_active_routes(self, task_type):
-        assert task_type == "outline"
+        assert task_type == "self_study_outline"
         return [SimpleNamespace(provider_id=p, model_name=m) for p, m in self.routes]
 
     def generate_structured(self, **kwargs):
@@ -59,7 +59,7 @@ def test_run_pins_the_route_makes_a_single_text_only_call_and_returns_outline_it
     gateway = SpyGateway()
     output = OutlineExecutor(gateway).run(STEP, Route("google", "gemini-text-a"))
     (call,) = gateway.calls
-    assert (call["task_type"], call["single_attempt"], call["model_provider"], call["model_id"]) == ("outline", True, "google", "gemini-text-a")
+    assert (call["task_type"], call["single_attempt"], call["model_provider"], call["model_id"]) == ("self_study_outline", True, "google", "gemini-text-a")
     assert not {"tools", "response_modalities", "image"} & set(call)
     assert call["pin_strict"] is True
     assert "kiểm tra nền tảng" in call["prompt"].lower() or "foundation" in call["prompt"].lower()
@@ -175,7 +175,7 @@ def test_a_pinned_model_that_cannot_be_used_is_refused_instead_of_answered_by_an
     gateway._dead_models = {"google:da-chet"}
     monkeypatch.setattr(gateway, "get_active_routes", lambda task: [ProviderRoute("google", "model-khac", api_key="k")])
     with pytest.raises(ValueError, match="model đã chọn không dùng được"):
-        gateway.generate_structured(prompt="p", system_prompt="s", response_schema=dict, task_type="outline",
+        gateway.generate_structured(prompt="p", system_prompt="s", response_schema=dict, task_type="self_study_outline",
                                     model_provider="google", model_id="da-chet", single_attempt=True, pin_strict=True)
 
 

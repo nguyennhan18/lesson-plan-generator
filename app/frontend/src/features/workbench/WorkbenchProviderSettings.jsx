@@ -6,6 +6,8 @@ const TASKS = [
   { id: 'content_deepen', label: 'Mở rộng nội dung' },
   { id: 'content_build', label: 'Dựng nội dung (Slide/KHBD)' },
   { id: 'chat', label: 'Trợ giảng AI' },
+  { id: 'self_study_outline', label: 'Dàn ý tự học' },
+  { id: 'self_study_scenes', label: 'Cảnh tự học' },
 ];
 const DISPATCHABLE_PRESETS = new Set(['google', 'groq']);
 

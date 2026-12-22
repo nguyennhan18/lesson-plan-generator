@@ -59,7 +59,7 @@ def test_an_enabled_assignment_is_used_instead_of_the_hardcoded_table(isolated_c
     assert routes[0].base_url == "https://api.groq.com/openai/v1"
 
 
-def test_assignment_only_applies_to_the_four_assignable_tasks(isolated_config, monkeypatch):
+def test_assignment_only_applies_to_the_assignable_tasks(isolated_config, monkeypatch):
     monkeypatch.setenv("MY_GROQ_KEY", "configured-key")
     save([connection()], [assignment(task="chat")])
     gateway = LLMGateway()
@@ -107,3 +107,33 @@ def test_a_dead_model_marked_during_the_run_is_excluded_from_assigned_routes(iso
     gateway = LLMGateway()
     gateway._dead_models.add("groq:llama-x")
     assert gateway.get_active_routes("chat") == []
+
+
+# ---------------------------------------------------------------- the two self-study tasks (merge into main, D1)
+
+def test_self_study_tasks_route_groq_first_then_a_non_thinking_gemini(isolated_config, monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "groq-key")
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-key")
+    gateway = LLMGateway()
+    for task in ("self_study_outline", "self_study_scenes"):
+        assert [(r.provider_id, r.model_name) for r in gateway.get_active_routes(task)] == [
+            ("groq", "openai/gpt-oss-120b"), ("google", "gemini-3.1-flash-lite")]
+
+
+def test_self_study_tasks_never_reach_the_build_model_of_the_workbench(isolated_config, monkeypatch):
+    # gemini-4-hydrogen has 20 requests/day on the free tier and the Bàn làm việc build step needs them.
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-key")
+    gateway = LLMGateway()
+    for task in ("self_study_outline", "self_study_scenes"):
+        assert [(r.provider_id, r.model_name) for r in gateway.get_active_routes(task)] == [("google", "gemini-3.1-flash-lite")]
+
+
+def test_self_study_tasks_can_be_assigned_like_the_other_tasks(isolated_config, monkeypatch):
+    monkeypatch.setenv("MY_GROQ_KEY", "configured-key")
+    save([connection()], [assignment(task="self_study_scenes")])
+    gateway = LLMGateway()
+    assert [(r.provider_id, r.model_name) for r in gateway.get_active_routes("self_study_scenes")] == [("groq", "llama-x")]
+    # The assignment of one self-study task does not leak into the other one.
+    monkeypatch.setenv("GROQ_API_KEY", "legacy-key")
+    assert [(r.provider_id, r.model_name) for r in gateway.get_active_routes("self_study_outline")] == [
+        ("groq", "openai/gpt-oss-120b")]

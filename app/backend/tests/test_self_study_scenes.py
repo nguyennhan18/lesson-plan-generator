@@ -36,7 +36,7 @@ class Spy:
         self.routes = routes or [("google", "gemini-text-a"), ("groq", "llama-b")]
 
     def get_active_routes(self, task_type):
-        assert task_type == "content_build"
+        assert task_type == "self_study_scenes"
         return [SimpleNamespace(provider_id=p, model_name=m) for p, m in self.routes]
 
     def generate_structured(self, **kwargs):
@@ -116,11 +116,11 @@ def test_one_bad_scene_does_not_block_the_independent_ones():
     assert out.payload[1]["problems"]
 
 
-def test_one_gateway_call_pins_the_route_uses_the_build_task_and_has_no_tools():
+def test_one_gateway_call_pins_the_route_uses_the_self_study_scenes_task_and_has_no_tools():
     spy = Spy()
     SceneExecutor(spy).run(step(), ROUTE)
     (call,) = spy.calls
-    assert (call["task_type"], call["single_attempt"], call["model_provider"], call["model_id"]) == ("content_build", True, "google", "gemini-text-a")
+    assert (call["task_type"], call["single_attempt"], call["model_provider"], call["model_id"]) == ("self_study_scenes", True, "google", "gemini-text-a")
     assert not {"tools", "response_modalities", "image"} & set(call)
     assert "Quy tắc dây chuyền" in call["prompt"]
 
