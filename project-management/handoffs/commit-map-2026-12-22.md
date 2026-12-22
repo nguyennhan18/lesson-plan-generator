@@ -55,3 +55,34 @@ Commit trước `c0b865c` (gồm `origin/feature/self-study-mvp` = `b7f5d54`) gi
 | `42c661c` | `ab4aef5` |  | test(e2e): ca FF1.2 đọc «Lịch sử trả lời» đã dàn công thức, như các ca khác sau 9b577ad |
 | `33dea97` | `6c6e78f` |  | test(demo): diễn tập demo mở Cảnh có câu x^4 trước khi đọc nhãn máy, theo #98 |
 | `ebe305a` | `c30f132` |  | docs: ghi gộp demo Tự học và Lời giảng lên self-study-mvp, kết quả chạy Groq thật; AGENTS §10 theo bố cục Học mới |
+
+## Phần 2: `feature/provider-expansion` và nhánh tích hợp (cùng ngày)
+
+Sau khi nhánh tích hợp đã đẩy, chủ dự án yêu cầu bỏ dòng `Co-Authored-By` khỏi 11 commit của `feature/provider-expansion` và force-push. Lời của 18 commit
+từ `b6d13ea` tới `364499e` được viết lại bằng `git commit-tree` (cây tệp, tác giả, người commit và thời điểm giữ nguyên); ba commit đầu của `feature/tich-hop-main`
+được dựng lại trên đó với cùng cây tệp. Tài liệu thiết kế, `reports/t01-t02-probe-2026-12-03/` (bằng chứng, không sửa) và PROGRESS vẫn trích mã cũ
+(`56eb91f`, `7bb1e90`, `e7a8905`): tra mã mới ở bảng dưới. Lịch sử cũ còn ở nhánh cục bộ `backup/provider-expansion-truoc-go-trailer`; không đẩy nhánh này.
+
+| Mã cũ | Mã mới | Ghi chú | Tiêu đề |
+|---|---|---|---|
+| `b6d13ea` | `c5b7350` | bỏ trailer | feat(llm): nghiên cứu nguồn ngoài có kiểm chứng + loại OpenRouter, cố định model Gemini/Groq |
+| `65425d8` | `062dd1b` |  | feat(frontend): chuyển Bàn làm việc sang hệ thiết kế studio và thêm thanh tiến trình 4 bước |
+| `aeffbf0` | `20e5cb4` |  | feat(llm): thay Google Search grounding bằng bước làm giàu Gemini, thêm dự phòng và hạn mức ngày |
+| `56eb91f` | `88a1818` |  | feat(frontend): màn mở đầu Bàn làm việc với banner, ô soạn kiểu trò chuyện và thẻ gợi ý |
+| `69f0366` | `877facb` | bỏ trailer | fix(llm): ghi mã HTTP thật của lỗi LLM vào log gateway |
+| `8b06093` | `b70cff5` | bỏ trailer | docs(adr): ADR 0015 + kế hoạch mở rộng provider và nghiên cứu web |
+| `d65e045` | `cf1cc74` | bỏ trailer | feat(providers): catalog 44 preset metadata (P1 slice 1, ADR 0015) |
+| `cfa88f7` | `0751520` | bỏ trailer | feat(llm): phân loại lỗi provider + chính sách retry dùng chung (P1 slice 2, ADR 0015) |
+| `0776555` | `f0472ea` | bỏ trailer | refactor(llm): tách adapter Gemini khỏi gateway.py, không đổi hành vi (P1 slice 3, ADR 0015) |
+| `00d9eb0` | `35d2d5d` | bỏ trailer | feat(llm): adapter OpenAI Chat, contract-tested (P1 slice 4, ADR 0015) |
+| `8337971` | `b1726e9` | bỏ trailer | feat(providers): Connection/Assignment config, atomic + revision (P1 slice 5, ADR 0015) |
+| `9152f71` | `1cef6c0` | bỏ trailer | docs: sửa trích dẫn sai issue #62 trong ADR 0015/AGENTS.md |
+| `1ab378c` | `6218801` | bỏ trailer | feat(llm): nối Assignment vào get_active_routes cho google/groq (P1 slice 6, ADR 0015) |
+| `7bb1e90` | `be42ac3` | bỏ trailer | feat(frontend): UI Cài đặt nhà cung cấp/model (P1 slice 7, ADR 0015) |
+| `e7a8905` | `746b3e5` |  | docs(probe): bằng chứng kiểm chứng công nghệ T01/T02 (#63, #64) |
+| `216e4d6` | `ba07a31` |  | docs(probe): bổ sung bằng chứng T01/T02 (#63, #64) |
+| `8b0d729` | `6c2dc7e` |  | docs(glossary): thống nhất thuật ngữ cho định hướng tự học |
+| `364499e` | `ea7075e` |  | docs(readme): giới thiệu định hướng tự học Toán 12 |
+| `9cc0892` | `eeb3cdd` |  | Merge branch 'feature/provider-expansion' into feature/tich-hop-main |
+| `8230795` | `7329cda` |  | Merge branch 'feature/self-study-demo-mvp' into feature/tich-hop-main |
+| `aec6ee5` | `423499f` |  | feat(llm): task riêng cho Dàn ý tự học và Cảnh, Groq trước, Gemini không suy luận dự phòng (D1) |
