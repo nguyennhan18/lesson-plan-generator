@@ -1,6 +1,6 @@
 # AGENTS.md — AI Agent Working Handbook (`LessonAI-5512`)
 
-> **Baseline:** branch `main`, code baseline `5bec533` merged into `main`, updated 2026-11-26 (after the whole Bàn làm việc series `#36–#59` and Cổng toán `#20–#24` landed on `main`).
+> **Baseline:** branch `main`, code baseline `e185895`, updated 2026-12-22 (PR #100 merged the provider-expansion and self-study lines). Only the parts that merge touched were updated; the handbook has not been re-reviewed as a whole against this baseline **[VERIFY]**.
 > Anything marked **[VERIFY]** was carried over without being re-checked against the repo. Verify it before relying on it, and fix this file in the same PR when it is wrong.
 > Run `git rev-parse --short HEAD` at the start of every session. The baseline identifies the code reviewed for this handbook. If HEAD differs, check the diff against the baseline, trust the current code, and report the drift.
 
