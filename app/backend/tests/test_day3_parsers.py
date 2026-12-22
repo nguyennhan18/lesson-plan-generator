@@ -187,6 +187,45 @@ def test_parse_pptx_with_office_math_integration(tmp_path):
     assert any(r"\frac{1}{2}" in p for p in result["slides"][0]["paragraphs"])
 
 
+def test_workbench_ingest_keeps_exponents_and_indices_of_docx_and_pptx_runs():
+    """W10 (B1), a deliberate change of the Workbench import: `x` + superscript `2` used to come out as `x2`. Now `x$^{2}$`, read from the run's own
+    vertAlign (DOCX) or baseline (PPTX); nothing else in the text changes."""
+    from io import BytesIO
+    from docx import Document
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    document = Document()
+    paragraph = document.add_paragraph("Cho y = x")
+    paragraph.add_run("2").font.superscript = True
+    paragraph.add_run(" + a")
+    paragraph.add_run("1").font.subscript = True
+    document.add_paragraph("Đoạn thường không đổi.")
+    docx_file = BytesIO()
+    document.save(docx_file)
+
+    presentation = Presentation()
+    slide = presentation.slides.add_slide(presentation.slide_layouts[5])
+    slide.shapes.title.text = "Diện tích"
+    text = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(6), Inches(1)).text_frame.paragraphs[0]
+    for content, baseline in (("Diện tích S = a", None), ("2", "30000"), (", u", None), ("n", "-25000")):
+        run = text.add_run()
+        run.text = content
+        if baseline:
+            run.font._rPr.set("baseline", baseline)
+    pptx_file = BytesIO()
+    presentation.save(pptx_file)
+
+    docx_reply = client.post("/api/v1/ingest/parse-document", files={"file": ("mu.docx", docx_file.getvalue(), "application/octet-stream")})
+    assert docx_reply.status_code == 200, docx_reply.text
+    assert docx_reply.json()["paragraphs"] == ["Cho y = x$^{2}$ + a$_{1}$", "Đoạn thường không đổi."]
+    assert "x$^{2}$ + a$_{1}$" in docx_reply.json()["raw_text"]
+
+    pptx_reply = client.post("/api/v1/ingest/parse-document", files={"file": ("mu.pptx", pptx_file.getvalue(), "application/octet-stream")})
+    assert pptx_reply.status_code == 200, pptx_reply.text
+    assert pptx_reply.json()["slides"][0]["paragraphs"] == ["Diện tích S = a$^{2}$, u$_{n}$"]
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v", "-s"])
 

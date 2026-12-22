@@ -154,7 +154,8 @@ def classify_generation_error(error: BaseException, target: str) -> Dict[str, st
 
     # Bước 1: Kiểm tra ValidationError hoặc JSONDecodeError trên toàn chuỗi trước tiên
     for exc in chain:
-        if isinstance(exc, json.JSONDecodeError):
+        # Groq's own JSON check rejected what the model wrote (HTTP 400): the model's malformed output, not an outage.
+        if isinstance(exc, json.JSONDecodeError) or "json_validate_failed" in str(exc):
             return {
                 "code": "invalid_ai_output",
                 "message": f"Đầu ra AI không đúng định dạng JSON khi tạo {target}. Bản soạn được giữ nguyên; cần thử lại hoặc điều chỉnh dàn ý.",
@@ -173,13 +174,17 @@ def classify_generation_error(error: BaseException, target: str) -> Dict[str, st
         "api_key_invalid",
         "invalid api key",
         "permission_denied",
-        "401",
-        "403",
         "unauthorized",
     )
+
+    def auth_status(exc):
+        # 401/403 as a status, never as digits inside a message (a 429 token count such as "Used 7401" is not a bad key)
+        status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+        return status in (401, 403) or re.match(r"\s*(?:error code:\s*)?(401|403)\b", str(exc), re.IGNORECASE) is not None
+
     for exc in chain:
         msg_lower = str(exc).lower()
-        if any(marker in msg_lower for marker in config_markers):
+        if auth_status(exc) or any(marker in msg_lower for marker in config_markers):
             return {
                 "code": "llm_configuration_error",
                 "message": f"Lỗi cấu hình hoặc schema kết nối AI khi tạo {target}. Bản soạn được giữ nguyên; hãy kiểm tra khóa API và cấu hình model.",
@@ -411,6 +416,7 @@ class LLMGateway:
         model_id: Optional[str] = None,
         *,
         single_attempt: bool = False,
+        pin_strict: bool = False,
         role_name: Optional[str] = None,
         prompt_name: Optional[str] = None,
         prompt_version: Optional[str] = None,
@@ -440,6 +446,9 @@ class LLMGateway:
                 routes = [ProviderRoute(provider, model_id, api_key=key)] + [
                     route for route in routes if route.model_name != model_id
                 ]
+        if pin_strict and model_id and (not routes or routes[0].model_name != model_id):
+            # The caller (self-study) records and vets exactly this model: never answer with another one.
+            raise ValueError("Không tìm thấy tuyến LLM khả dụng: model đã chọn không dùng được (thiếu khóa hoặc đã bị loại).")
         if not routes and (retry_after := self._quota_retry_after()) is not None:
             raise DailyQuotaExhaustedError(f"Mọi model của tác vụ '{task_type}' đều đã hết hạn mức ngày.", retry_after)
         if not routes:

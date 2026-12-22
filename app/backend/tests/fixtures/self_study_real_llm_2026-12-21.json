@@ -1,0 +1,110 @@
+{
+  "provenance": "Phản hồi thật của Groq free tier (openai/gpt-oss-120b), ghi ngày 2026-12-21 bằng SceneExecutor và gateway của sản phẩm, prompt Cảnh self-study-scenes-v3 (có lời giảng narration), trên worktree feature/self-study-demo (HEAD ab071af cộng thay đổi chưa commit). Dàn ý gửi kèm là Dàn ý đã ghi ngày 2026-12-03 (groq/openai/gpt-oss-120b#1). Không có khóa, mã tổ chức hay dữ liệu người dùng. Dùng cho demo replay bộ «loi-giang-2026-12-21» và kiểm hồi quy offline; CI không gọi LLM thật.",
+  "responses": [
+    {
+      "model": "groq/openai/gpt-oss-120b",
+      "call": "v3-1",
+      "step": "scenes",
+      "prompt_version": "self-study-scenes-v3",
+      "item": "Kiểm tra nền tảng",
+      "mode": "build",
+      "expect": "valid_draft_v3",
+      "expect_statuses": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "expect_narrated": [
+        6,
+        6
+      ],
+      "usage": {
+        "input": 3220,
+        "output": 1583,
+        "total": 4803
+      },
+      "latency_s": 3.42,
+      "raw": "{\"scenes\":[{\"title\":\"Đồ thị hàm số bậc nhất\",\"stage\":\"visual\",\"blocks\":[{\"kind\":\"visual\",\"visual\":{\"kind\":\"graph\",\"data\":{\"expression\":\"2*x+1\",\"domain\":\"\"}},\"narration\":\"Em nhìn vào đồ thị, ta thấy đường thẳng tăng đều, hệ số góc chính là đạo hàm của hàm số.\"}]},{\"title\":\"Công thức đạo hàm hàm bậc nhất\",\"stage\":\"definition\",\"blocks\":[{\"kind\":\"formula\",\"latex\":\"\\\\frac{d}{dx}(ax+b)=a\",\"narration\":\"Đối với hàm dạng $ax+b$, đạo hàm luôn bằng hằng số $a$, vì $b$ là hằng số nên đạo hàm bằng $0$.\"}]},{\"title\":\"Ví dụ có hướng dẫn\",\"stage\":\"example\",\"blocks\":[{\"kind\":\"worked_example\",\"problem\":\"Tính đạo hàm của hàm số $f(x)=3x-4$.\",\"steps\":[\"Áp dụng công thức $\\\\frac{d}{dx}(ax+b)=a$.\",\"Với $a=3$, $b=-4$, suy ra $f'(x)=3$.\",\"Kết quả: $f'(x)=3$.\"],\"narration\":\"Em áp dụng công thức vừa học, chỉ cần lấy hệ số $a$ là đáp án.\"}]},{\"title\":\"Luyện tập cơ bản\",\"stage\":\"practice\",\"blocks\":[{\"kind\":\"question\",\"question\":{\"question_kind\":\"single_choice\",\"prompt\":\"Đạo hàm của hàm số $y=5x+2$ là\",\"conditions\":[],\"hints\":[\"Sử dụng công thức $\\\\frac{d}{dx}(ax+b)=a$.\",\"Xác định hệ số $a$ trong biểu thức.\"],\"solution_steps\":[\"$y' = 5$.\"],\"options\":[{\"option_id\":\"a\",\"text\":\"$2$\"},{\"option_id\":\"b\",\"text\":\"$5$\",\"claim\":{\"function\":{\"variable\":\"x\",\"parameters\":[],\"expression\":\"5*x+2\"},\"kind\":\"derivative\",\"expression\":\"5\"}},{\"option_id\":\"c\",\"text\":\"$7$\"},{\"option_id\":\"d\",\"text\":\"$0$\"}],\"answer_option_id\":\"b\"},\"narration\":\"Em đọc đề, nhận ra hàm số là dạng $ax+b$, rồi lấy hệ số $a$ để so sánh với các đáp án.\"}]},{\"title\":\"Vận dụng: Nhận dạng hàm lũy thừa và giới hạn\",\"stage\":\"application\",\"blocks\":[{\"kind\":\"text\",\"text\":\"Hàm lũy thừa có dạng $y=x^n$ với $n$ là số thực. Khi $n$ dương, hàm tăng; khi $n$ âm, hàm giảm và có tiệm cận trục tung. Giới hạn cơ bản: $lim_{x\\\\to 0}x^n=0$ nếu $n>0$.\",\"narration\":\"Em nhớ rằng khi $x$ tiến về $0$, mọi lũy thừa dương của $x$ đều tiến về $0$.\"},{\"kind\":\"question\",\"question\":{\"question_kind\":\"self_check\",\"prompt\":\"Giới hạn $lim_{x\\\\to 0} x^2$ bằng\",\"conditions\":[],\"hints\":[\"Thay $x$ bằng các giá trị rất nhỏ, ví dụ $0.1$, $0.01$...\"],\"solution_steps\":[\"$0.1^2=0.01$, $0.01^2=0.0001$, ... các giá trị tiến về $0$.\",\"Vì $x^2$ là lũy thừa bậc 2 >0, nên giới hạn bằng $0$.\"] ,\"options\":null,\"answer_option_id\":null},\"narration\":\"Em thử tính giá trị $x$ gần $0$, nhận ra kết quả ngày càng nhỏ, suy ra giới hạn là $0$.\"}]}]}"
+    },
+    {
+      "model": "groq/openai/gpt-oss-120b",
+      "call": "v3-2",
+      "step": "scenes",
+      "prompt_version": "self-study-scenes-v3",
+      "item": "Đạo hàm của hàm số lũy thừa",
+      "mode": "build",
+      "expect": "valid_draft_v3",
+      "expect_statuses": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "needs_review"
+      ],
+      "expect_narrated": [
+        10,
+        10
+      ],
+      "usage": {
+        "input": 3301,
+        "output": 2034,
+        "total": 5335
+      },
+      "latency_s": 4.0,
+      "raw": "{\"scenes\":[{\"title\":\"Trực quan: Đồ thị hàm lũy thừa và đạo hàm\",\"stage\":\"visual\",\"blocks\":[{\"kind\":\"visual\",\"visual\":{\"kind\":\"graph\",\"data\":{\"expression\":\"x^3-3*x\",\"domain\":\"\"}},\"narration\":\"Em nhìn vào đồ thị hàm $y=x^3-3x$, thấy đường cong uốn cong và có các điểm mà độ dốc thay đổi. Đồ thị sẽ giúp em hình dung đạo hàm là độ dốc tại mỗi điểm.\"}]},{\"title\":\"Công thức đạo hàm hàm lũy thừa\",\"stage\":\"definition\",\"blocks\":[{\"kind\":\"formula\",\"latex\":\"\\\\frac{d}{dx}x^{n}=n x^{n-1}\",\"narration\":\"Đây là công thức cơ bản cho mọi số nguyên $n$, giúp em nhanh chóng tính đạo hàm của các hàm lũy thừa.\"},{\"kind\":\"formula\",\"latex\":\"\\\\frac{d}{dx}(a x^{n})=a n x^{n-1}\",\"narration\":\"Nếu hàm có hệ số $a$, chỉ cần nhân hệ số $a$ vào kết quả của công thức trên.\"}]},{\"title\":\"Ví dụ có hướng dẫn\",\"stage\":\"example\",\"blocks\":[{\"kind\":\"worked_example\",\"problem\":\"Tính đạo hàm của hàm số $y = 5x^{4}$\",\"steps\":[\"Áp dụng công thức \\\\frac{d}{dx}x^{n}=n x^{n-1} với $n=4$.\",\"Ta có $\\\\frac{d}{dx}x^{4}=4x^{3}$.\",\"Nhân với hệ số $5$ được $y' = 5\\\\cdot 4x^{3}=20x^{3}$.\"] ,\"narration\":\"Em thực hiện từng bước: lấy công thức, thay $n$, rồi nhân hệ số. Kết quả là $y'=20x^{3}$.\"}]},{\"title\":\"Luyện tập cơ bản\",\"stage\":\"practice\",\"blocks\":[{\"kind\":\"question\",\"question\":{\"question_kind\":\"single_choice\",\"prompt\":\"Đạo hàm của hàm số $y = x^{3}-3x$ là\",\"conditions\":[],\"hints\":[\"Áp dụng quy tắc lũy thừa cho từng hạng tử.\"],\"solution_steps\":[\"y' = 3x^{2}-3.\"],\"options\":[{\"option_id\":\"a\",\"text\":\"$3x^{2}+3$\"},{\"option_id\":\"b\",\"text\":\"$3x^{2}-3$\",\"claim\":{\"function\":{\"variable\":\"x\",\"parameters\":[],\"expression\":\"x^3-3x\"},\"kind\":\"derivative\",\"expression\":\"3*x^2-3\"}},{\"option_id\":\"c\",\"text\":\"$x^{2}-3$\"},{\"option_id\":\"d\",\"text\":\"$3x-3$\"}],\"answer_option_id\":\"b\"},\"narration\":\"Em hãy xét từng hạng tử của hàm, rồi áp dụng công thức đạo hàm lũy thừa. Đừng quên dấu hiệu của hằng số.\"}]},{\"title\":\"Vận dụng: Tìm điểm cực trị\",\"stage\":\"application\",\"blocks\":[{\"kind\":\"text\",\"text\":\"Để tìm các điểm cực trị của hàm $f(x)=x^{3}-3x$, ta đặt đạo hàm bằng $0$ và xét dấu của đạo hàm quanh các nghiệm.\",\"narration\":\"Em sẽ dùng đạo hàm vừa tính ở câu trước để xác định các giá trị $x$ làm cho $f'(x)=0$, rồi kiểm tra dấu để quyết định cực đại hay cực tiểu.\"},{\"kind\":\"formula\",\"latex\":\"f'(x)=3x^{2}-3=0\",\"narration\":\"Giải phương trình $3x^{2}-3=0$ cho ta $x=\\\\pm 1$.\"},{\"kind\":\"question\",\"question\":{\"question_kind\":\"self_check\",\"prompt\":\"Sau khi tìm $x=\\\\pm1$, hàm $f(x)$ có cực đại tại $x=\\\\,?\\\\,$ và cực tiểu tại $x=\\\\,?\\\\,$.\",\"hints\":[\"Kiểm tra dấu của $f'(x)$ ở các khoảng $(-\\\\infty,-1)$, $(-1,1)$, $(1,\\\\infty)$.\",\"Nếu $f'$ đổi từ dương sang âm thì là cực đại, ngược lại là cực tiểu.\"],\"solution_steps\":[\"Với $x<-1$, $f'(x)>0$; $-1<x<1$, $f'(x)<0$; $x>1$, $f'(x)>0$.\",\"Do đó $f$ giảm sau $x=-1$ nên $x=-1$ là cực đại, và $x=1$ là cực tiểu.\"],\"answer_option_id\":null},\"narration\":\"Em hãy điền vào chỗ trống dựa trên dấu của đạo hàm ở các khoảng.\"}]},{\"title\":\"Nâng cao: Đạo hàm của hàm hợp lũy thừa\",\"stage\":\"advanced\",\"blocks\":[{\"kind\":\"formula\",\"latex\":\"\\\\frac{d}{dx}[g(x)]^{n}=n\\\\, [g(x)]^{n-1}\\\\, g'(x)\",\"narration\":\"Khi hàm có dạng lũy thừa của một hàm $g(x)$, ta áp dụng quy tắc chuỗi: nhân đạo hàm của $g(x)$.\"},{\"kind\":\"question\",\"question\":{\"question_kind\":\"single_choice\",\"prompt\":\"Nếu $h(x)=[2x^{2}+1]^{3}$, thì $h'(x)$ bằng\",\"conditions\":[],\"hints\":[\"Áp dụng công thức trên với $n=3$ và $g(x)=2x^{2}+1$.\"],\"solution_steps\":[\"h'(x)=3[2x^{2}+1]^{2}\\\\cdot (4x).\",\"=> h'(x)=12x[2x^{2}+1]^{2}.\"],\"options\":[{\"option_id\":\"a\",\"text\":\"$12x[2x^{2}+1]^{2}$\",\"claim\":{\"function\":{\"variable\":\"x\",\"parameters\":[],\"expression\":\"[2x^{2}+1]^{3}\"},\"kind\":\"derivative\",\"expression\":\"12*x*(2*x^2+1)^2\"}},{\"option_id\":\"b\",\"text\":\"$6x[2x^{2}+1]^{2}$\"},{\"option_id\":\"c\",\"text\":\"$12[2x^{2}+1]^{2}$\"},{\"option_id\":\"d\",\"text\":\"$3[2x^{2}+1]^{2}$\"}],\"answer_option_id\":\"a\"},\"narration\":\"Em áp dụng quy tắc chuỗi, nhớ nhân đạo hàm của bên trong $2x^{2}+1$ là $4x$.\"}]}]}"
+    },
+    {
+      "model": "groq/openai/gpt-oss-120b",
+      "call": "v3-3",
+      "step": "scenes",
+      "prompt_version": "self-study-scenes-v3",
+      "item": "Đạo hàm của hàm số lũy thừa",
+      "mode": "regenerate",
+      "expect": "valid_draft_v3",
+      "expect_statuses": [
+        "blocked"
+      ],
+      "expect_narrated": [
+        4,
+        4
+      ],
+      "usage": {
+        "input": 3304,
+        "output": 1769,
+        "total": 5073
+      },
+      "latency_s": 3.13,
+      "raw": "{\"scenes\":[{\"title\":\"Đạo hàm của hàm số lũy thừa\",\"stage\":\"definition\",\"blocks\":[{\"kind\":\"visual\",\"visual\":{\"kind\":\"graph\",\"data\":{\"expression\":\"x^3-3*x\",\"domain\":\"\"}},\"narration\":\"Em xem đồ thị hàm số $y = x^3-3x$, thấy các điểm cực trị khi đạo hàm bằng 0.\"},{\"kind\":\"formula\",\"latex\":\"\\\\\\\\frac{d}{dx}x^{n}=n x^{n-1}\",\"conditions\":[\"$n\\\\\\\\in\\\\\\\\mathbb{Z}$\"],\"claim\":{\"function\":{\"variable\":\"x\",\"parameters\":[],\"expression\":\"x^{n}\"},\"kind\":\"derivative\",\"expression\":\"n*x^{n-1}\"},\"narration\":\"Đây là công thức cơ bản để tính đạo hàm của hàm lũy thừa, nhớ áp dụng cho mọi $n$ nguyên.\"},{\"kind\":\"worked_example\",\"problem\":\"Tính đạo hàm của hàm số $y = x^{4} - 5x^{2} + 3$.\",\"steps\":[\"Áp dụng công thức $\\\\\\\\frac{d}{dx}x^{n}=n x^{n-1}$ cho từng hạng tử.\",\"Đạo hàm của $x^{4}$ là $4x^{3}$, của $-5x^{2}$ là $-10x$, của $3$ là $0$.\",\"Vậy $y' = 4x^{3} - 10x$.\"],\"narration\":\"Em thực hiện từng hạng tử một, dùng công thức đã học, rồi ghép lại.\"},{\"kind\":\"question\",\"question\":{\"question_kind\":\"single_choice\",\"prompt\":\"Đạo hàm của hàm số $y = x^{3} - 3x$ là\",\"conditions\":[],\"hints\":[\"Áp dụng công thức $\\\\\\\\frac{d}{dx}x^{n}=n x^{n-1}$ cho từng số hạng.\"],\"solution_steps\":[\"y' = 3x^{2} - 3.\"],\"options\":[{\"option_id\":\"a\",\"text\":\"$3x^{2}+3$\"},{\"option_id\":\"b\",\"text\":\"$3x^{2}-3$\",\"claim\":{\"function\":{\"variable\":\"x\",\"parameters\":[],\"expression\":\"x^{3}-3x\"},\"kind\":\"derivative\",\"expression\":\"3*x^{2}-3\"}},{\"option_id\":\"c\",\"text\":\"$x^{2}-3$\"},{\"option_id\":\"d\",\"text\":\"$3x-3$\"}],\"answer_option_id\":\"b\"},\"narration\":\"Em hãy nhớ đạo hàm từng số hạng, rồi so sánh với các đáp án.\"}]}]}"
+    },
+    {
+      "model": "groq/openai/gpt-oss-120b",
+      "call": "v3-4",
+      "step": "scenes",
+      "prompt_version": "self-study-scenes-v3",
+      "item": "Cực trị của hàm số bậc ba",
+      "mode": "build",
+      "expect": "valid_draft_v3",
+      "expect_statuses": [
+        "blocked",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "expect_narrated": [
+        9,
+        9
+      ],
+      "usage": {
+        "input": 3276,
+        "output": 3007,
+        "total": 6283
+      },
+      "latency_s": 4.75,
+      "raw": "{\"scenes\":[{\"title\":\"Trực quan: Đồ thị hàm bậc ba tổng quát\",\"stage\":\"visual\",\"blocks\":[{\"kind\":\"visual\",\"visual\":{\"kind\":\"graph\",\"data\":{\"expression\":\"a*x^3+b*x^2+c*x+d\",\"domain\":\"\"}},\"narration\":\"Em nhìn vào đồ thị này, ta thấy hình dạng chữ S đặc trưng của hàm bậc ba, các điểm cực trị sẽ xuất hiện ở nơi độ dốc đổi dấu.\"}]},{\"title\":\"Định nghĩa và công thức\",\"stage\":\"definition\",\"blocks\":[{\"kind\":\"text\",\"text\":\"Cực trị của hàm số xảy ra khi đạo hàm bằng 0 và đạo hàm bậc hai khác 0, để đảm bảo điểm đó không phải điểm yên ngựa.\",\"narration\":\"Như vậy, để tìm cực trị, ta cần xét f'(x)=0 và kiểm tra dấu f''(x).\"},{\"kind\":\"formula\",\"latex\":\"f'(x)=3ax^{2}+2bx+c\",\"narration\":\"Đạo hàm bậc nhất của $f(x)=ax^{3}+bx^{2}+cx+d$ cho ta biểu thức này.\"},{\"kind\":\"formula\",\"latex\":\"f''(x)=6ax+2b\",\"narration\":\"Đạo hàm bậc hai giúp xác định tính lồi lõm quanh các nghiệm của $f'(x)=0$.\"}]},{\"title\":\"Ví dụ có hướng dẫn\",\"stage\":\"example\",\"blocks\":[{\"kind\":\"worked_example\",\"problem\":\"Tìm các điểm cực trị của hàm số $f(x)=2x^{3}-3x^{2}-12x+5$.\",\"steps\":[\"Tính đạo hàm: $f'(x)=6x^{2}-6x-12$.\",\"Giải $f'(x)=0$: $6x^{2}-6x-12=0 \\\\Rightarrow x^{2}-x-2=0 \\\\Rightarrow (x-2)(x+1)=0$, suy ra $x=2$ hoặc $x=-1$.\",\"Tính đạo hàm bậc hai: $f''(x)=12x-6$.\",\"Thay $x=2$ vào $f''$: $f''(2)=24-6=18>0$, nên $x=2$ là điểm cực tiểu.\",\"Thay $x=-1$ vào $f''$: $f''(-1)=-12-6=-18<0$, nên $x=-1$ là điểm cực đại.\",\"Tính giá trị hàm tại các điểm: $f(2)=2·8-3·4-12·2+5=16-12-24+5=-15$, $f(-1)=2·(-1)-3·1+12+5=2-3+12+5=16$.\",\"Kết luận: Cực đại tại $(-1,16)$, cực tiểu tại $(2,-15)$.\"] ,\"narration\":\"Em làm theo các bước này sẽ tìm được vị trí và giá trị của các cực trị.\"}]},{\"title\":\"Luyện tập cơ bản\",\"stage\":\"practice\",\"blocks\":[{\"kind\":\"question\",\"question\":{\"question_kind\":\"single_choice\",\"prompt\":\"Đạo hàm của hàm số $f(x)= -x^{3}+4x^{2}+x-6$ là\",\"conditions\":[],\"hints\":[\"Áp dụng quy tắc đạo hàm lũy thừa cho từng hạng tử.\"],\"solution_steps\":[\"$f'(x)= -3x^{2}+8x+1$.\"],\"options\":[{\"option_id\":\"a\",\"text\":\"$-3x^{2}+8x+1$\",\"claim\":{\"function\":{\"variable\":\"x\",\"parameters\":[],\"expression\":\"-x^3+4x^2+x-6\"},\"kind\":\"derivative\",\"expression\":\"-3*x^2+8*x+1\"}},{\"option_id\":\"b\",\"text\":\"$-3x^{2}+8x-1$\"},{\"option_id\":\"c\",\"text\":\"$3x^{2}+8x+1$\"},{\"option_id\":\"d\",\"text\":\"$-3x^{2}+4x+1$\"}],\"answer_option_id\":\"a\"},\"narration\":\"Hãy nhớ đạo hàm của $x^{n}$ là $n x^{n-1}$, rồi cộng lại.\"}]},{\"title\":\"Vận dụng vào bài toán\",\"stage\":\"application\",\"blocks\":[{\"kind\":\"visual\",\"visual\":{\"kind\":\"graph\",\"data\":{\"expression\":\"2*x^3-3*x^2-12*x+5\",\"domain\":\"\"}},\"narration\":\"Đồ thị này hiển thị các điểm cực trị đã tìm ở ví dụ: cực đại tại $x=-1$, cực tiểu tại $x=2$.\"},{\"kind\":\"text\",\"text\":\"Khi bài toán yêu cầu tìm giá trị lớn nhất/nhỏ nhất của hàm trên một khoảng, ta chỉ cần xét các cực trị nằm trong khoảng và các đầu mút của khoảng đó.\",\"narration\":\"Em xét các nghiệm $x=-1,2$ và so sánh với các đầu mút của khoảng cần xét.\"},{\"kind\":\"question\",\"question\":{\"question_kind\":\"self_check\",\"prompt\":\"Xác định xem hàm $f(x)=2x^{3}-3x^{2}-12x+5$ có cực trị nào nằm trong khoảng $[-2,0]$ hay không.\",\"conditions\":[],\"hints\":[\"Tìm nghiệm của $f'(x)=0$ rồi kiểm tra xem chúng có thuộc khoảng đã cho không.\"],\"solution_steps\":[\"$f'(x)=6x^{2}-6x-12=6(x^{2}-x-2)=6(x-2)(x+1)$.\",\"Nghiệm $x=-1$ và $x=2$.\",\"Trong khoảng $[-2,0]$ chỉ có $x=-1$ thuộc, nên hàm có một cực trị (cực đại) tại $x=-1$.\"]},\"narration\":\"Em xét các nghiệm và vị trí chúng so với khoảng $[-2,0]$ để đưa ra kết luận.\"}]}]}"
+    }
+  ]
+}

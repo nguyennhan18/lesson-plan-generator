@@ -882,7 +882,7 @@ function Notice({ notice, actions }) {
   );
 }
 
-export default function Workbench({ session, actions }) {
+export default function Workbench({ session, actions, onOpenSelfStudy }) {
   const { lesson, notice } = session;
   const [modalOpen, setModalOpen] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -1395,6 +1395,7 @@ export default function Workbench({ session, actions }) {
                 }}
                 showLogo={false}
                 renderTitle={title => <MathText text={title || UNTITLED} />}
+                onOpenSelfStudy={onOpenSelfStudy}
               />
             )}
         </aside>

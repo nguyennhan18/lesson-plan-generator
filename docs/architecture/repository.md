@@ -25,7 +25,7 @@ luật nào ràng buộc. Trạng thái tính năng nằm ở
 | Đồ thị/BBT/3D vẽ sai | `services/visuals/` (`graph_generator`, `geometry_scene`, `workbench_visuals`) |
 | Công thức ra ảnh sai hoặc lỗi render | `services/visuals/latex_render.py` |
 | Cổng toán trả `unverified` ngoài mong đợi | `services/math/math_worker.py`, hợp đồng ở `services/math/math_spec.py` |
-| Tác vụ toán treo hoặc bị kill | `services/jobs.py` (tiến trình `spawn` có trần tài nguyên) |
+| Tác vụ toán treo hoặc bị kill, hoặc mỗi lượt Cổng toán chậm (≈ 0,36 s) | `services/jobs.py` (một tiến trình mỗi lượt, có hạn và trần tài nguyên; `spawn` mặc định, `LESSONAI_JOB_START=forkserver` cho `math.*`) |
 | Tải tệp Office lên bị từ chối | `services/uploads.py` + `core/ingress.py` (trần 16 MiB) |
 | DOCX/PPTX/ZIP xuất ra sai | `exporters/` |
 | Nhập công thức từ DOCX/PPTX bị mất | `parsers/office_math.py` |
@@ -66,7 +66,7 @@ nên để thành việc riêng. Không thêm dòng mới vào đó mà chưa đ
 | `services/visuals/` | Dựng hình: `graph_generator`, `latex_render`, `geometry_scene` (khối đa diện + Oxyz), `workbench_visuals`, `rendering`. |
 | `services/math/` | Cổng toán: `math_expression` (AST có ngân sách, không bao giờ `eval`), `math_worker` (chứng minh SymPy trong tiến trình con), `math_spec` (hợp đồng `POST /api/v1/math-spec/verify`). |
 | `services/assistant/` | Trợ giảng AI: `copilot`, `workbench_assistant`. Chỉ đề xuất, giáo viên quyết định. |
-| `services/` (đứng riêng) | `jobs.py` chạy worker `spawn`; `uploads.py` giới hạn tài nguyên khi đọc tệp tải lên; `analytics.py` phân tích bảng điểm. |
+| `services/` (đứng riêng) | `jobs.py` chạy mỗi tác vụ trong một tiến trình riêng, có hạn (`spawn`; tùy chọn `forkserver` đã nạp sẵn SymPy, chỉ cho `math.*`); `uploads.py` giới hạn tài nguyên khi đọc tệp tải lên; `analytics.py` phân tích bảng điểm. |
 | `llm/` | `gateway.py` định tuyến Gemini/Groq; `tracing.py` phát span Langfuse v5. |
 | `rag/` | `curriculum_registry`, `retriever`, `content_units`, `context_builder`. Đang tạm ngừng trong luồng tạo bài. |
 | `prompts/` | `lesson_plan`, `roles`, `slides`, `validation`. |
@@ -158,8 +158,9 @@ thêm cờ pytest bằng `PYTEST_ARGS`. Bốn ca retriever cần corpus thật m
 E2E và benchmark không có target Makefile — xem mục Common Commands của
 [`AGENTS.md`](../../AGENTS.md).
 
-[CI](../../.github/workflows/ci.yml) chạy lint rồi backend trên Python 3.13, và
-test frontend rồi build trên Node 26.
+[CI](../../.github/workflows/ci.yml) có ba job: `backend` (lint, test trên Python 3.13,
+rồi báo cáo AC8 và đo bộ nhớ worker), `frontend` (test rồi build trên Node 26) và `e2e`
+(Playwright trên backend thật với provider giả; job tự cài LibreOffice và Chromium).
 
 ## Chặn tạm còn hiệu lực
 

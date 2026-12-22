@@ -1,3 +1,5 @@
+from xml.sax.saxutils import escape
+
 from lxml import etree
 import pytest
 from lessonai.parsers.office_math import omml_to_latex
@@ -167,3 +169,66 @@ def test_omml_unicode_alphanumerics_normalization():
 def test_omml_empty_raises_value_error():
     with pytest.raises(ValueError, match='Công thức rỗng'):
         omml_to_latex(etree.fromstring(f'<m:oMath xmlns:m="{NS}"/>'))
+
+
+# ---------------------------------------------------------------- W10 (B1): superscript and subscript runs outside OMML
+
+W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+A = 'http://schemas.openxmlformats.org/drawingml/2006/main'
+
+
+def docx_paragraph(*runs):
+    """A <w:p> of runs given as (text, vertAlign or None), the way Word writes x² typed with Ctrl+Shift+=."""
+    body = ''.join(
+        f'<w:r>{f"<w:rPr><w:vertAlign w:val=\"{align}\"/></w:rPr>" if align else ""}<w:t xml:space="preserve">{escape(text)}</w:t></w:r>'
+        for text, align in runs)
+    return etree.fromstring(f'<w:p xmlns:w="{W}">{body}</w:p>')
+
+
+def test_a_docx_superscript_run_keeps_its_exponent():
+    from lessonai.parsers.office_math import extract_docx_paragraph_text
+    assert extract_docx_paragraph_text(docx_paragraph(('y = x', None), ('2', 'superscript'), (' + 1', None))) == 'y = x$^{2}$ + 1'
+
+
+def test_a_docx_subscript_run_keeps_its_index():
+    from lessonai.parsers.office_math import extract_docx_paragraph_text
+    assert extract_docx_paragraph_text(docx_paragraph(('u', None), ('1', 'subscript'), (' = 3', None))) == 'u$_{1}$ = 3'
+
+
+def test_adjacent_docx_runs_of_one_script_are_one_group_and_a_switch_starts_a_new_one():
+    from lessonai.parsers.office_math import extract_docx_paragraph_text
+    split = docx_paragraph(('10', None), ('-', 'superscript'), ('3', 'superscript'), (' và a', None), ('n', 'subscript'), ('+1', 'subscript'), ('2', 'superscript'))
+    # one stretch of raised/lowered text is one $...$ (two in a row would read as the display marker $$); `{}` keeps sub then sup side by side, as Word shows them
+    assert extract_docx_paragraph_text(split) == '10$^{-3}$ và a$_{n+1}{}^{2}$'
+
+
+def test_empty_or_blank_script_runs_add_no_formula_and_spaces_stay_outside_the_group():
+    from lessonai.parsers.office_math import extract_docx_paragraph_text
+    assert extract_docx_paragraph_text(docx_paragraph(('x', None), ('', 'superscript'), (' + 1', None))) == 'x + 1'
+    assert extract_docx_paragraph_text(docx_paragraph(('a', None), (' ', 'superscript'), ('b', None))) == 'a b'
+    assert extract_docx_paragraph_text(docx_paragraph(('x', None), (' 2 ', 'superscript'), ('y', None))) == 'x $^{2}$ y'
+
+
+def test_latex_special_characters_inside_a_script_are_escaped_not_read_as_markup():
+    from lessonai.parsers.office_math import extract_docx_paragraph_text
+    text = extract_docx_paragraph_text(docx_paragraph(('e', None), ('{a}_b^c%#&~\\$2', 'superscript')))
+    # KaTeX renders this group as exactly the glyphs { a } _ b ^ c % # & ~ \ $ 2 (checked with the app's katex)
+    assert text == r'e$^{\{a\}\_b\char94{}c\%\#\&\char126{}\backslash{}\char36{}2}$'
+    assert text.count('$') == 2  # the only dollars are the two around the span: a `\$` would be a third one to a $...$ scanner such as MathText
+
+
+def pptx_paragraph(*runs):
+    """An <a:p> of runs given as (text, baseline or None); PowerPoint writes superscript as baseline="30000" and subscript as "-25000"."""
+    body = ''.join(f'<a:r><a:rPr lang="vi-VN"{f" baseline=\"{base}\"" if base is not None else ""}/><a:t>{escape(text)}</a:t></a:r>' for text, base in runs)
+    return etree.fromstring(f'<a:p xmlns:a="{A}">{body}</a:p>')
+
+
+def test_pptx_runs_keep_superscript_and_subscript_from_their_baseline():
+    from lessonai.parsers.office_math import extract_pptx_paragraph_text
+    paragraph = pptx_paragraph(('S = x', None), ('2', 30000), (' + a', None), ('n', -25000), ('1', 8000), (' và b', None), ('0', 0))
+    assert extract_pptx_paragraph_text(paragraph) == 'S = x$^{2}$ + a$_{n}{}^{1}$ và b0'
+
+
+def test_a_strict_ooxml_percentage_baseline_is_read_the_same_way():
+    from lessonai.parsers.office_math import extract_pptx_paragraph_text
+    assert extract_pptx_paragraph_text(pptx_paragraph(('x', None), ('3', '30%'), (' y', None), ('k', '-25%'))) == 'x$^{3}$ y$_{k}$'

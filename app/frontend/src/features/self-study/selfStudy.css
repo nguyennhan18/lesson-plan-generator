@@ -1,0 +1,370 @@
+/* Soạn Dàn ý tự học (T04 #66). Reuses the Bàn làm việc tokens and buttons through the .wb root class. */
+.ss { overflow: auto; }
+.ss-main { width: min(860px, 100%); margin: 0 auto; padding: 24px 16px 64px; display: flex; flex-direction: column; gap: 20px; }
+.ss-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--ink); }
+.ss-bar h1 { margin: 0 auto 0 0; font-size: 16px; font-weight: 600; }
+.ss-status { color: var(--pencil); font-size: 13px; }
+.ss-status--bad { color: var(--ink); font-weight: 600; }
+.ss-form { display: grid; gap: 12px; }
+.ss-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--pencil); }
+.ss-field input, .ss-field textarea { font: 400 14px/1.5 var(--font-tool); color: var(--ink); background: var(--paper); border: 1px solid var(--ink); padding: 6px 8px; }
+.ss-field input:disabled, .ss-field textarea:disabled { background: var(--grid-paper); border-color: var(--rule); }
+.ss-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ss-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.ss-item { border: 1px solid var(--ink); padding: 12px; display: grid; gap: 8px; }
+.ss-item-head { display: flex; align-items: center; gap: 8px; }
+.ss-item-head strong { margin-right: auto; }
+.ss-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ink); }
+.ss-list li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+.ss-list .ss-grow { flex: 1; text-align: left; }
+.ss-error { border: 1px solid var(--ink); box-shadow: inset 4px 0 0 var(--ink); padding: 10px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.ss-error p { margin: 0; flex: 1; min-width: 240px; }
+.ss-note { margin: 0; color: var(--pencil); font-size: 13px; }
+/* "Căn cứ đáp án": always two lines (3em at line-height 1.5), no more and no less, so a late answer never moves the buttons below it (C1, #98). */
+.ss-basis-box { position: relative; }
+.ss-note .ss-basis { min-height: 3em; max-height: 3em; overflow: hidden; }
+.ss-basis-box--full .ss-basis { max-height: none; overflow: visible; }
+/* Toggle (the shared .wb-link look): tucked into the corner of the second line over a fade, so it takes no room of its own. Its touch target is 24px high
+   (the line plus 5px upwards) and never reaches down onto the button below. The selectors repeat .ss-basis-box to win over .wb-link whatever the load order. */
+.ss-basis-box .ss-basis-toggle {
+  position: absolute; right: 0; bottom: 0; height: 1.5em; padding: 0 0 0 2.5em;
+  background: linear-gradient(to right, transparent, var(--paper) 2em); font-size: 13px; line-height: 1.5;
+}
+.ss-basis-box .ss-basis-toggle::before { content: '… '; display: inline-block; } /* inline-block: the link underline does not run under the ellipsis */
+.ss-basis-box .ss-basis-toggle::after { content: ''; position: absolute; inset: -5px 0 0 0; }
+/* Opened on purpose: the toggle moves under the full text, in the flow, 24px high; the overlay target and the ellipsis go (a static ::after would cover the whole text). */
+.ss-basis-box--full .ss-basis-toggle { position: static; height: 24px; padding: 0; background: none; line-height: 24px; }
+.ss-basis-box--full .ss-basis-toggle::before, .ss-basis-box--full .ss-basis-toggle::after { content: none; }
+@media (max-width: 640px) { .ss-row { grid-template-columns: 1fr; } }
+.ss-ai { border: 1px solid var(--ink); padding: 16px; }
+.ss-ai h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.ss-task { display: grid; gap: 8px; }
+.ss-steps { margin: 0; padding-left: 20px; }
+.ss-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.ss-user-image { margin: 0; display: grid; gap: 4px; }
+.ss-user-image img { max-width: 100%; height: auto; border: 1px solid var(--ink); }
+/* Demo build only (VITE_LESSONAI_DEMO=replay): where the AI content on screen comes from. */
+.ss-demo { border: 1px dashed var(--ink); background: var(--grid-paper); padding: 10px 16px; display: grid; gap: 4px; font-size: 13px; }
+.ss-demo p { margin: 0; }
+.ss-demo code { font-size: 12px; }
+
+/* Màn Học: nội dung là tâm điểm, điều hướng và trạng thái luôn nhìn thấy khi demo. */
+.ss-learn {
+  --learn-blue: #2943ad;
+  --learn-blue-dark: #1d2d75;
+  --learn-gold: #f7c94e;
+  --learn-paper: #f8f9fd;
+  overflow: hidden;
+  background: var(--learn-paper);
+}
+.ss-learn-header {
+  flex: none;
+  min-height: 82px;
+  padding: 14px clamp(18px, 3vw, 44px);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(16px, 3vw, 44px);
+  color: white;
+  background: var(--learn-blue-dark);
+}
+.ss-learn-back {
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  color: white;
+  font: 500 14px/1.2 var(--font-tool);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ss-learn-back:hover { text-decoration: underline; text-underline-offset: 4px; }
+.ss-learn-heading { min-width: 0; }
+.ss-learn-heading-label { display: block; margin-bottom: 3px; color: var(--learn-gold); font-size: 12px; font-weight: 600; }
+.ss-learn-heading h1 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 clamp(18px, 2vw, 24px)/1.25 var(--font-content); }
+.ss-learn-header-meta { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 18px; font-size: 12px; }
+.ss-learn-version { padding: 7px 10px; border: 1px solid rgba(255, 255, 255, .3); border-radius: 20px; white-space: nowrap; }
+.ss-learn-save { color: #e5f3ef; white-space: nowrap; }
+.ss-learn-save--bad { color: #ffdf9b; font-weight: 600; }
+.ss-learn-progress { flex: none; height: 5px; background: #dce2f4; }
+.ss-learn-progress > span { display: block; height: 100%; background: var(--learn-gold); transition: width .28s ease; }
+.ss-learn-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(220px, 272px) minmax(0, 1fr); }
+.ss-learn-sidebar { min-height: 0; overflow: auto; padding: 28px 18px 30px; background: #fff; border-right: 1px solid #dce1ee; }
+.ss-learn-sidebar-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 4px 15px; }
+.ss-learn-sidebar-label { font-weight: 600; color: var(--learn-blue-dark); }
+.ss-learn-sidebar-top strong { color: var(--learn-blue); white-space: nowrap; }
+.ss-learn-scenes { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.ss-learn-scenes li { min-width: 0; }
+.ss-learn-scenes button { width: 100%; display: flex; align-items: flex-start; gap: 12px; padding: 12px 10px; border: 1px solid transparent; border-radius: 12px; background: transparent; color: #34405f; font: 500 13px/1.45 var(--font-tool); text-align: left; cursor: pointer; }
+.ss-learn-scenes button:hover { background: #f0f3fc; }
+.ss-learn-scenes button[aria-current='step'] { border-color: #c8d2f1; background: #eaf0ff; color: var(--learn-blue-dark); font-weight: 600; }
+.ss-learn-scene-number { flex: none; color: var(--learn-blue); font: 600 12px/1.7 var(--font-tool); }
+.ss-learn-summary { margin-top: 28px; padding: 18px 14px 0; border-top: 1px solid #dce1ee; }
+.ss-learn-summary .ss-form { gap: 11px; }
+.ss-learn-summary .ss-form p { margin: 0; color: #53607c; font-size: 12px; line-height: 1.5; }
+.ss-learn-summary .ss-form strong { color: var(--learn-blue-dark); }
+.ss-learn-main { min-width: 0; min-height: 0; overflow: auto; padding: clamp(20px, 3vw, 42px); display: flex; flex-direction: column; align-items: center; gap: 14px; background-color: var(--learn-paper); background-image: linear-gradient(#e9edfa 1px, transparent 1px), linear-gradient(90deg, #e9edfa 1px, transparent 1px); background-size: 48px 48px; }
+.ss-learn-notices, .ss-learn-card { width: min(100%, 960px); }
+.ss-learn-notices:empty { display: none; }
+.ss-learn-notices .ss-note { padding: 10px 14px; border-radius: 9px; background: #fff; color: #4b5875; }
+.ss-learn-card { flex: 0 0 auto; min-height: 500px; padding: clamp(24px, 4vw, 56px); border: 1px solid #dce1ee; border-radius: 22px; background: #fff; box-shadow: 0 16px 45px rgba(22, 39, 100, .10); overflow-wrap: anywhere; }
+.ss-learn-card-head { padding-bottom: 22px; border-bottom: 1px solid #e2e6f1; }
+.ss-learn-card-count { margin-bottom: 10px; color: var(--learn-blue); font-size: 13px; font-weight: 600; }
+.ss-learn-card h2 { margin: 0; color: #1a274c; font: 600 clamp(28px, 3.3vw, 44px)/1.13 var(--font-content); }
+.ss-learn-card-meta { display: flex; flex-wrap: wrap; gap: 5px 16px; margin-top: 14px; color: #64708a; font-size: 12px; line-height: 1.5; }
+.ss-learn-block { padding-top: clamp(24px, 4vw, 52px); color: #1c2a50; font: 400 clamp(19px, 2.1vw, 26px)/1.65 var(--font-content); }
+.ss-learn-block > p, .ss-learn-block > div > p:first-child { margin-top: 0; }
+.ss-learn-block .katex { font-size: 1.16em; }
+.ss-learn-block .katex-display { margin: 28px 0; overflow-x: auto; overflow-y: hidden; }
+.ss-learn-block .ss-note { color: #64708a; font: 400 13px/1.55 var(--font-tool); }
+.ss-learn-block .ss-form { font: 400 16px/1.55 var(--font-tool); gap: 14px; }
+.ss-learn-block .ss-form h3 { margin: 0; color: var(--learn-blue-dark); font: 600 23px/1.25 var(--font-content); }
+.ss-learn-block .ss-form > p { margin: 0; }
+.ss-learn-block .ss-form fieldset.ss-field { min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; padding: 0; border: 0; color: #1c2a50; }
+.ss-learn-block .ss-form fieldset.ss-field legend { margin-bottom: 8px; color: #5b6782; font: 500 13px/1.4 var(--font-tool); }
+.ss-learn-block .ss-form fieldset.ss-field label { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 50px; padding: 10px 13px; border: 1px solid #d6ddec; border-radius: 10px; background: #fff; cursor: pointer; }
+.ss-learn-block .ss-form fieldset.ss-field label:hover { border-color: #9faee1; background: #f7f9ff; }
+.ss-learn-block .ss-form fieldset.ss-field label:has(input:checked) { border-color: var(--learn-blue); background: #edf2ff; box-shadow: inset 0 0 0 1px var(--learn-blue); }
+.ss-learn-block .ss-form fieldset.ss-field input { flex: none; accent-color: var(--learn-blue); }
+.ss-learn-block .ss-form .wb-btn--primary { background: var(--learn-blue); border-color: var(--learn-blue); }
+.ss-learn-block .ss-form .wb-btn--primary:hover:not(:disabled) { background: var(--learn-blue-dark); }
+.ss-learn-block .ss-machine-check { gap: 14px; }
+/* Lịch sử trả lời: cùng cỡ chữ với ghi chú phía trên, không thụt lề, mỗi lượt một dòng gọn. */
+.ss-learn-history { display: grid; gap: 6px; }
+.ss-learn-history .ss-steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.ss-learn-history .ss-steps li { padding: 6px 10px; border-left: 3px solid #c8d2f1; border-radius: 0 8px 8px 0; background: #f7f9ff; color: #34405f; font: 400 14px/1.5 var(--font-tool); }
+.ss-machine-check-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 8px 24px; }
+.ss-machine-check-eyebrow { display: block; margin-bottom: 4px; color: var(--learn-blue); font: 700 11px/1.3 var(--font-tool); letter-spacing: .1em; text-transform: uppercase; }
+.ss-machine-check-head > p { max-width: 280px; margin: 0 0 2px; color: #64708a; font: 400 13px/1.5 var(--font-tool); }
+.ss-machine-check-step { min-width: 0; padding: 20px; border: 1px solid #dce2f2; border-radius: 16px; background: #f8faff; }
+.ss-machine-check-step--waiting { background: #fafbfe; }
+.ss-machine-check-step-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 17px; }
+.ss-machine-check-number { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--learn-blue); color: #fff; font: 700 13px/1 var(--font-tool); }
+.ss-machine-check-step--waiting .ss-machine-check-number { background: #a4aec6; }
+.ss-machine-check-step-head h4 { margin: 0; color: var(--learn-blue-dark); font: 600 16px/1.3 var(--font-tool); }
+.ss-machine-check-step-head p { margin: 3px 0 0; color: #64708a; font: 400 12px/1.4 var(--font-tool); }
+.ss-machine-check-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ss-machine-check-fields .ss-field { min-width: 0; gap: 6px; color: #53607c; font: 600 12px/1.35 var(--font-tool); }
+.ss-machine-check-expression { grid-column: 1 / -1; }
+.ss-machine-check-fields .ss-field input, .ss-machine-check-fields .ss-field select { box-sizing: border-box; width: 100%; min-width: 0; height: 42px; padding: 8px 12px; border: 1px solid #cbd4ea; border-radius: 9px; background: #fff; color: #1c2a50; font: 500 15px/1.4 var(--font-tool); }
+.ss-machine-check-fields .ss-field input:focus, .ss-machine-check-fields .ss-field select:focus { border-color: var(--learn-blue); }
+.ss-machine-check-fields .ss-field input:disabled, .ss-machine-check-fields .ss-field select:disabled { color: #8590a7; background: #f2f4fa; }
+.ss-machine-check-action { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-top: 16px; }
+.ss-machine-check-action > p { flex: 1 1 220px; margin: 0; }
+.ss-machine-check-action .wb-btn { flex: 0 0 auto; min-height: 40px; padding: 8px 16px; border-radius: 9px; }
+.ss-machine-check-status { color: #64708a; font: 500 12px/1.5 var(--font-tool); }
+.ss-machine-check-status--done { color: #27734f; }
+.ss-learn-block table { max-width: 100%; border-collapse: collapse; font: 400 16px/1.5 var(--font-tool); }
+.ss-learn-block th, .ss-learn-block td { padding: 9px 13px; border: 1px solid #cad3e9; }
+.ss-learn-block th { background: #edf2ff; }
+.ss-learn-footer { flex: none; min-height: 74px; padding: 12px clamp(18px, 3vw, 44px); display: flex; align-items: center; justify-content: space-between; gap: 16px; background: #fff; border-top: 1px solid #dce1ee; box-shadow: 0 -8px 24px rgba(22, 39, 100, .05); }
+.ss-learn-nav { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 118px; min-height: 46px; padding: 8px 18px; border: 1px solid var(--learn-blue); border-radius: 10px; background: #fff; color: var(--learn-blue); font: 600 15px/1.2 var(--font-tool); cursor: pointer; }
+.ss-learn-nav--next { background: var(--learn-blue); color: #fff; }
+.ss-learn-nav:hover:not(:disabled) { background: #eaf0ff; }
+.ss-learn-nav--next:hover:not(:disabled) { background: var(--learn-blue-dark); }
+.ss-learn-nav:disabled { opacity: .38; cursor: not-allowed; }
+.ss-learn-footer-position { color: #53607c; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.ss-learn :focus-visible { outline-color: var(--learn-gold); outline-offset: 3px; }
+@media (max-height: 800px) and (min-width: 851px) {
+  .ss-learn-header { min-height: 70px; padding-top: 9px; padding-bottom: 9px; }
+  .ss-learn-footer { min-height: 62px; padding-top: 8px; padding-bottom: 8px; }
+  .ss-learn-main { padding: 18px 26px; }
+  .ss-learn-card { min-height: 0; padding: 26px 42px; }
+  .ss-learn-card-count { margin-bottom: 5px; }
+  .ss-learn-card h2 { font-size: clamp(28px, 2.8vw, 36px); }
+  .ss-learn-card-meta { margin-top: 7px; }
+  .ss-learn-card-head { padding-bottom: 13px; }
+  .ss-learn-block { padding-top: 20px; font-size: 21px; }
+  .ss-learn-block .ss-form { gap: 8px; font-size: 14px; }
+  .ss-learn-block .ss-form h3 { font-size: 20px; }
+  .ss-learn-block .ss-form fieldset { margin: 0; }
+}
+@media (max-width: 850px) {
+  .ss-learn-header { grid-template-columns: auto minmax(0, 1fr); min-height: 76px; }
+  .ss-learn-header-meta { grid-column: 1 / -1; justify-content: flex-start; }
+  .ss-learn-layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  .ss-learn-sidebar { padding: 12px 16px; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid #dce1ee; }
+  .ss-learn-sidebar-top, .ss-learn-summary { display: none; }
+  .ss-learn-scenes { display: flex; gap: 8px; }
+  .ss-learn-scenes li { flex: none; max-width: 220px; }
+  .ss-learn-scenes button { height: 100%; padding: 8px 10px; }
+  .ss-learn-main { padding: 20px 16px; }
+}
+@media (max-width: 520px) {
+  .ss-learn-header { gap: 8px 14px; padding: 12px 16px; }
+  .ss-learn-back { font-size: 12px; }
+  .ss-learn-heading h1 { font-size: 17px; }
+  .ss-learn-header-meta { gap: 8px; }
+  .ss-learn-version { max-width: 55vw; overflow: hidden; text-overflow: ellipsis; }
+  .ss-learn-card { padding: 22px 18px; border-radius: 16px; }
+  .ss-learn-card h2 { font-size: 27px; }
+  .ss-learn-block { font-size: 19px; }
+  .ss-learn-nav { min-width: 90px; min-height: 42px; padding: 8px 10px; }
+  .ss-learn-footer { min-height: 62px; padding: 9px 16px; }
+  .ss-learn-block .ss-form fieldset.ss-field { grid-template-columns: 1fr; }
+  .ss-machine-check-head > p { max-width: none; }
+  .ss-machine-check-step { padding: 16px; }
+  .ss-machine-check-fields { grid-template-columns: 1fr; }
+  .ss-machine-check-action .wb-btn { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .ss-learn-progress > span { transition: none; } }
+
+/* Màn danh sách và màn soạn Dàn ý/Cảnh: cùng bảng màu, chữ và nhịp với màn Học (.ss-learn). Chỉ đổi hình thức; nhãn và vai trò ARIA giữ nguyên. */
+.ss-studio {
+  --studio-blue: #2943ad;
+  --studio-blue-dark: #1d2d75;
+  --studio-gold: #f7c94e;
+  --studio-paper: #f8f9fd;
+  --studio-line: #dce1ee;
+  --studio-text: #1c2a50;
+  --studio-muted: #64708a;
+  min-height: 100%;
+  color: var(--studio-text);
+  background-color: var(--studio-paper);
+  background-image: linear-gradient(#e9edfa 1px, transparent 1px), linear-gradient(90deg, #e9edfa 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+.ss-studio > .ss-bar {
+  position: sticky; top: 0; z-index: 5; flex-shrink: 0;
+  min-height: 70px; padding: 12px clamp(16px, 3vw, 40px); gap: 10px;
+  border-bottom: 4px solid var(--studio-gold);
+  background: var(--studio-blue-dark); color: #fff;
+}
+.ss-studio > .ss-bar h1 { font: 600 clamp(18px, 2vw, 23px)/1.25 var(--font-content); color: #fff; }
+.ss-studio > .ss-bar .ss-status { padding: 5px 10px; border: 1px solid rgba(255, 255, 255, .3); border-radius: 20px; color: #e5e9f8; font-size: 12px; white-space: nowrap; }
+.ss-studio > .ss-bar .ss-status--bad { border-color: var(--studio-gold); color: var(--studio-gold); }
+.ss-studio > .ss-bar .wb-btn { border-color: rgba(255, 255, 255, .45); background: transparent; color: #fff; }
+.ss-studio > .ss-bar .wb-btn:hover:not(:disabled) { background: rgba(255, 255, 255, .12); }
+.ss-studio > .ss-bar .wb-btn--primary { border-color: var(--studio-gold); background: var(--studio-gold); color: var(--studio-blue-dark); font-weight: 600; }
+.ss-studio > .ss-bar .wb-btn--primary:hover:not(:disabled) { background: #ffd970; }
+.ss-studio > .ss-bar .wb-btn:disabled { opacity: .45; }
+.ss-studio > .ss-bar .wb-btn--primary:disabled { opacity: 1; border-color: rgba(247, 201, 78, .45); background: rgba(247, 201, 78, .14); color: rgba(255, 236, 180, .75); }
+.ss-studio > .ss-bar select { padding: 6px 8px; border: 1px solid rgba(255, 255, 255, .45); border-radius: 8px; background: var(--studio-blue-dark); color: #fff; font: 500 13px/1.2 var(--font-tool); }
+
+.ss-studio .ss-main { flex-shrink: 0; width: min(980px, 100%); padding: 28px clamp(14px, 3vw, 32px) 72px; gap: 18px; }
+
+/* Mỗi vùng chính là một thẻ trắng như thẻ nội dung của màn Học. */
+.ss-studio .ss-main > section, .ss-studio .ss-main > .ss-form, .ss-studio .ss-main > .ss-list {
+  padding: clamp(18px, 2.6vw, 30px);
+  border: 1px solid var(--studio-line); border-radius: 18px;
+  background: #fff; box-shadow: 0 12px 34px rgba(22, 39, 100, .08);
+}
+.ss-studio .ss-main h2 { margin: 0; color: var(--studio-blue-dark); font: 600 clamp(20px, 2.2vw, 25px)/1.25 var(--font-content); }
+.ss-studio .ss-main h3 { margin: 6px 0 2px; color: var(--studio-blue-dark); font: 600 17px/1.35 var(--font-content); }
+.ss-studio .ss-note { color: var(--studio-muted); font: 400 13px/1.55 var(--font-tool); }
+.ss-studio .ss-main > .ss-note[role='status'] { padding: 10px 14px; border: 1px solid var(--studio-line); border-radius: 10px; background: #fff; }
+
+/* Ô nhập */
+.ss-studio .ss-field { gap: 6px; color: #53607c; font: 500 13px/1.4 var(--font-tool); }
+.ss-studio .ss-field input, .ss-studio .ss-field textarea, .ss-studio .ss-field select {
+  padding: 9px 12px; border: 1px solid #d6ddec; border-radius: 10px;
+  background: #fff; color: var(--studio-text); font: 400 14px/1.55 var(--font-tool);
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.ss-studio .ss-field input:focus, .ss-studio .ss-field textarea:focus, .ss-studio .ss-field select:focus { outline: none; border-color: var(--studio-blue); box-shadow: 0 0 0 3px rgba(41, 67, 173, .15); }
+.ss-studio .ss-field input:disabled, .ss-studio .ss-field textarea:disabled { border-color: #e4e8f2; background: #f5f7fc; color: #4b5875; }
+.ss-studio .ss-field textarea { resize: vertical; }
+
+/* Nút trong thân trang */
+.ss-studio .ss-main .wb-btn { border-color: #c8d2f1; border-radius: 9px; color: var(--studio-blue-dark); }
+.ss-studio .ss-main .wb-btn:hover:not(:disabled) { border-color: #9faee1; background: #f0f3fc; }
+.ss-studio .ss-main .wb-btn--primary { border-color: var(--studio-blue); background: var(--studio-blue); color: #fff; }
+.ss-studio .ss-main .wb-btn--primary:hover:not(:disabled) { background: var(--studio-blue-dark); }
+.ss-studio .ss-main .wb-btn--quiet { border-color: transparent; background: transparent; }
+.ss-studio .ss-main .wb-btn--quiet:hover:not(:disabled) { border-color: transparent; background: #eef2fd; }
+.ss-studio .ss-form > .wb-btn, .ss-studio .ss-item > .wb-btn, .ss-studio .ss-main > section > .wb-btn { justify-self: start; }
+/* Thanh tiêu đề dính: chừa chỗ khi trang tự cuộn tới một ô (focus, scrollIntoView). */
+.ss-studio { scroll-padding-top: 90px; }
+
+/* Mục và Cảnh */
+.ss-studio .ss-items { gap: 12px; }
+.ss-studio .ss-item { gap: 10px; padding: 16px 18px; border: 1px solid var(--studio-line); border-left: 4px solid var(--studio-blue); border-radius: 12px; background: #fbfcff; }
+.ss-studio .ss-item-head { flex-wrap: wrap; gap: 6px 8px; }
+.ss-studio .ss-item-head strong { color: var(--studio-blue-dark); font: 600 15px/1.35 var(--font-tool); }
+.ss-studio .ss-item-head .ss-status { padding: 3px 9px; border-radius: 20px; background: #eef2fd; color: #3b4a7a; font-size: 12px; }
+.ss-studio .ss-scene-group { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid #e8ecf6; }
+
+/* Khối AI: tác vụ, tiến độ, chọn Mục */
+.ss-studio .ss-ai { gap: 14px; }
+.ss-studio .ss-task { gap: 10px; padding: 14px 16px; border: 1px solid #c8d2f1; border-radius: 12px; background: #f3f6ff; }
+.ss-studio .ss-task > p:first-child strong { color: var(--studio-blue-dark); }
+.ss-studio .ss-steps { padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+.ss-studio .ss-steps li { padding: 5px 11px; border: 1px solid #d6ddec; border-radius: 20px; background: #fff; color: #34405f; font-size: 13px; }
+.ss-studio fieldset.ss-field { min-width: 0; margin: 0; padding: 10px 14px 14px; border: 1px solid #e1e6f2; border-radius: 12px; background: #fff; display: grid; gap: 10px; }
+.ss-studio fieldset.ss-field > legend { padding: 0 6px; color: #53607c; font: 500 13px/1.4 var(--font-tool); }
+/* Nhóm chỉ gồm ô đánh dấu (chọn Mục, chọn Bài học, phần phụ thuộc hình): xếp thành các viên chọn trên một hàng. */
+.ss-studio fieldset.ss-field:has(> label > input[type='checkbox']) { padding: 0; border: 0; background: none; display: flex; flex-flow: row wrap; align-items: center; gap: 8px; }
+.ss-studio fieldset.ss-field:has(> label > input[type='checkbox']) > legend { margin-bottom: 8px; padding: 0; }
+.ss-studio fieldset.ss-field:has(> label > input[type='checkbox']) > :is(p, div, ul) { flex: 1 0 100%; margin: 0; }
+.ss-studio fieldset.ss-field > label:has(> input[type='checkbox'], > input[type='radio']) {
+  display: inline-flex; align-items: center; gap: 8px; padding: 7px 13px; border: 1px solid #d6ddec; border-radius: 20px;
+  background: #fff; color: var(--studio-text); font: 500 13px/1.3 var(--font-tool); cursor: pointer;
+}
+.ss-studio fieldset.ss-field > label:has(> input:checked) { border-color: var(--studio-blue); background: #edf2ff; box-shadow: inset 0 0 0 1px var(--studio-blue); }
+.ss-studio fieldset.ss-field input[type='radio'] { accent-color: var(--studio-blue); }
+.ss-studio fieldset.ss-field:has(> label > input[type='radio']) > label { justify-self: start; }
+.ss-studio input[type='checkbox'] { accent-color: var(--studio-blue); }
+
+/* Thông báo lỗi và băng demo */
+.ss-studio .ss-error { border: 1px solid #f0c9c4; border-left: 4px solid #c2412d; border-radius: 10px; background: #fff7f5; box-shadow: none; color: #5a1f16; }
+.ss-studio .ss-demo { border: 1px dashed #e3b93c; border-radius: 12px; background: #fff8e1; color: #4a3b0f; }
+.ss-studio .ss-demo strong { color: #3a2d05; }
+
+/* Danh sách Bài học ở màn đầu */
+.ss-studio .ss-list { padding: 6px 12px; border-top: 1px solid var(--studio-line); }
+.ss-studio .ss-list li { padding: 10px 4px; border-bottom-color: #edf0f7; }
+.ss-studio .ss-list li:last-child { border-bottom: 0; }
+.ss-studio .ss-list .ss-grow { justify-content: flex-start; color: var(--studio-blue-dark); font: 600 16px/1.35 var(--font-content); }
+.ss-studio .ss-list .ss-status { padding: 4px 10px; border-radius: 20px; background: #eef2fd; color: #3b4a7a; font-size: 12px; white-space: nowrap; }
+
+@media (max-width: 640px) {
+  .ss-studio > .ss-bar { position: static; }
+  .ss-studio > .ss-bar h1 { flex-basis: 100%; order: -1; }
+  .ss-studio .ss-list li { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) { .ss-studio .ss-field input, .ss-studio .ss-field textarea { transition: none; } }
+
+/* Thanh bước soạn: Thông tin → Dàn ý → Cảnh học → Học, đọc từ chính bản ghi. */
+.ss-studio .ss-flow { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--studio-line); border-radius: 16px; background: #fff; box-shadow: 0 8px 24px rgba(22, 39, 100, .06); }
+.ss-studio .ss-flow ol { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.ss-studio .ss-flow-step > button, .ss-studio .ss-flow-step > div {
+  width: 100%; height: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+  border: 1px solid #e1e6f2; border-radius: 12px; background: #f8f9fd; color: var(--studio-text); text-align: left; font: inherit;
+}
+.ss-studio .ss-flow-step > button { cursor: pointer; transition: border-color .15s ease, background .15s ease; }
+.ss-studio .ss-flow-step > button:hover { border-color: #9faee1; background: #f0f3fc; }
+.ss-studio .ss-flow-step > button:focus-visible { outline: 3px solid rgba(41, 67, 173, .35); outline-offset: 2px; }
+.ss-studio .ss-flow-num { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1px solid #c8d2f1; background: #fff; color: #53607c; font: 600 13px/1 var(--font-tool); }
+.ss-studio .ss-flow-text { display: grid; gap: 1px; min-width: 0; }
+.ss-studio .ss-flow-text strong { font: 600 14px/1.3 var(--font-tool); }
+.ss-studio .ss-flow-text small { color: var(--studio-muted); font: 400 12px/1.35 var(--font-tool); }
+.ss-studio .ss-flow-step--done .ss-flow-num { border-color: #2f8a57; background: #2f8a57; color: #fff; }
+.ss-studio .ss-flow-step--current > button, .ss-studio .ss-flow-step--current > div { border-color: var(--studio-blue); background: #edf2ff; box-shadow: inset 0 0 0 1px var(--studio-blue); }
+.ss-studio .ss-flow-step--current .ss-flow-num { border-color: var(--studio-blue); background: var(--studio-blue); color: #fff; }
+.ss-studio .ss-flow-step--todo .ss-flow-text strong { color: #53607c; }
+.ss-studio .ss-flow-next { margin: 0; padding: 0 4px; color: var(--studio-blue-dark); font: 500 14px/1.5 var(--font-tool); }
+@media (max-width: 760px) { .ss-studio .ss-flow ol { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: reduce) { .ss-studio .ss-flow-step > button { transition: none; } }
+/* Khung nhỏ chọn hạn mức, xác nhận/không tạo: các nút liền nhau nằm chung một hàng, chữ và ô nhập vẫn chiếm cả dòng. */
+.ss-studio .ss-form .ss-form:has(> .wb-btn + .wb-btn) { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 8px; }
+.ss-studio .ss-form .ss-form:has(> .wb-btn + .wb-btn) > :not(.wb-btn) { flex: 1 0 100%; margin: 0; }
+
+/* Lời giảng: dải riêng dưới vùng nội dung (như sân khấu OpenMAIC), không che nội dung đang học. */
+.ss-learn-column { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.ss-learn-column > .ss-learn-main { flex: 1; }
+.ss-learn-narration, .ss-learn-narration-later { flex: none; padding: 12px max(clamp(20px, 3vw, 42px), calc((100% - 960px) / 2)); background: #fff; border-top: 1px solid #dce1ee; }
+.ss-learn-narration { display: flex; align-items: flex-end; gap: 12px; max-height: 38vh; overflow: auto; }
+.ss-learn-narration-later { margin: 0; color: #64708a; font: 400 13px/1.5 var(--font-tool); }
+.ss-learn-narration-avatar { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 3px solid #fff; background: var(--learn-blue, #2943ad); color: #fff; font: 600 14px/1 var(--font-tool); box-shadow: 0 6px 18px rgba(22, 39, 100, .18); }
+.ss-learn-narration-bubble { flex: 1; min-width: 0; padding: 10px 16px 12px; border: 1px solid #c8d2f1; border-radius: 16px 16px 16px 4px; background: #f7f9ff; }
+.ss-learn-narration-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 4px; }
+.ss-learn-narration-head strong { color: #1d2d75; font: 600 13px/1.3 var(--font-tool); }
+.ss-learn-narration-head span { color: #64708a; font: 400 12px/1.3 var(--font-tool); }
+.ss-learn-narration-voice { margin-left: auto; padding: 5px 12px; border: 1px solid #c8d2f1; border-radius: 20px; background: #fff; color: #1d2d75; font: 500 13px/1.2 var(--font-tool); cursor: pointer; }
+.ss-learn-narration-voice:hover:not(:disabled) { border-color: #9faee1; background: #eef2fd; }
+.ss-learn-narration-voice:disabled { opacity: .5; cursor: not-allowed; }
+.ss-learn-narration p { margin: 0; color: #1c2a50; font: 400 16px/1.6 var(--font-content); overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .ss-learn-narration, .ss-learn-narration-later { padding: 8px 16px; }
+  .ss-learn-narration-avatar { width: 34px; height: 34px; font-size: 12px; }
+  .ss-learn-narration p { font-size: 15px; }
+}

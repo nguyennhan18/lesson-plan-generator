@@ -4,13 +4,11 @@ documents to answer: can embedded images be traced to doc/page+position, and
 how well does OMML->LaTeX formula extraction hold up. Uses only already
 approved libraries (python-docx, python-pptx) — no new dependency added.
 
-Run: app/backend/venv/bin/python <this file>
+Run: PYTHONPATH=app/backend/src app/backend/venv/bin/python <this file> --pptx <PPTX> --pptx <PPTX> --docx <DOCX>
 """
-import sys
+import argparse
 import json
 from pathlib import Path
-
-sys.path.insert(0, "app/backend/src")
 
 from pptx import Presentation
 from docx import Document
@@ -18,12 +16,6 @@ from lessonai.parsers.pptx_parser import parse_pptx
 from lessonai.parsers.docx_parser import parse_docx
 from lessonai.parsers.office_math import omml_to_latex
 from lxml import etree
-
-PPTX_SAMPLES = [
-    "data/raw/Giáo án PPT-GT12 HKI/Tiết-9-bài-3-Chương-1-GT12_Nguyễn Thanh Thảo pb.pptx",
-    "data/raw/Giáo án PPT-GT12 HKI/Tiết-19-khảo-sát-sự-biến-thiên-và-vẽ-đồ-thị-hàm-số-Giải-tích12-Thanh-Nha-Nguyen-2.pptx",
-]
-DOCX_SAMPLE = "docs/requirements/archive/GA_test_5512.docx"
 
 OMML_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
 
@@ -102,15 +94,19 @@ def probe_parse_docx_text(path: str) -> dict:
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pptx", action="append", required=True)
+    parser.add_argument("--docx")
+    args = parser.parse_args()
     report = {"pptx_images": [], "pptx_formulas": [], "pptx_text": [], "docx_images": None, "docx_text": None}
-    for p in PPTX_SAMPLES:
+    for p in args.pptx:
         if Path(p).exists():
             report["pptx_images"].append(probe_pptx_images(p))
             report["pptx_formulas"].append(probe_formulas_pptx(p))
             report["pptx_text"].append(probe_parse_pptx_text(p))
         else:
             report["pptx_images"].append({"file": p, "error": "missing"})
-    if Path(DOCX_SAMPLE).exists():
-        report["docx_images"] = probe_docx_images(DOCX_SAMPLE)
-        report["docx_text"] = probe_parse_docx_text(DOCX_SAMPLE)
+    if args.docx and Path(args.docx).exists():
+        report["docx_images"] = probe_docx_images(args.docx)
+        report["docx_text"] = probe_parse_docx_text(args.docx)
     print(json.dumps(report, ensure_ascii=False, indent=2, default=str))

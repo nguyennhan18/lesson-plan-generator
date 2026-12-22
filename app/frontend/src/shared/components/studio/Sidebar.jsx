@@ -1,5 +1,5 @@
 import React from 'react';
-import { Plus } from 'lucide-react';
+import { GraduationCap, Plus } from 'lucide-react';
 import { Button } from './Button.jsx';
 import { Logo } from './Logo.jsx';
 import { cn } from './cn.js';
@@ -9,6 +9,7 @@ import { cn } from './cn.js';
  * no hardcoded sample history. `lessons` comes from the real saved list
  * (`listLessons`): `null` while it is still being read, `[]` when this browser
  * holds none. `legacyProjects` keeps the bản 2 -> bản 3 conversion entry (#58).
+ * `onOpenSelfStudy` is the entry point of the self-study line (Soạn Dàn ý tự học, #66).
  */
 export function Sidebar({
   lessons,
@@ -17,6 +18,7 @@ export function Sidebar({
   activeId,
   onNew,
   onOpen,
+  onOpenSelfStudy,
   onNavigate,
   showLogo = true,
   tagline,
@@ -35,18 +37,33 @@ export function Sidebar({
         </div>
       )}
 
-      {onNew && (
-        <div className="px-3 pb-2 pt-3">
-          <Button
-            onClick={() => {
-              onNew();
-              onNavigate?.();
-            }}
-            className="h-9 w-full justify-start gap-2 px-3"
-          >
-            <Plus className="size-4" aria-hidden="true" />
-            Bài giảng mới
-          </Button>
+      {(onNew || onOpenSelfStudy) && (
+        <div className="space-y-1.5 px-3 pb-2 pt-3">
+          {onNew && (
+            <Button
+              onClick={() => {
+                onNew();
+                onNavigate?.();
+              }}
+              className="h-9 w-full justify-start gap-2 px-3"
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              Bài giảng mới
+            </Button>
+          )}
+          {onOpenSelfStudy && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                onOpenSelfStudy();
+                onNavigate?.();
+              }}
+              className="h-9 w-full justify-start gap-2 px-3"
+            >
+              <GraduationCap className="size-4" aria-hidden="true" />
+              Soạn Dàn ý tự học
+            </Button>
+          )}
         </div>
       )}
 

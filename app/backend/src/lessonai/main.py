@@ -8,13 +8,20 @@ from fastapi.staticfiles import StaticFiles
 from lessonai.api.routes import (
     web, system, curriculum, presentation, lesson_plan, exports,
     slides, chat, ingest, validation, geometry, visuals, quality, math_spec,
-    providers,
+    providers, self_study, self_study_sources,
 )
 
 
 @asynccontextmanager
 async def lifespan(app):
+    import os
+    worker = None
+    if os.getenv("LESSONAI_SELF_STUDY_WORKER", "on") != "off":
+        from lessonai.services.self_study.runtime import start_worker
+        worker = start_worker(self_study.get_service)
     yield
+    if worker:
+        worker.stop()
     close_runner()
 
 
@@ -83,7 +90,7 @@ def create_app() -> FastAPI:
         app.mount("/assets", StaticFiles(directory=str(assets)), name="assets")
     for routes in (web, system, curriculum, presentation, lesson_plan, exports,
                    slides, chat, ingest, validation, geometry, visuals, quality, math_spec,
-                   providers):
+                   providers, self_study, self_study_sources):
         app.include_router(routes.router)
     return app
 

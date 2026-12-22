@@ -318,9 +318,128 @@ def omml_to_latex(node: etree._Element) -> str:
 
 W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 A_NS = 'http://schemas.openxmlformats.org/drawingml/2006/main'
+SCRIPT_MARKS = {'superscript': '^', 'subscript': '_'}
 
 
-def extract_docx_paragraph_text(p_elem: Any) -> str:
+# Characters LaTeX would read as markup, written so KaTeX shows the character itself; never a bare `$`, which would end the span early.
+SCRIPT_ESCAPES = str.maketrans({'\\': r'\backslash{}', '{': r'\{', '}': r'\}', '_': r'\_', '%': r'\%', '#': r'\#', '&': r'\&',
+                                '^': r'\char94{}', '~': r'\char126{}', '$': r'\char36{}'})
+
+
+class _Script(tuple):
+    """(mark, text) of a raised or lowered run, waiting to be joined with its neighbours by `_joined`."""
+
+
+def _pieces(part):
+    """A script without its outer spaces (they stay plain text, where a reader sees them); a blank script is just its spaces."""
+    if not isinstance(part, _Script):
+        return [part]
+    mark, text = part
+    core = text.strip()
+    if not core:
+        return [text]
+    return [text[:len(text) - len(text.lstrip())], _Script((mark, core.translate(SCRIPT_ESCAPES))), text[len(text.rstrip()):]]
+
+
+def _joined(parts):
+    """The text of a paragraph whose parts are strings or `_Script`. A stretch of adjacent scripts becomes ONE `$...$` (two spans in a row
+    would read as the display marker `$$`): runs of the same mark share a group, `{}` puts the next group beside it as the document shows it.
+    Nothing else is inferred: no base is attached, no formula is rebuilt."""
+    out, stretch = [], []
+    for part in [piece for item in parts for piece in _pieces(item) if piece] + ['']:
+        if isinstance(part, _Script):
+            if stretch and stretch[-1][0] == part[0]:
+                stretch[-1] = (part[0], stretch[-1][1] + part[1])
+            else:
+                stretch.append(tuple(part))
+            continue
+        if stretch:
+            out.append('$' + '{}'.join(mark + '{' + text + '}' for mark, text in stretch) + '$')
+            stretch = []
+        out.append(part)
+    return ''.join(out)
+
+
+def _w(name):
+    return f'{{{W_NS}}}{name}'
+
+
+class DocxStyles:
+    """Run properties Word takes from styles.xml (S5.1b): the run's own value first, then its character style, then its paragraph's style
+    (the default paragraph style when it names none or an id the file lacks), each with its `basedOn` chain, then `docDefaults`.
+    A `basedOn` loop or an unknown id ends a chain; nothing is guessed beyond what the styles declare."""
+
+    def __init__(self, root=None):
+        self._by_id, self._default_paragraph, self._defaults = {}, None, None
+        if root is None:
+            return
+        for style in root.iter(_w('style')):
+            style_id = style.get(_w('styleId'))
+            if style_id and style_id not in self._by_id:
+                self._by_id[style_id] = style
+            if style.get(_w('type')) == 'paragraph' and style.get(_w('default')) in ('1', 'true', 'on') and self._default_paragraph is None:
+                self._default_paragraph = style_id
+        self._defaults = root.find(f"{_w('docDefaults')}/{_w('rPrDefault')}/{_w('rPr')}")
+
+    def chain(self, style_id):
+        """The style elements from `style_id` up its `basedOn` chain."""
+        seen, found = set(), []
+        while style_id in self._by_id and style_id not in seen:
+            seen.add(style_id)
+            found.append(self._by_id[style_id])
+            based = self._by_id[style_id].find(_w('basedOn'))
+            style_id = based.get(_w('val')) if based is not None else None
+        return found
+
+    def run_value(self, run, paragraph, name):
+        """The `w:val` of property `name` (vertAlign, position) that applies to a run of `paragraph`, or None."""
+        own = run.find(_w('rPr'))
+        layers = [own] if own is not None else []
+        character = own.find(_w('rStyle')) if own is not None else None
+        if character is not None:
+            layers += [style.find(_w('rPr')) for style in self.chain(character.get(_w('val')))]
+        named = paragraph.find(f"{_w('pPr')}/{_w('pStyle')}")
+        named = named.get(_w('val')) if named is not None else None
+        layers += [style.find(_w('rPr')) for style in self.chain(named if named in self._by_id else self._default_paragraph)]
+        layers.append(self._defaults)
+        for layer in layers:
+            found = layer.find(_w(name)) if layer is not None else None
+            if found is not None:
+                return found.get(_w('val'))
+        return None
+
+    def table_shifted(self, table):
+        """True when the table's style (or a style it is based on), in its own or a conditional part, raises, lowers or shifts text."""
+        named = table.find(f"{_w('tblPr')}/{_w('tblStyle')}")
+        for style in self.chain(named.get(_w('val')) if named is not None else None):
+            for layer in [style.find(_w('rPr')), *style.findall(f"{_w('tblStylePr')}/{_w('rPr')}")]:
+                if layer is None:
+                    continue
+                align, shift = layer.find(_w('vertAlign')), layer.find(_w('position'))
+                if (align is not None and align.get(_w('val')) in SCRIPT_MARKS) or (shift is not None and _moved(shift.get(_w('val')))):
+                    return True
+        return False
+
+
+def _moved(value):
+    """A `w:position` value that moves text off the line: anything but 0; a value that is not a number is taken as moved."""
+    if value is None:
+        return False
+    try:
+        return int(value) != 0
+    except ValueError:
+        return True
+
+
+def docx_shifted_text(p_elem: Any, styles: 'DocxStyles | None' = None) -> bool:
+    """True when a run with text of this paragraph (as `extract_docx_paragraph_text` reads it) is raised or lowered by `w:position`, its own or
+    from a style. Such text may be an exponent or an index; its place is not turned into LaTeX (S5.1b): the caller marks the paragraph unclear."""
+    styles = styles or DocxStyles()
+    runs = [*p_elem.findall(_w('r')), *p_elem.findall(f"{_w('hyperlink')}/{_w('r')}")]
+    return any(''.join(t.text or '' for t in run.findall(_w('t'))).strip() and _moved(styles.run_value(run, p_elem, 'position')) for run in runs)
+
+
+def extract_docx_paragraph_text(p_elem: Any, styles: 'DocxStyles | None' = None) -> str:
     """Trích xuất văn bản có cấu trúc từ thẻ paragraph Word (<w:p>),
     tự động chuyển đổi các công thức toán OMML (<m:oMath>, <m:oMathPara>) sang LaTeX.
     
@@ -330,6 +449,7 @@ def extract_docx_paragraph_text(p_elem: Any) -> str:
     if p_elem is None:
         return ''
     parts = []
+    styles = styles or DocxStyles()
 
     def _traverse(node):
         for child in node:
@@ -338,9 +458,12 @@ def extract_docx_paragraph_text(p_elem: Any) -> str:
             ns = qname.namespace
 
             if tag == 'r' and (ns == W_NS or 'wordprocessingml' in str(ns)):
-                for t in child.findall(f'{{{W_NS}}}t'):
-                    if t.text:
-                        parts.append(t.text)
+                text = ''.join(t.text for t in child.findall(f'{{{W_NS}}}t') if t.text)
+                mark = SCRIPT_MARKS.get(styles.run_value(child, p_elem, 'vertAlign'))
+                if mark:
+                    parts.append(_Script((mark, text)))
+                elif text:
+                    parts.append(text)
             elif tag == 'hyperlink':
                 _traverse(child)
             elif tag == 'oMath' and ns == M:
@@ -378,7 +501,17 @@ def extract_docx_paragraph_text(p_elem: Any) -> str:
                 parts.append('\t')
 
     _traverse(p_elem)
-    return ''.join(parts)
+    return _joined(parts)
+
+
+def _baseline_mark(run_properties):
+    """PowerPoint raises or lowers a run by `baseline` (thousandths of a percent of the font size): above 0 is superscript, below is subscript."""
+    value = run_properties.get('baseline', '0') if run_properties is not None else '0'
+    try:
+        baseline = float(value[:-1]) if value.endswith('%') else int(value)  # Strict OOXML writes a percentage such as "30%"
+    except ValueError:
+        return None
+    return '^' if baseline > 0 else '_' if baseline < 0 else None
 
 
 def extract_pptx_paragraph_text(p_elem: Any) -> str:
@@ -396,8 +529,12 @@ def extract_pptx_paragraph_text(p_elem: Any) -> str:
 
         if tag == 'r' and (ns == A_NS or 'drawingml' in str(ns)):
             t = child.find(f'{{{A_NS}}}t')
-            if t is not None and t.text:
-                parts.append(t.text)
+            text = t.text if t is not None and t.text else ''
+            mark = _baseline_mark(child.find(f'{{{A_NS}}}rPr'))
+            if mark:
+                parts.append(_Script((mark, text)))
+            elif text:
+                parts.append(text)
         elif tag == 'br':
             parts.append('\n')
         elif tag in {'m', 'oMath'}:
@@ -421,5 +558,4 @@ def extract_pptx_paragraph_text(p_elem: Any) -> str:
                         if raw:
                             parts.append(f' {raw} ')
 
-    return ''.join(parts)
-
+    return _joined(parts)
