@@ -7,6 +7,9 @@ could not run on is `needs_review`; a question without any claim is only short o
 here stops the independent scenes of the same step. The
 claim check is the existing math gate (services/math/math_spec); visuals reuse the existing validators
 and only the kinds already supported. Text only, like the outline step (same image lock).
+
+A variation or sign table the AI wrote itself (as a `table` or a LaTeX array) blocks its scene when the scene is built:
+the machine computes those (visual `bbt`), the AI may not write them (ADR 0003). Tables a person wrote are not judged.
 """
 import base64
 import hashlib
@@ -25,8 +28,9 @@ from lessonai.services.self_study.assessment import KIND_WORDS, assess_question,
 from lessonai.services.self_study.outline_executor import executor_error, quoted_facts, refuse_image_route, text_routes
 from lessonai.services.self_study.tasks import Executor, ExecutorError, StepOutput, fingerprint
 from lessonai.services.visuals.geometry_scene import VisualError, normalize_oxyz_spec, normalize_spec
+from lessonai.services.visuals.workbench_visuals import classify_bbt_family
 
-SCENE_PROMPT_VERSION = "self-study-scenes-v3"
+SCENE_PROMPT_VERSION = "self-study-scenes-v4"
 # Formats the validators accept, shown to the model verbatim; a test runs each through the product's own gate so the prompt cannot drift.
 VISUAL_DATA_EXAMPLES = {
     "graph": {"expression": "x^3-3*x", "domain": ""},
@@ -50,6 +54,8 @@ SYSTEM_PROMPT = (
     "Mọi phần tử của scenes, blocks và options là một đối tượng JSON thật (không bọc thành chuỗi hay mảng ngoài), chỉ có các trường kể trên. "
     "Dữ liệu của visual.data phải đúng khuôn, nếu không hình bị chặn: "
     + "; ".join(f"{kind}: {json.dumps(data, ensure_ascii=False)}" for kind, data in VISUAL_DATA_EXAMPLES.items()) + ". "
+    "Không tự viết bảng biến thiên hay bảng xét dấu bằng table, formula hay text: máy tính và vẽ bảng đó từ visual bbt, bảng tự viết làm Cảnh bị chặn. "
+    "bbt chỉ nhận hàm bậc ba, hàm bậc nhất trên bậc nhất và hàm bậc hai trên bậc nhất, hệ số là số cụ thể; hàm khác thì xét dấu đạo hàm bằng lời trong worked_example. "
     "Để máy kiểm chứng đáp án, đặt claim vào phương án đúng của câu single_choice: claim.function là hàm số (variable, parameters, expression), "
     f"claim.kind là một trong {', '.join(KIND_WORDS)}, claim.expression là biểu thức kết quả. Khi có claim, đề phải ghi hàm số trong $...$ và nêu đúng loại câu hỏi; đề chỉ gồm hàm số trong $...$ và lời hỏi đúng loại đó "
     "(ví dụ «Đạo hàm của hàm số $y=...$ là»), không thêm bậc, điểm, khoảng, số lượng, giá trị hay lời dẫn khác, "
@@ -240,12 +246,68 @@ def _narration_gives_answer(block):
     return len(answer) >= 3 and answer in _compact(narration)
 
 
+_NOISE_COMMAND = re.compile(r"\\(?:left|right|quad|qquad|displaystyle|[,;:! ])")
+_TREND = re.compile(r"[↗↘↑↓]|\\(?:nearrow|searrow|uparrow|downarrow)")
+_TREND_WORD = re.compile(r"(?:hàmsố)?(?:đồngbiến|nghịchbiến|tăng|giảm)")
+_SIGN = re.compile(r"[0|]*[+-][+\-0|]*|[<>]0|dương|âm")
+_INFINITY = re.compile(r"∞|\\infty")
+_INTERVAL = re.compile(r"[(\[](?=.*\d)[^;,]+[;,][^;,]+[)\]]|(?:-?\d+(?:[.,/]\d+)?[<≤])?x[<>≤≥]-?\d+(?:[.,/]\d+)?")
+_DERIVATIVE = re.compile(r"[a-z]'")
+_ARRAY = re.compile(r"\\begin\{(?:array|tabular|[a-zA-Z]*matrix)\}(?:\{[^}]*\})?(.*?)\\end\{", re.DOTALL)
+
+
+def _cell(text):
+    """What a reader sees in a table cell, in one spelling: no spaces, `$` or braces, one minus sign, one prime, one case."""
+    text = unicodedata.normalize("NFC", _NOISE_COMMAND.sub("", str(text or "")))
+    text = re.sub(r"\^\{?\\prime\}?|[′’]", "'", text)
+    text = re.sub(r"\\(?:lt|gt|leq?|geq?)(?![a-zA-Z])", lambda m: {"l": "<", "g": ">"}[m.group()[1]], text)
+    return re.sub(r"[\s${}]", "", text).replace("−", "-").replace("–", "-").casefold()
+
+
+def _is_variation_table(rows):
+    """Does this grid state the sign or the direction of a function over places on the x axis? Places are an infinity, an
+    interval with numbers, or a row `x | -1 | 1`. A rule without places («f' > 0: đồng biến») and a table of values are not."""
+    rows = [[_cell(cell) for cell in row] for row in rows]
+    cells = [cell for row in rows for cell in row]
+    placed = any(_INFINITY.search(cell) or _INTERVAL.fullmatch(cell) for cell in cells) or any(
+        row and row[0] == "x" and any(re.fullmatch(r"-?\d.*", cell) for cell in row[1:]) for row in rows)
+    if not placed:
+        return False
+    if any(_TREND.search(cell) or _TREND_WORD.fullmatch(cell) for cell in cells):
+        return True
+    signs = [cell for cell in cells if _SIGN.fullmatch(cell)]  # a lone "-" may only mean an empty cell
+    return bool(signs) and (any("+" in cell for cell in signs) or any(_DERIVATIVE.search(cell) for cell in cells))
+
+
+def _own_table_problems(blocks):
+    """Variation tables in an AI draft: one it wrote itself, or one it asked the machine for that the machine cannot compute."""
+    problems = []
+    for block in blocks:
+        grids = []
+        if block["kind"] == "table":
+            grids = [[block["header"], *block["rows"]]]
+        else:  # a LaTeX array, alone in a formula or inside the words of a text or an example
+            written = [block.get("latex"), block.get("text"), block.get("problem"), *(block.get("steps") or [])]
+            grids = [[row.split("&") for row in body.split("\\\\")] for part in written if part for body in _ARRAY.findall(part)]
+        if any(_is_variation_table(grid) for grid in grids):
+            problems.append("Bảng biến thiên hoặc bảng xét dấu này do AI tự viết nên có thể sai; bảng loại này phải do máy tính. Hãy bấm «Tạo lại» ở Cảnh này.")
+        if block["kind"] == "visual" and block["visual"].get("kind") == "bbt" and not _visual_problem(block["visual"]):
+            try:
+                classify_bbt_family(str(block["visual"]["data"].get("expression", "")))
+            except VisualError as error:
+                problems.append(f"Máy không lập được bảng biến thiên: {error}")
+    return problems
+
+
 def build_scenes(step, drafts, scene_id=None):
     """Drafts (model dumps) -> Scene records with their own gate result. Bad scenes stay, marked blocked."""
     scenes = []
     for draft in drafts:
         verdicts = judge_questions(draft)
         status, problems = gate_scene(draft, verdicts)
+        own_tables = _own_table_problems(draft["blocks"])
+        if own_tables:
+            status, problems = "blocked", own_tables + problems
         leaks = [at for at, block in enumerate(draft["blocks"]) if block.get("kind") == "question" and _narration_gives_answer(block)]
         if leaks:
             problems = problems + [f"Lời giảng của câu hỏi «{draft['blocks'][at]['question'].get('prompt', '')[:80]}» nêu đáp án nên đã bị bỏ." for at in leaks]
