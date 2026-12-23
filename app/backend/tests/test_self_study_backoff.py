@@ -287,3 +287,10 @@ def test_the_extra_try_belongs_to_the_fallback_route_only_when_the_lease_was_los
     paused = h.run()
     assert h.models == ["primary", "primary", "backup", "primary"]
     assert (paused["state"], paused["pause_reason"]) == ("paused", "provider_error")
+
+
+def test_a_one_step_task_with_the_suggested_cap_can_use_every_call_of_the_step(tmp_path):
+    suggested = Harness(tmp_path / "plan", []).service.estimate(outline_input()["targets"])["suggested_cap"]
+    h = Harness(tmp_path, [overload()] * 3, cap=suggested)
+    done = h.run()
+    assert h.models == ["primary", "primary", "backup", "backup"] and done["state"] == "completed"

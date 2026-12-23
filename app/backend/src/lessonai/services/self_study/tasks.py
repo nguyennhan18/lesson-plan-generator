@@ -17,6 +17,7 @@ from lessonai.core.task_store import TaskStore, new_id, utc_now
 from lessonai.services.self_study import source_facts
 
 MAX_CAP = 100
+STEP_CALLS = 4  # most calls one step can use in a run: the first route twice, an overloaded fallback twice
 LEASE_TTL = 60.0
 BACKOFF_CAP = 30.0  # longest wait before the one retry on the same route; well inside LEASE_TTL (the heartbeat renews through it)
 BACKOFF_DEFAULT = 5.0  # a 429 that names no wait, and the wait before an overloaded fallback route is tried again
@@ -126,7 +127,7 @@ class TaskService:
 
     def estimate(self, targets):
         estimated = len(plan_steps(targets))
-        return {"estimated": estimated, "suggested_cap": min(2 * estimated, MAX_CAP), "max_cap": MAX_CAP}
+        return {"estimated": estimated, "suggested_cap": min(max(2 * estimated, STEP_CALLS), MAX_CAP), "max_cap": MAX_CAP}
 
     def _task_dict(self, conn, row):
         steps = conn.execute("SELECT * FROM steps WHERE task_id = ? ORDER BY position", (row["task_id"],)).fetchall()
