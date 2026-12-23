@@ -4,7 +4,7 @@ Mô-đun LLM Gateway Đa Nhà Cung Cấp & Tự Động Chuyển Mạch Dự Ph�
 Kiến trúc & Tối ưu hóa:
 - Đảm bảo tính sẵn sàng cao (High Availability), triệt tiêu điểm nghẽn đơn lẻ (Zero SPOF).
 - Hỗ trợ đa nhà cung cấp: Google Gemini, Groq Cloud LPU.
-- Model cố định theo nhà cung cấp (không dò động): Google `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.1-flash-lite`; Groq `openai/gpt-oss-120b`.
+- Model cố định theo nhà cung cấp (không dò động): Google `gemini-3.1-flash-lite`, `gemini-3.5-flash-lite`, riêng bước dựng bài dùng `gemini-4-hydrogen` trước; Groq `openai/gpt-oss-120b`.
 - Tương thích Pydantic V2 BaseModel, tự động làm sạch Markdown và sửa lỗi escape LaTeX.
 """
 
@@ -41,8 +41,11 @@ T = TypeVar("T", bound=BaseModel)
 
 logger = logging.getLogger("lessonai.llm")
 
-# Model cố định theo nhà cung cấp. Groq chỉ 1 model duy nhất.
-_FIXED_GOOGLE_MODELS: List[str] = ["gemini-4-hydrogen", "gemini-3.8-flash"]
+# Model cố định theo nhà cung cấp cho các tác vụ không có tuyến riêng bên dưới. Groq chỉ 1 model duy nhất.
+# Đo thật 2026-12-23 trên free-tier bằng bước Dàn ý: gemini-3.1-flash-lite 5/5 lượt (2-3 giây),
+# gemini-3.5-flash-lite 4/5 (3-5 giây); gemini-3.8-flash hết hạn 44 giây, gemini-4-hydrogen 0/2 (503).
+# Không đưa hydrogen vào đây: 20 lượt/ngày của nó dành cho bước dựng.
+_FIXED_GOOGLE_MODELS: List[str] = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]
 _FIXED_GROQ_MODELS: List[str] = ["openai/gpt-oss-120b"]
 # Hai bước Gemini của luồng bài giảng (ADR 0014), mỗi bước một model chính và một model dự phòng.
 # Đo thật 2026-11-29 trên free-tier: gemini-4-hydrogen chỉ có 20 lượt/ngày, hay trả 503 "high demand"
