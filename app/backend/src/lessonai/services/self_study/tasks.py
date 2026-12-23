@@ -19,7 +19,7 @@ from lessonai.services.self_study import source_facts
 MAX_CAP = 100
 LEASE_TTL = 60.0
 BACKOFF_CAP = 30.0  # longest wait before the one retry on the same route; well inside LEASE_TTL (the heartbeat renews through it)
-BACKOFF_DEFAULT = 5.0  # a 429 that names no wait
+BACKOFF_DEFAULT = 5.0  # a 429 that names no wait, and the wait before an overloaded fallback route is tried again
 BACKOFF_SLICE = 1.0  # the wait is taken in slices so a cancel, a pause or a lost lease ends it
 ACTIONS = ("pause", "retry", "cancel", "grant_calls")
 NON_TERMINAL = ("queued", "running", "reconciling", "paused")
@@ -40,13 +40,15 @@ class TransitionError(Exception):
 
 class ExecutorError(Exception):
     """kind: 'transient' (retry/fallback allowed), 'invalid_output' or 'configuration' (pause).
-    retry_after: seconds a 429 asked us to wait (internal; never part of an API envelope), None for any other failure."""
+    retry_after: seconds a 429 asked us to wait (internal; never part of an API envelope), None for any other failure.
+    overloaded: the provider answered 503/504 or timed out (internal too): the one case that gives the fallback route a second try."""
 
-    def __init__(self, kind, code, message="", retry_after=None):
+    def __init__(self, kind, code, message="", retry_after=None, overloaded=False):
         super().__init__(message or code)
         self.kind = kind
         self.code = code
         self.retry_after = retry_after
+        self.overloaded = overloaded
 
 
 @dataclass(frozen=True)
@@ -513,8 +515,8 @@ class TaskService:
             self._settle_task(conn, step["task_id"])
             return True
 
-    def _commit_failure(self, step, attempt_id, error, routes):
-        """Close the attempt, then decide: retry, fallback, or pause. Returns the next (kind, route) or None."""
+    def _commit_failure(self, step, attempt_id, error, routes, route):
+        """Close the attempt on `route`, then decide: retry, fallback, or pause. Returns the next (kind, route, wait) or None."""
         with self.store.txn() as conn:
             conn.execute("UPDATE attempts SET state = 'failed', finished_at = ?, error_code = ? WHERE attempt_id = ?",
                          (utc_now(), error.code, attempt_id))
@@ -527,9 +529,15 @@ class TaskService:
                 # asked route is not called again right after.
                 too_long = error.retry_after is not None and error.retry_after > BACKOFF_CAP
                 if fresh["retries_used"] < 1 and fresh["fallbacks_used"] < 1 and not too_long:
-                    return "retry", routes[0]
+                    return "retry", routes[0], min(error.retry_after or 0.0, BACKOFF_CAP)
                 if len(routes) > 1 and fresh["fallbacks_used"] < 1:
-                    return "fallback", routes[1]
+                    return "fallback", routes[1], 0.0
+                # Nothing is left after the fallback, so an overloaded one gets a second and last try (owner's decision
+                # 2026-12-23). Counted in fallbacks_used, which survives a restart. Without a call left in the cap the
+                # step pauses on the outage itself, not on the cap.
+                task = conn.execute("SELECT used, cap FROM tasks WHERE task_id = ?", (step["task_id"],)).fetchone()
+                if error.overloaded and len(routes) > 1 and route == routes[1] and fresh["fallbacks_used"] < 2 and task["used"] < task["cap"]:
+                    return "fallback", route, BACKOFF_DEFAULT
                 reason = "provider_error"
             else:
                 reason = "invalid_output" if error.kind == "invalid_output" else "configuration_error"
@@ -556,7 +564,7 @@ class TaskService:
             return self._holds(conn, step) and task["state"] == "running"
 
     def _wait(self, step, seconds):
-        """The 429 backoff: no call and no budget while it lasts; it ends at once when the step is cancelled, paused or
+        """The backoff before a retry or a second fallback try: no call and no budget while it lasts; it ends at once when the step is cancelled, paused or
         loses its lease (the reserve that follows then sends nothing and settles the step)."""
         remaining = seconds
         while remaining > 1e-9 and self._still_running(step):
@@ -631,8 +639,7 @@ class TaskService:
                 self._commit_success(step, attempt_id, output)
                 self._fault("after_commit")
                 return
-            following = self._commit_failure(step, attempt_id, failure, routes)
+            following = self._commit_failure(step, attempt_id, failure, routes, route)
             if following is None:
                 return
-            kind, route = following
-            wait = min(failure.retry_after, BACKOFF_CAP) if kind == "retry" and failure.retry_after else 0.0
+            kind, route, wait = following

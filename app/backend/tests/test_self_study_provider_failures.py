@@ -57,11 +57,11 @@ def test_each_sdk_error_gets_the_executor_kind_that_decides_retry(executor, step
     assert (caught.value.kind, caught.value.code) == ("invalid_output", "invalid_ai_output")
 
 
-def run_task(tmp_path, gateway):
+def run_task(tmp_path, gateway, cap=3):
     store = TaskStore(tmp_path / "t.sqlite3")
     service = TaskService(store, sleep=lambda seconds: None)  # #88: the 429 backoff is not waited in tests
     owner = store.create_owner()
-    task = service.create_task(owner, {"targets": [dict(STEP["input"])], "initial_cap": 3, "request_id": str(uuid.uuid4())})
+    task = service.create_task(owner, {"targets": [dict(STEP["input"])], "initial_cap": cap, "request_id": str(uuid.uuid4())})
     assert service.run_next(CompositeExecutor({"outline": OutlineExecutor(gateway)})) is True
     return service.get_task(owner, task["task_id"]), service.list_attempts(task["task_id"])
 
@@ -74,6 +74,15 @@ def test_a_provider_outage_retries_once_falls_back_once_then_pauses_as_provider_
     assert [a["kind"] for a in attempts] == ["initial", "retry", "fallback"] and paused["budget"]["used"] == 3
     assert [call["model_id"] for call in gateway.calls] == ["gemini-text-a", "gemini-text-a", "llama-text-b"]
     assert paused["steps"][0]["error_code"] == "generation_unavailable"
+
+
+@pytest.mark.parametrize("name", list(TRANSIENT))
+def test_with_calls_left_an_overloaded_fallback_gets_one_more_try_but_a_429_does_not(tmp_path, name):
+    gateway = SpyGateway(error=TRANSIENT[name])
+    paused, attempts = run_task(tmp_path, gateway, cap=10)
+    extra = [] if name.startswith("429") else ["llama-text-b"]
+    assert [call["model_id"] for call in gateway.calls] == ["gemini-text-a", "gemini-text-a", "llama-text-b", *extra], name
+    assert (paused["state"], paused["pause_reason"]) == ("paused", "provider_error") and paused["budget"]["used"] == 3 + len(extra)
 
 
 def test_the_models_malformed_json_pauses_after_one_call_as_invalid_output(tmp_path):
