@@ -111,7 +111,7 @@ def test_the_retry_waits_the_provider_asked_time_then_runs_on_the_same_route(tmp
     h = Harness(tmp_path, [limited(12.0)])
     done = h.run()
     assert sum(h.sleeps) == pytest.approx(12.0)
-    assert h.models == ["primary", "primary"] and done["state"] == "completed" and done["budget"]["used"] == 2
+    assert h.models == ["primary", "primary"] and done["state"] == "completed" and done["budget"]["used"] == 1
 
 
 def test_the_wait_is_capped_and_a_429_without_a_wait_uses_the_default(tmp_path):
@@ -134,14 +134,14 @@ def test_a_long_wait_then_a_failing_fallback_pauses_and_never_retries_the_asked_
     h = Harness(tmp_path, [limited(300.0), outage(), outage()])
     paused = h.run()
     assert h.sleeps == [] and h.models == ["primary", "backup"]
-    assert (paused["state"], paused["pause_reason"]) == ("paused", "provider_error") and paused["budget"]["used"] == 2
+    assert (paused["state"], paused["pause_reason"]) == ("paused", "provider_error") and paused["budget"]["used"] == 1
 
 
-def test_a_long_wait_with_no_fallback_route_pauses_safely_after_one_call(tmp_path):
+def test_a_long_wait_with_no_fallback_route_pauses_safely_after_one_refused_call(tmp_path):
     h = Harness(tmp_path, [limited(300.0)], fallback=False)
     paused = h.run()
     assert h.sleeps == [] and h.models == ["primary"]
-    assert (paused["state"], paused["pause_reason"]) == ("paused", "provider_error") and paused["budget"]["used"] == 1
+    assert (paused["state"], paused["pause_reason"]) == ("paused", "provider_error") and paused["budget"]["used"] == 0
 
 
 def test_a_503_and_a_timeout_retry_at_once_as_before(tmp_path):
@@ -166,7 +166,7 @@ def test_cancel_or_pause_during_the_wait_stops_calls_and_spends_nothing(tmp_path
             harness.act(action)
     h = Harness(tmp_path, [limited(20.0)], on_sleep=once)
     after = h.run()
-    assert h.models == ["primary"] and after["state"] == state and after["budget"]["used"] == 1
+    assert h.models == ["primary"] and after["state"] == state and after["budget"]["used"] == 0
     assert sum(h.sleeps) < 20.0, "the wait ended when the step was stopped"
 
 
@@ -180,7 +180,7 @@ def test_a_lease_lost_during_the_wait_makes_no_call_and_spends_nothing(tmp_path)
     h = Harness(tmp_path, [limited(20.0)], on_sleep=expire)
     h.run()
     assert h.models == ["primary"]
-    assert h.service.get_task(h.owner, h.task["task_id"])["budget"]["used"] == 1
+    assert h.service.get_task(h.owner, h.task["task_id"])["budget"]["used"] == 0
 
 
 # ---- overloaded fallback: one more try (owner's decision 2026-12-23, extends #88) -----------------
@@ -238,14 +238,15 @@ def test_a_fallback_overloaded_twice_pauses_without_a_fifth_call(tmp_path):
 def test_a_long_429_then_an_overloaded_fallback_never_goes_back_to_the_asked_route(tmp_path):
     h = Harness(tmp_path, [limited(300.0), overload()])
     done = h.run()
-    assert h.models == ["primary", "backup", "backup"] and done["state"] == "completed" and done["budget"]["used"] == 3
+    assert h.models == ["primary", "backup", "backup"] and done["state"] == "completed" and done["budget"]["used"] == 2
 
 
 @pytest.mark.parametrize("failure", [outage(), limited(8.0), ExecutorError("invalid_output", "invalid_ai_output")], ids=["unknown", "429", "bad-output"])
 def test_a_fallback_that_fails_for_another_reason_is_not_tried_again(tmp_path, failure):
     h = Harness(tmp_path, [overload(), overload(), failure])
     paused = h.run()
-    assert h.models == ["primary", "primary", "backup"] and paused["state"] == "paused" and paused["budget"]["used"] == 3
+    assert h.models == ["primary", "primary", "backup"] and paused["state"] == "paused"
+    assert paused["budget"]["used"] == (2 if failure.retry_after else 3)  # a refused call goes back to the budget
 
 
 def test_no_extra_try_without_a_fallback_route(tmp_path):
@@ -294,3 +295,90 @@ def test_a_one_step_task_with_the_suggested_cap_can_use_every_call_of_the_step(t
     h = Harness(tmp_path, [overload()] * 3, cap=suggested)
     done = h.run()
     assert h.models == ["primary", "primary", "backup", "backup"] and done["state"] == "completed"
+
+
+# ---- a 429 spends no call, an unusable answer gets one retry (owner's decision 2026-12-24) --------
+
+def bad_answer():
+    return ExecutorError("invalid_output", "invalid_ai_output", "sai khuôn", input_tokens=3350, output_tokens=2269)
+
+
+def test_a_429_gives_its_call_back_so_a_cap_of_one_still_completes(tmp_path):
+    h = Harness(tmp_path, [limited(8.0)], cap=1)
+    done = h.run()
+    assert h.models == ["primary", "primary"] and done["state"] == "completed" and done["budget"]["used"] == 1
+    assert [a["state"] for a in h.service.list_attempts(h.task["task_id"])] == ["failed", "succeeded"], "the refused call stays in the log"
+
+
+def test_a_429_on_every_route_never_loops_although_it_spends_nothing(tmp_path):
+    h = Harness(tmp_path, [limited(1.0)] * 20, cap=1)
+    paused = h.run()
+    assert h.models == ["primary", "primary", "backup"]
+    assert (paused["state"], paused["pause_reason"]) == ("paused", "provider_error") and paused["budget"]["used"] == 0
+
+
+def test_a_call_already_closed_as_unknown_stays_counted_when_its_429_arrives_late(tmp_path):
+    h = Harness(tmp_path, [limited(8.0)])
+    answer = h.provider.run
+
+    def lost_meanwhile(step, route):
+        h.clock.advance(LEASE_TTL + 1)
+        h.service.reconcile()
+        return answer(step, route)
+    h.provider.run = lost_meanwhile
+    after = h.run()
+    assert after["budget"]["used"] == 1
+
+
+def test_an_unusable_answer_is_asked_again_once_at_once_and_then_pauses(tmp_path):
+    h = Harness(tmp_path, [bad_answer()])
+    done = h.run()
+    assert h.models == ["primary", "primary"] and h.sleeps == [] and done["state"] == "completed" and done["budget"]["used"] == 2
+    h = Harness(tmp_path / "again", [bad_answer()] * 5)
+    paused = h.run()
+    assert h.models == ["primary", "primary"] and kinds(h) == ["initial", "retry"]
+    assert (paused["state"], paused["pause_reason"]) == ("paused", "invalid_output") and paused["budget"]["used"] == 2
+
+
+def test_an_unusable_answer_on_the_last_call_names_the_answer_not_the_cap(tmp_path):
+    h = Harness(tmp_path, [bad_answer()], cap=1)
+    paused = h.run()
+    assert h.models == ["primary"] and paused["pause_reason"] == "invalid_output"
+
+
+@pytest.mark.parametrize("script, spent", [([limited(8.0), bad_answer()], 2), ([bad_answer(), limited(8.0)], 2)], ids=["429 first", "bad answer first"])
+def test_a_429_and_an_unusable_answer_do_not_take_each_others_retry(tmp_path, script, spent):
+    # The live run of 2026-12-24: an answer thrown away used up the minute's tokens, so the next call was refused.
+    h = Harness(tmp_path, script)
+    done = h.run()
+    assert h.models == ["primary"] * 3 and sum(h.sleeps) == pytest.approx(8.0)
+    assert done["state"] == "completed" and done["budget"]["used"] == spent
+
+
+def test_an_outage_and_an_unusable_answer_share_the_retry_so_a_step_never_spends_more_than_planned(tmp_path):
+    h = Harness(tmp_path, [overload(), bad_answer()])
+    paused = h.run()
+    assert h.models == ["primary", "primary"] and paused["pause_reason"] == "invalid_output"
+
+
+def test_no_order_of_failures_makes_a_step_spend_more_than_its_planned_calls(tmp_path):
+    from itertools import product
+
+    from lessonai.services.self_study.tasks import STEP_CALLS
+    for number, script in enumerate(product([limited, None, overload], repeat=5)):
+        h = Harness(tmp_path / str(number), [limited(1.0) if f is limited else bad_answer() if f is None else overload() for f in script], cap=50)
+        assert h.run()["budget"]["used"] <= STEP_CALLS and len(h.models) <= STEP_CALLS + 1
+
+
+def test_the_retry_of_a_paused_task_starts_a_fresh_run_with_its_own_retry(tmp_path):
+    h = Harness(tmp_path, [bad_answer(), bad_answer(), bad_answer()])
+    h.run()
+    h.act("retry")
+    done = h.run()
+    assert h.models == ["primary"] * 4 and done["state"] == "completed" and done["budget"]["used"] == 4
+
+
+def test_the_tokens_of_a_refused_answer_are_kept(tmp_path):
+    h = Harness(tmp_path, [bad_answer()])
+    h.run()
+    assert [(a["state"], a["input_tokens"], a["output_tokens"]) for a in h.service.list_attempts(h.task["task_id"])][0] == ("failed", 3350, 2269)

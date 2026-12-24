@@ -154,14 +154,14 @@ def test_first_retry_success_uses_two_calls(service):
     assert done["state"] == "completed" and done["budget"]["used"] == 2
 
 
-def test_invalid_output_pauses_without_retry(service):
+def test_invalid_output_is_retried_once_then_pauses(service):
     owner = new_owner(service)
-    provider = FakeProvider([ExecutorError("invalid_output", "invalid_output", "sai cấu trúc")])
+    provider = FakeProvider([ExecutorError("invalid_output", "invalid_output", "sai cấu trúc")] * 2)
     task = service.create_task(owner, outline_input())
     run_all(service, provider)
     paused = service.get_task(owner, task["task_id"])
     assert (paused["state"], paused["pause_reason"]) == ("paused", "invalid_output")
-    assert len(provider.calls) == 1
+    assert len(provider.calls) == 2 and paused["budget"]["used"] == 2
 
 
 def test_cap_is_enforced_before_every_send_and_retry_does_not_reset_it(service):

@@ -487,7 +487,7 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
           )}
           {request && (
             <div className="ss-form">
-              <p>Dự kiến {request.plan.estimated} lượt gọi AI. Hạn mức đề xuất: {request.plan.suggested_cap} lượt (tối đa {request.plan.max_cap}). Lượt thử lại và dự phòng cũng được tính.</p>
+              <p>Dự kiến {request.plan.estimated} lượt gọi AI. Hạn mức đề xuất: {request.plan.suggested_cap} lượt (tối đa {request.plan.max_cap}). Lượt thử lại và dự phòng cũng được tính; lượt bị nhà cung cấp từ chối vì quá giới hạn tốc độ thì không.</p>
               <label className="ss-field">Hạn mức lượt gọi Cảnh
                 <input inputMode="numeric" value={request.cap} onChange={event => setRequest({ ...request, cap: event.target.value })} />
               </label>

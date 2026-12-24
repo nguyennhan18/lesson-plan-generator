@@ -815,3 +815,31 @@ test('xác nhận và trình chiếu Đồ thị tương tác (miền tô, cực
   await page.keyboard.press('Escape');
   expect(problems).toEqual([]);
 });
+
+test('Định tuyến nhà cung cấp: tên khóa riêng chưa có tác dụng nên bị báo ngay và không lưu được', async ({ page }) => {
+  await openWorkbench(page);
+  await page.getByRole('button', { name: 'Menu phụ' }).click();
+  await page.getByRole('button', { name: 'Cài đặt' }).click();
+  const panel = page.getByRole('form', { name: 'Định tuyến nhà cung cấp (nâng cao)' });
+  await panel.getByRole('button', { name: 'Thêm kết nối' }).click();
+  const keyName = panel.getByLabel('Tên biến môi trường');
+  await expect(keyName).toHaveValue('GROQ_API_KEY');
+  await panel.getByLabel('Preset').selectOption('google');
+  await expect(keyName).toHaveValue('GEMINI_API_KEY');
+  await panel.getByLabel('Preset').selectOption('openai');
+  await expect(keyName).toHaveValue('');
+  await panel.getByLabel('Preset').selectOption('groq');
+
+  await keyName.fill('my_groq_key');
+  await expect(panel.getByText('Tên này chưa dùng được, hãy đổi thành GROQ_API_KEY')).toBeVisible();
+  const save = panel.getByRole('button', { name: 'Lưu định tuyến nhà cung cấp' });
+  await save.click();
+  await expect(panel.getByRole('alert')).toContainText('chưa hỗ trợ khóa API riêng cho từng kết nối');
+
+  await keyName.fill('GROQ_API_KEY');
+  await save.click();
+  await expect(panel.getByRole('alert')).toBeHidden();
+  await panel.getByRole('button', { name: 'Xoá' }).click(); // trả máy chủ thử về như cũ
+  await save.click();
+  await expect(panel.getByText('Chưa có kết nối nào.')).toBeVisible();
+});

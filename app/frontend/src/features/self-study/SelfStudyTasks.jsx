@@ -256,7 +256,7 @@ export default function SelfStudyTasks({ record, locked, onDeliver }) {
           {!plan && <button type="button" className="wb-btn" disabled={busy || !goals.trim() || !factLimit.ok} onClick={preview}>Xem số lượt dự kiến</button>}
           {plan && (
             <div className="ss-form">
-              <p>Dự kiến {plan.estimated} lượt gọi AI. Hạn mức đề xuất: {plan.suggested_cap} lượt (tối đa {plan.max_cap}). Lượt thử lại và dự phòng cũng được tính.</p>
+              <p>Dự kiến {plan.estimated} lượt gọi AI. Hạn mức đề xuất: {plan.suggested_cap} lượt (tối đa {plan.max_cap}). Lượt thử lại và dự phòng cũng được tính; lượt bị nhà cung cấp từ chối vì quá giới hạn tốc độ thì không.</p>
               <label className="ss-field">Hạn mức lượt gọi
                 <input inputMode="numeric" value={cap} onChange={event => setCap(event.target.value)} />
               </label>

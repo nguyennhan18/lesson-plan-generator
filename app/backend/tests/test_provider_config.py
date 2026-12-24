@@ -133,3 +133,25 @@ def test_check_is_ready_only_when_the_env_var_is_actually_set(owner_client, monk
 def test_check_never_accepts_a_live_mode_in_this_slice(owner_client):
     response = owner_client.post("/api/v1/providers/check", json={"connection_id": "c1", "mode": "live"})
     assert response.status_code == 422
+
+
+# ---------------------------------------------------------------- a key of one's own per connection is not supported yet
+
+@pytest.mark.parametrize("preset, key_env", [("google", "GEMINI_API_KEY"), ("groq", "GROQ_API_KEY")])
+def test_a_key_name_that_would_have_no_effect_is_refused_and_names_the_one_that_works(owner_client, preset, key_env):
+    def save(secret_ref):
+        return owner_client.post("/api/v1/providers/config", json={
+            "expected_revision": 0, "connections": [connection(preset_id=preset, secret_ref=secret_ref)], "assignments": []})
+    refused = save("MY_OWN_KEY")
+    assert refused.status_code == 422 and refused.json()["detail"]["code"] == "provider_config_invalid"
+    assert key_env in refused.json()["detail"]["message"] and "chưa hỗ trợ" in refused.json()["detail"]["message"]
+    assert owner_client.get("/api/v1/providers/config").json()["revision"] == 0, "nothing was saved"
+    assert save(key_env).status_code == 200
+
+
+def test_check_does_not_call_a_connection_saved_earlier_with_such_a_name_ready(owner_client, monkeypatch):
+    from lessonai.core import provider_settings as storage
+    monkeypatch.setenv("MY_OWN_KEY", "set-but-never-used")
+    storage.write(0, [connection(preset_id="groq", secret_ref="MY_OWN_KEY")], [])
+    answer = owner_client.post("/api/v1/providers/check", json={"connection_id": "c1"}).json()
+    assert answer["status"] == "unconfigured" and "GROQ_API_KEY" in answer["detail"]

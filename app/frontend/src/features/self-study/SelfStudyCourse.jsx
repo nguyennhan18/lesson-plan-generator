@@ -150,7 +150,7 @@ export default function SelfStudyCourse({ records, courses = [], onApplied }) {
       )}
       {request && (
         <div className="ss-form">
-          <p>{`Dự kiến ${request.plan.estimated} lượt gọi AI cho ${request.targets.length} Bài học. Hạn mức đề xuất: ${request.plan.suggested_cap} lượt (tối đa ${request.plan.max_cap}). Lượt thử lại và dự phòng cũng được tính chung.`}</p>
+          <p>{`Dự kiến ${request.plan.estimated} lượt gọi AI cho ${request.targets.length} Bài học. Hạn mức đề xuất: ${request.plan.suggested_cap} lượt (tối đa ${request.plan.max_cap}). Lượt thử lại và dự phòng cũng được tính chung; lượt bị nhà cung cấp từ chối vì quá giới hạn tốc độ thì không.`}</p>
           <label className="ss-field">Hạn mức lượt gọi cả lượt
             <input inputMode="numeric" value={request.cap} onChange={event => setRequest({ ...request, cap: event.target.value })} />
           </label>

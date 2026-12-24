@@ -152,3 +152,16 @@ def test_general_tasks_use_only_gemini_models_that_answer_on_the_free_tier(isola
         assert [(r.provider_id, r.model_name) for r in gateway.get_active_routes(task)] == [groq, *google]
     for task in ("lesson_plan", "an_unknown_task"):
         assert [(r.provider_id, r.model_name) for r in gateway.get_active_routes(task)] == [*google, groq]
+
+
+def test_a_saved_connection_naming_a_key_that_is_never_used_leaves_a_warning(isolated_config, monkeypatch, caplog):
+    monkeypatch.setenv("MY_GROQ_KEY", "configured-key")
+    save([connection()], [assignment()])
+    with caplog.at_level("WARNING", logger="lessonai.llm"):
+        LLMGateway().get_active_routes("chat")
+    assert "MY_GROQ_KEY" in caplog.text and "GROQ_API_KEY" in caplog.text and "configured-key" not in caplog.text
+
+
+def test_every_preset_the_gateway_can_call_has_its_key_name(isolated_config):
+    from lessonai.core.provider_catalog import KEY_ENV
+    assert set(KEY_ENV) == set(LLMGateway._DISPATCHABLE_PRESETS)
