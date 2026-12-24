@@ -20,6 +20,7 @@ from pathlib import Path
 
 from lessonai.core.config import BACKEND_DIR
 from lessonai.llm import tracing
+from lessonai.core.provider_catalog import KEY_ENV
 from lessonai.llm.adapters.gemini import call_gemini, to_gemini_response_schema  # noqa: F401  Re-exported for compat.
 from lessonai.llm.text_cleanup import fix_latex_backslashes, strip_markdown_json_fence  # noqa: F401  Re-exported for compat.
 
@@ -339,6 +340,10 @@ class LLMGateway:
             api_key = os.getenv(connection["secret_ref"])
             if not api_key:
                 continue
+            key_env = KEY_ENV[connection["preset_id"]]
+            if connection["secret_ref"] != key_env:  # lưu từ trước khi tên này bị từ chối lúc lưu
+                logger.warning("[LLM Gateway] Kết nối %s ghi khóa %s nhưng lượt gọi %s luôn dùng khóa trong %s.",
+                               connection_id, connection["secret_ref"], connection["preset_id"], key_env)
             route_key = f"{connection['preset_id']}:{model_name}"
             if self._unavailable(route_key):
                 continue

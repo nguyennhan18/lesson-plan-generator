@@ -7,7 +7,7 @@ request apart.
 import os
 
 from lessonai.core import provider_settings as storage
-from lessonai.core.provider_catalog import ALL_PRESETS
+from lessonai.core.provider_catalog import ALL_PRESETS, KEY_ENV
 from lessonai.schemas.provider_settings import (
     Assignment,
     ConnectionInput,
@@ -38,6 +38,16 @@ def _preset_ids() -> set[str]:
     return {p.id for p in ALL_PRESETS}
 
 
+def _unusable_key_name(connection: ConnectionInput) -> str | None:
+    """Why this connection's `secret_ref` would have no effect, or None. Presets with no working call yet may name any variable."""
+    key_env = KEY_ENV.get(connection.preset_id)
+    if key_env is None or connection.secret_ref == key_env:
+        return None
+    return (f"Kết nối '{connection.label or connection.id}' ({connection.preset_id}): chưa hỗ trợ khóa API riêng cho từng kết nối. "
+            f"Máy chủ luôn gọi {connection.preset_id} bằng khóa trong biến {key_env}, nên tên '{connection.secret_ref}' không có tác dụng. "
+            f"Hãy đổi thành {key_env}.")
+
+
 def _connection_view(raw: dict) -> ConnectionView:
     connection = ConnectionInput.model_validate(raw)
     return ConnectionView(
@@ -63,6 +73,8 @@ def _validate(connections: list[ConnectionInput], assignments: list[Assignment])
     for connection in connections:
         if connection.preset_id not in known_presets:
             raise ProviderConfigInvalid(f"preset_id '{connection.preset_id}' không có trong catalog")
+        if problem := _unusable_key_name(connection):
+            raise ProviderConfigInvalid(problem)
     known_connection_ids = set(connection_ids)
     for assignment in assignments:
         if assignment.primary_connection_id not in known_connection_ids:
@@ -99,6 +111,8 @@ def check_connection(connection_id: str) -> ProviderCheckResponse:
     if connection.preset_id not in _preset_ids():
         return ProviderCheckResponse(connection_id=connection_id, mode="config_only",
                                       status="unknown_preset", detail="preset_id không còn trong catalog.")
+    if problem := _unusable_key_name(connection):  # saved before such a name was refused
+        return ProviderCheckResponse(connection_id=connection_id, mode="config_only", status="unconfigured", detail=problem)
     if not os.getenv(connection.secret_ref):
         return ProviderCheckResponse(
             connection_id=connection_id, mode="config_only", status="unconfigured",

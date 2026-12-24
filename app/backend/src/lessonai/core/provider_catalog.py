@@ -131,6 +131,10 @@ GROQ_PRESET = Preset("groq", "llm", "OpenAIChatAdapter (transport chung)", "exis
 
 ALL_PRESETS: tuple[Preset, ...] = PRESETS + (GROQ_PRESET,)
 
+# The one environment variable each callable preset takes its key from: `llm/gateway.py` builds a single client per provider from it.
+# A connection naming another variable would be shown as set up while every call still used this key.
+KEY_ENV = {"google": "GEMINI_API_KEY", "groq": "GROQ_API_KEY"}
+
 
 def presets_by_capability(capability: Capability) -> tuple[Preset, ...]:
     return tuple(p for p in PRESETS if p.capability == capability)

@@ -9,7 +9,8 @@ const TASKS = [
   { id: 'self_study_outline', label: 'Dàn ý tự học' },
   { id: 'self_study_scenes', label: 'Cảnh tự học' },
 ];
-const DISPATCHABLE_PRESETS = new Set(['google', 'groq']);
+// Preset gọi được thật và biến môi trường duy nhất máy chủ lấy khóa cho nó (KEY_ENV trong core/provider_catalog.py; máy chủ từ chối lưu tên khác).
+const KEY_ENV = { google: 'GEMINI_API_KEY', groq: 'GROQ_API_KEY' };
 
 let connectionSeq = 0;
 const newConnectionId = () => `conn-${Date.now()}-${connectionSeq++}`;
@@ -75,7 +76,7 @@ export default function WorkbenchProviderSettings() {
     const id = newConnectionId();
     setConnections(current => [...current, {
       id, preset_id: 'groq', label: '', base_url: null, region: null,
-      secret_ref: '', allowed_models: [], secret_configured: false,
+      secret_ref: KEY_ENV.groq, allowed_models: [], secret_configured: false,
     }]);
   };
 
@@ -137,7 +138,8 @@ export default function WorkbenchProviderSettings() {
     <form className="wb-form" onSubmit={handleSave} aria-label="Định tuyến nhà cung cấp (nâng cao)">
       <p className="wb-meta">
         Hiện chỉ Google Gemini và Groq thực sự chạy được; các preset khác trong danh mục chưa được nối tới máy chủ.
-        Mỗi Kết nối tham chiếu TÊN một biến môi trường trên máy (ví dụ <code>MY_GROQ_KEY</code>) — không dán khóa API vào đây.
+        Mỗi Kết nối tham chiếu TÊN một biến môi trường trên máy — không dán khóa API vào đây.
+        Chưa hỗ trợ khóa riêng cho từng kết nối: Google luôn dùng <code>GEMINI_API_KEY</code>, Groq luôn dùng <code>GROQ_API_KEY</code>.
       </p>
       {error && <p role="alert" className="wb-error-text">{error}</p>}
 
@@ -147,12 +149,16 @@ export default function WorkbenchProviderSettings() {
         <div className="wb-form-row" key={conn.id}>
           <select
             value={conn.preset_id}
-            onChange={e => updateConnection(conn.id, { preset_id: e.target.value })}
+            onChange={e => updateConnection(conn.id, {
+              preset_id: e.target.value,
+              // tên khóa cố định theo preset; rời Google/Groq thì bỏ tên cũ để không gắn nhầm khóa
+              secret_ref: KEY_ENV[e.target.value] || (Object.values(KEY_ENV).includes(conn.secret_ref) ? '' : conn.secret_ref),
+            })}
             aria-label="Preset"
           >
             {llmPresets.map(p => (
               <option key={p.id} value={p.id}>
-                {p.id}{DISPATCHABLE_PRESETS.has(p.id) ? '' : ' (chưa nối)'}
+                {p.id}{KEY_ENV[p.id] ? '' : ' (chưa nối)'}
               </option>
             ))}
           </select>
@@ -162,7 +168,8 @@ export default function WorkbenchProviderSettings() {
             onChange={e => updateConnection(conn.id, { label: e.target.value })}
           />
           <input
-            placeholder="Tên biến môi trường, ví dụ MY_GROQ_KEY"
+            placeholder="Tên biến môi trường, ví dụ OPENAI_API_KEY"
+            aria-label="Tên biến môi trường"
             value={conn.secret_ref}
             onChange={e => updateConnection(conn.id, { secret_ref: e.target.value.toUpperCase() })}
           />
@@ -173,7 +180,9 @@ export default function WorkbenchProviderSettings() {
               allowed_models: e.target.value.split(',').map(s => s.trim()),
             })}
           />
-          <span className="wb-meta">{conn.secret_configured ? '✅ đã đặt biến' : '❌ chưa đặt biến'}</span>
+          {KEY_ENV[conn.preset_id] && conn.secret_ref !== KEY_ENV[conn.preset_id]
+            ? <span className="wb-error-text">Tên này chưa dùng được, hãy đổi thành {KEY_ENV[conn.preset_id]}</span>
+            : <span className="wb-meta">{conn.secret_configured ? '✅ đã đặt biến' : '❌ chưa đặt biến'}</span>}
           <button type="button" className="wb-btn wb-btn--quiet" onClick={() => removeConnection(conn.id)}>Xoá</button>
         </div>
       ))}
