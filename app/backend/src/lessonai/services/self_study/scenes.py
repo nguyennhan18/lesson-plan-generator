@@ -10,6 +10,8 @@ and only the kinds already supported. Text only, like the outline step (same ima
 
 A variation or sign table the AI wrote itself (as a `table` or a LaTeX array) blocks its scene when the scene is built:
 the machine computes those (visual `bbt`), the AI may not write them (ADR 0003). Tables a person wrote are not judged.
+The same goes for its words: a sentence about the derivative's sign or an extremum that the machine proves false
+(`prose_math`) blocks the scene, only the question it is in, or only drops the narration that says it.
 """
 import base64
 import hashlib
@@ -26,11 +28,12 @@ from lessonai.services.math.math_expression import ExpressionError, parse_expres
 from lessonai.services.math.math_spec import verify_claim
 from lessonai.services.self_study.assessment import KIND_WORDS, assess_question, known_error, machine_proof
 from lessonai.services.self_study.outline_executor import executor_error, quoted_facts, refuse_image_route, text_routes
+from lessonai.services.self_study.prose_math import prose_errors
 from lessonai.services.self_study.tasks import Executor, ExecutorError, StepOutput, fingerprint
 from lessonai.services.visuals.geometry_scene import VisualError, normalize_oxyz_spec, normalize_spec
 from lessonai.services.visuals.workbench_visuals import classify_bbt_family
 
-SCENE_PROMPT_VERSION = "self-study-scenes-v4"
+SCENE_PROMPT_VERSION = "self-study-scenes-v5"
 # Formats the validators accept, shown to the model verbatim; a test runs each through the product's own gate so the prompt cannot drift.
 VISUAL_DATA_EXAMPLES = {
     "graph": {"expression": "x^3-3*x", "domain": ""},
@@ -56,6 +59,7 @@ SYSTEM_PROMPT = (
     + "; ".join(f"{kind}: {json.dumps(data, ensure_ascii=False)}" for kind, data in VISUAL_DATA_EXAMPLES.items()) + ". "
     "Không tự viết bảng biến thiên hay bảng xét dấu bằng table, formula hay text: máy tính và vẽ bảng đó từ visual bbt, bảng tự viết làm Cảnh bị chặn. "
     "bbt chỉ nhận hàm bậc ba, hàm bậc nhất trên bậc nhất và hàm bậc hai trên bậc nhất, hệ số là số cụ thể; hàm khác thì xét dấu đạo hàm bằng lời trong worked_example. "
+    "Khi ghi dấu đạo hàm, tính đồng biến, nghịch biến hay cực trị bằng lời, phải thử một giá trị x trong từng khoảng rồi mới ghi dấu; máy đối chiếu các câu đó với đạo hàm và chặn Cảnh có câu sai. "
     "Để máy kiểm chứng đáp án, đặt claim vào phương án đúng của câu single_choice: claim.function là hàm số (variable, parameters, expression), "
     f"claim.kind là một trong {', '.join(KIND_WORDS)}, claim.expression là biểu thức kết quả. Khi có claim, đề phải ghi hàm số trong $...$ và nêu đúng loại câu hỏi; đề chỉ gồm hàm số trong $...$ và lời hỏi đúng loại đó "
     "(ví dụ «Đạo hàm của hàm số $y=...$ là»), không thêm bậc, điểm, khoảng, số lượng, giá trị hay lời dẫn khác, "
@@ -302,19 +306,31 @@ def _own_table_problems(blocks):
 def build_scenes(step, drafts, scene_id=None):
     """Drafts (model dumps) -> Scene records with their own gate result. Bad scenes stay, marked blocked."""
     scenes = []
-    for draft in drafts:
-        verdicts = judge_questions(draft)
+    errors, unchecked = prose_errors(drafts)
+    for index, draft in enumerate(drafts):
+        verdicts, said = judge_questions(draft), errors[index]
+        for at, (problem, _) in list(verdicts.items()):
+            if said[at]["block"] and not problem:
+                verdicts[at] = (" ".join(said[at]["block"]), None)
         status, problems = gate_scene(draft, verdicts)
-        own_tables = _own_table_problems(draft["blocks"])
-        if own_tables:
-            status, problems = "blocked", own_tables + problems
+        untrue = [message for at, found in enumerate(said) if at not in verdicts for message in found["block"]]
+        wrong = _own_table_problems(draft["blocks"]) + untrue + (["Hãy bấm «Tạo lại» ở Cảnh này."] if untrue else [])
+        if wrong:
+            status, problems = "blocked", wrong + problems
+        if index in unchecked:
+            problems = problems + ["Chưa kiểm được bằng máy các câu về dấu đạo hàm và cực trị trong Cảnh này; hãy tự đối chiếu."]
+            status = "needs_review" if status == "ready" else status
         leaks = [at for at, block in enumerate(draft["blocks"]) if block.get("kind") == "question" and _narration_gives_answer(block)]
         if leaks:
             problems = problems + [f"Lời giảng của câu hỏi «{draft['blocks'][at]['question'].get('prompt', '')[:80]}» nêu đáp án nên đã bị bỏ." for at in leaks]
             status = "needs_review" if status == "ready" else status
+        misstated = [at for at, found in enumerate(said) if found["narration"]]
+        if misstated:
+            problems = problems + [f"Lời giảng có câu sai nên đã bị bỏ. {message}" for at in misstated for message in said[at]["narration"]]
+            status = "needs_review" if status == "ready" else status
         blocks, base_ids = [], {}
         for at, block in enumerate(draft["blocks"]):
-            narration = None if at in leaks else block.get("narration")
+            narration = None if at in leaks or at in misstated else block.get("narration")
             block = {key: value for key, value in block.items() if key != "narration"}
             if block["kind"] == "question" and status != "blocked":
                 block = _finish_question(block, base_ids, *verdicts[at])

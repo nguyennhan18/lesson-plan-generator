@@ -78,7 +78,7 @@ def test_a_short_answer_does_not_make_every_narration_a_leak():
 
 
 def test_prompt_asks_for_narration_and_forbids_giving_the_answer():
-    assert scenes.SCENE_PROMPT_VERSION == "self-study-scenes-v4"
+    assert scenes.SCENE_PROMPT_VERSION == "self-study-scenes-v5"
     assert "narration" in scenes.SYSTEM_PROMPT
     assert "không nêu đáp án" in scenes.SYSTEM_PROMPT
 
