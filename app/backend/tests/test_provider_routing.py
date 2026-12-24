@@ -137,3 +137,18 @@ def test_self_study_tasks_can_be_assigned_like_the_other_tasks(isolated_config, 
     monkeypatch.setenv("GROQ_API_KEY", "legacy-key")
     assert [(r.provider_id, r.model_name) for r in gateway.get_active_routes("self_study_outline")] == [
         ("groq", "openai/gpt-oss-120b")]
+
+
+# ---------------------------------------------------------------- the hardcoded Google models (measured 2026-12-23)
+
+def test_general_tasks_use_only_gemini_models_that_answer_on_the_free_tier(isolated_config, monkeypatch):
+    # gemini-3.8-flash keeps failing with 503/504; gemini-4-hydrogen's 20 requests/day belong to the build step.
+    monkeypatch.setenv("GROQ_API_KEY", "groq-key")
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-key")
+    gateway = LLMGateway()
+    groq = ("groq", "openai/gpt-oss-120b")
+    google = [("google", "gemini-3.1-flash-lite"), ("google", "gemini-3.5-flash-lite")]
+    for task in ("outline", "slide", "chat"):
+        assert [(r.provider_id, r.model_name) for r in gateway.get_active_routes(task)] == [groq, *google]
+    for task in ("lesson_plan", "an_unknown_task"):
+        assert [(r.provider_id, r.model_name) for r in gateway.get_active_routes(task)] == [*google, groq]
