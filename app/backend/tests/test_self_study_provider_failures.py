@@ -71,7 +71,7 @@ def test_a_provider_outage_retries_once_falls_back_once_then_pauses_as_provider_
     gateway = SpyGateway(error=TRANSIENT[name])
     paused, attempts = run_task(tmp_path, gateway)
     assert (paused["state"], paused["pause_reason"]) == ("paused", "provider_error"), name
-    assert [a["kind"] for a in attempts] == ["initial", "retry", "fallback"] and paused["budget"]["used"] == 3
+    assert [a["kind"] for a in attempts] == ["initial", "retry", "fallback"] and paused["budget"]["used"] == (0 if name.startswith("429") else 3)
     assert [call["model_id"] for call in gateway.calls] == ["gemini-text-a", "gemini-text-a", "llama-text-b"]
     assert paused["steps"][0]["error_code"] == "generation_unavailable"
 
@@ -82,11 +82,11 @@ def test_with_calls_left_an_overloaded_fallback_gets_one_more_try_but_a_429_does
     paused, attempts = run_task(tmp_path, gateway, cap=10)
     extra = [] if name.startswith("429") else ["llama-text-b"]
     assert [call["model_id"] for call in gateway.calls] == ["gemini-text-a", "gemini-text-a", "llama-text-b", *extra], name
-    assert (paused["state"], paused["pause_reason"]) == ("paused", "provider_error") and paused["budget"]["used"] == 3 + len(extra)
+    assert (paused["state"], paused["pause_reason"]) == ("paused", "provider_error") and paused["budget"]["used"] == (4 if extra else 0)
 
 
-def test_the_models_malformed_json_pauses_after_one_call_as_invalid_output(tmp_path):
+def test_the_models_malformed_json_is_retried_once_then_pauses_as_invalid_output(tmp_path):
     gateway = SpyGateway(error=INVALID)
     paused, attempts = run_task(tmp_path, gateway)
     assert (paused["state"], paused["pause_reason"]) == ("paused", "invalid_output")
-    assert len(gateway.calls) == 1 and paused["budget"]["used"] == 1 and paused["steps"][0]["error_code"] == "invalid_ai_output"
+    assert [call["model_id"] for call in gateway.calls] == ["gemini-text-a"] * 2 and paused["budget"]["used"] == 2 and paused["steps"][0]["error_code"] == "invalid_ai_output"

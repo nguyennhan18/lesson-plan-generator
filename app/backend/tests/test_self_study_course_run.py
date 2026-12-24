@@ -120,10 +120,10 @@ def test_a_bad_answer_in_one_lesson_pauses_the_run_and_the_finished_lessons_stay
     service = TaskService(store)
     owner = new_owner(service)
     provider = LessonProvider()
-    provider.script = [None, None, ExecutorError("invalid_output", "scenes_invalid")]
+    provider.script = [None, None, ExecutorError("invalid_output", "scenes_invalid"), ExecutorError("invalid_output", "scenes_invalid")]
     task = service.create_task(owner, course_input(cap=20))
     run_all(service, provider)
     state = service.get_task(owner, task["task_id"])
-    assert state["state"] == "paused" and len(provider.served) == 3
+    assert state["state"] == "paused" and len(provider.served) == 4  # the bad answer was asked again once
     assert [(s["lesson_id"], s["item_id"]) for s in state["steps"] if s["state"] == "completed"] == [(LESSONS[0], "a"), (LESSONS[0], "b")]
     assert (LESSONS[1], "a") in pending(state) and (LESSONS[2], "b") in pending(state)  # named for the person, nothing silently dropped

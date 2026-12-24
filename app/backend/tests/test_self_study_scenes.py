@@ -185,7 +185,7 @@ def test_a_failing_muc_pauses_the_task_and_retry_reruns_only_that_muc_without_do
     assert [s["state"] for s in paused["steps"]] == ["completed", "failed", "pending"]
     done_result = paused["steps"][0]["result_id"]
     used_before = paused["budget"]["used"]
-    assert used_before == 2
+    assert used_before == 3  # "a" once, "b" twice: an unusable answer is asked again once
 
     spy.fixed = True
     resumed = service.act(owner, task["task_id"], str(uuid.uuid4()), paused["revision"], "retry")

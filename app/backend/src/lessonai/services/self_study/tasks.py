@@ -1,6 +1,7 @@
 """Self-study task engine (T05.1 #67, contract: docs/architecture/self-study-mvp-t03.md).
 
-Durable state machine on SQLite: a call is counted when it is reserved, before it is sent; the sending
+Durable state machine on SQLite: a call is counted when it is reserved, before it is sent, and given back only when it
+certainly produced nothing (never sent, or refused by the provider with a 429); the sending
 right is taken with a conditional reserved -> dispatched change; a worker may only write a result while
 it still holds the step's lease token. Later tickets (T06 scenes, T12 many lessons) add steps and an
 Executor, not another engine.
@@ -17,7 +18,7 @@ from lessonai.core.task_store import TaskStore, new_id, utc_now
 from lessonai.services.self_study import source_facts
 
 MAX_CAP = 100
-STEP_CALLS = 4  # most calls one step can use in a run: the first route twice, an overloaded fallback twice
+STEP_CALLS = 4  # most calls one step can spend in a run: the first route twice, an overloaded fallback twice (a 429 spends none)
 LEASE_TTL = 60.0
 BACKOFF_CAP = 30.0  # longest wait before the one retry on the same route; well inside LEASE_TTL (the heartbeat renews through it)
 BACKOFF_DEFAULT = 5.0  # a 429 that names no wait, and the wait before an overloaded fallback route is tried again
@@ -40,16 +41,19 @@ class TransitionError(Exception):
 
 
 class ExecutorError(Exception):
-    """kind: 'transient' (retry/fallback allowed), 'invalid_output' or 'configuration' (pause).
+    """kind: 'transient' (retry/fallback allowed), 'invalid_output' (one retry, then pause) or 'configuration' (pause).
     retry_after: seconds a 429 asked us to wait (internal; never part of an API envelope), None for any other failure.
-    overloaded: the provider answered 503/504 or timed out (internal too): the one case that gives the fallback route a second try."""
+    overloaded: the provider answered 503/504 or timed out (internal too): the one case that gives the fallback route a second try.
+    input_tokens, output_tokens: what the provider reported for an answer we refused (it was still paid for), None when unknown."""
 
-    def __init__(self, kind, code, message="", retry_after=None, overloaded=False):
+    def __init__(self, kind, code, message="", retry_after=None, overloaded=False, input_tokens=None, output_tokens=None):
         super().__init__(message or code)
         self.kind = kind
         self.code = code
         self.retry_after = retry_after
         self.overloaded = overloaded
+        self.input_tokens = input_tokens
+        self.output_tokens = output_tokens
 
 
 @dataclass(frozen=True)
@@ -516,11 +520,19 @@ class TaskService:
             self._settle_task(conn, step["task_id"])
             return True
 
-    def _commit_failure(self, step, attempt_id, error, routes, route):
-        """Close the attempt on `route`, then decide: retry, fallback, or pause. Returns the next (kind, route, wait) or None."""
+    def _commit_failure(self, step, attempt_id, error, routes, route, refused=0, bad=0):
+        """Close the attempt on `route`, then decide: retry, fallback, or pause. Returns the next (kind, route, wait) or None.
+        refused, bad: 429s and unusable answers this worker has seen on the step so far, this one included. On the first route each of
+        the two gets a retry of its own, because a large answer thrown away is often followed by a 429. A 429 costs no call, so a step
+        still spends at most STEP_CALLS. After a takeover the counts restart at 0 and the stored counters only allow less."""
         with self.store.txn() as conn:
-            conn.execute("UPDATE attempts SET state = 'failed', finished_at = ?, error_code = ? WHERE attempt_id = ?",
-                         (utc_now(), error.code, attempt_id))
+            open_call = conn.execute("SELECT 1 FROM attempts WHERE attempt_id = ? AND state = 'dispatched'", (attempt_id,)).fetchone()
+            conn.execute("UPDATE attempts SET state = 'failed', finished_at = ?, error_code = ?, input_tokens = ?, output_tokens = ? WHERE attempt_id = ?",
+                         (utc_now(), error.code, error.input_tokens, error.output_tokens, attempt_id))
+            if error.retry_after is not None and open_call:
+                # A 429 is a refusal: no answer was generated, so the call goes back to the budget (owner's decision 2026-12-24).
+                # A call reconcile already closed as `unknown` stays counted. The tries of a step stay bounded by its own counters.
+                self._touch(conn, step["task_id"], used=conn.execute("SELECT used FROM tasks WHERE task_id = ?", (step["task_id"],)).fetchone()["used"] - 1)
             if not self._holds(conn, step):
                 return None
             fresh = conn.execute("SELECT retries_used, fallbacks_used FROM steps WHERE step_id = ?", (step["step_id"],)).fetchone()
@@ -529,7 +541,8 @@ class TaskService:
                 # retry (no call, no wait) and fall back, or pause. A fallback also ends the retry's chance, so the
                 # asked route is not called again right after.
                 too_long = error.retry_after is not None and error.retry_after > BACKOFF_CAP
-                if fresh["retries_used"] < 1 and fresh["fallbacks_used"] < 1 and not too_long:
+                own_retry = error.retry_after is not None and refused == 1 and fresh["retries_used"] <= bad
+                if (fresh["retries_used"] < 1 or own_retry) and fresh["fallbacks_used"] < 1 and not too_long:
                     return "retry", routes[0], min(error.retry_after or 0.0, BACKOFF_CAP)
                 if len(routes) > 1 and fresh["fallbacks_used"] < 1:
                     return "fallback", routes[1], 0.0
@@ -540,8 +553,15 @@ class TaskService:
                 if error.overloaded and len(routes) > 1 and route == routes[1] and fresh["fallbacks_used"] < 2 and task["used"] < task["cap"]:
                     return "fallback", route, BACKOFF_DEFAULT
                 reason = "provider_error"
+            elif error.kind == "invalid_output":
+                # One automatic retry on the first route (owner's decision 2026-12-24), unless an outage already used the step's retry.
+                # Without a call left in the cap the step pauses on the bad answer itself, not on the cap.
+                task = conn.execute("SELECT used, cap FROM tasks WHERE task_id = ?", (step["task_id"],)).fetchone()
+                if bad == 1 and fresh["retries_used"] <= refused and fresh["fallbacks_used"] < 1 and task["used"] < task["cap"]:
+                    return "retry", routes[0], 0.0
+                reason = "invalid_output"
             else:
-                reason = "invalid_output" if error.kind == "invalid_output" else "configuration_error"
+                reason = "configuration_error"
             self._fail_step(conn, step, error.code, reason)
             return None
 
@@ -618,7 +638,7 @@ class TaskService:
                     self._fail_step(conn, step, code, "configuration_error")
             return
         kind, route = ("recovery" if step["takeovers_used"] > 0 and step["run_attempts"] == 0 else "initial"), routes[0]
-        wait = 0.0
+        wait, refused, bad = 0.0, 0, 0
         while True:
             if wait:
                 self._wait(step, wait)
@@ -640,7 +660,9 @@ class TaskService:
                 self._commit_success(step, attempt_id, output)
                 self._fault("after_commit")
                 return
-            following = self._commit_failure(step, attempt_id, failure, routes, route)
+            refused += failure.retry_after is not None
+            bad += failure.kind == "invalid_output"
+            following = self._commit_failure(step, attempt_id, failure, routes, route, refused, bad)
             if following is None:
                 return
             kind, route, wait = following
