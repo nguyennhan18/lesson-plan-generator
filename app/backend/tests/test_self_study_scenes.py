@@ -563,3 +563,77 @@ def test_model_content_asking_or_answering_another_quantity_reaches_the_stored_r
 def test_the_prompt_asks_a_claimed_question_to_say_only_the_function_and_its_kind():  # FF1.1: fewer proofs lost; the gate does not rely on it
     assert "đề chỉ gồm hàm số trong $...$ và lời hỏi đúng loại đó" in SYSTEM_PROMPT
     assert "trừ asymptotes ghi đúng dạng x=... và y=..." in SYSTEM_PROMPT  # the asymptote check reads both left sides
+
+
+# ---- Bảng biến thiên và bảng xét dấu do AI tự viết (ADR 0003): hệ thống tính, AI không được viết ----
+
+
+def table(header, *rows, **extra):
+    return {"kind": "table", "header": list(header), "rows": [list(row) for row in rows], **extra}
+
+
+def built(*blocks):
+    return build_scenes({"item_id": "i1", "input_fingerprint": "f" * 64}, [{"title": "C", "stage": "advanced", "blocks": list(blocks)}])[0]
+
+
+# The table the live demo of 2026-12-23 showed the learner: f' > 0 with an arrow going down.
+REAL_WRONG_TABLE = table(["Khoảng $x$", "$f'(x)$", "$f(x)$"], ["$(-\\infty,-1)$", "$+$", "$\\downarrow$"], ["$(-1,1)$", "$-$", "$\\uparrow$"],
+                         ["$(1,\\infty)$", "$+$", "$\\downarrow$"])
+
+
+@pytest.mark.parametrize("block", [
+    REAL_WRONG_TABLE,
+    table(["Khoảng $x$", "$f'(x)$", "$f(x)$"], ["$(-\\infty,-1)$", "$+$", "$\\uparrow$"], ["$(-1,1)$", "$-$", "$\\downarrow$"]),  # a right one is still not the AI's to write
+    table(["$x$", "$-\\infty$", "$-1$", "$1$", "$+\\infty$"], ["$y'$", "$+$", "$0$", "$-$", "$0$ $+$"], ["$y$", "$\\nearrow$", "$2$", "$\\searrow$", "$-2$ $\\nearrow$"]),
+    table(["x", "−∞", "", "−1", "", "+∞"], ["y'", "", "+", "0", "−", ""], ["y", "−∞", "↗", "2", "↘", "−∞"]),
+    table(["Khoảng", "Dấu của $f'(x)$", "Tính chất"], ["$(-\\infty;-1)$", "Dương", "Đồng biến"], ["$(-1;1)$", "Âm", "Nghịch biến"]),
+    table(["Khoảng", "Hàm số"], ["$(0; 2)$", "nghịch biến"], ["$(2; +\\infty)$", "đồng biến"]),
+    table(["Khoảng", "$f'(x)$"], ["$x < -1$", "$> 0$"], ["$-1 < x < 1$", "$< 0$"]),
+    table(["$x$", "$0$", "$2$", "$3$"], ["$f'(x)$", "$-$", "$0$", "$+$"]),  # on a closed interval, no infinity anywhere
+    {"kind": "formula", "latex": "\\begin{array}{c|ccc} x & -\\infty & 0 & +\\infty \\\\ y' & - & 0 & + \\end{array}", "conditions": []},
+    text("Ta có bảng: $\\begin{array}{c|ccc} x & -\\infty & 0 & +\\infty \\\\ y' & - & 0 & + \\end{array}$"),
+    {"kind": "worked_example", "problem": "Xét dấu $y'$.", "steps": ["Lập bảng: $\\begin{array}{c|ccc} x & -\\infty & 0 & +\\infty \\\\ y' & - & 0 & + \\end{array}$"]},
+])
+def test_a_variation_or_sign_table_the_ai_wrote_blocks_its_scene(block):
+    scene_record = built(text(), block)
+    assert scene_record["status"] == "blocked"
+    assert "Bảng biến thiên" in scene_record["problems"][0] and "Tạo lại" in scene_record["problems"][0]
+
+
+@pytest.mark.parametrize("block", [
+    table(["Dấu của $f'(x)$ khi qua $x_0$", "Kết luận"], ["Đổi từ $+$ sang $-$", "$x_0$ là điểm cực đại"], ["Đổi từ $-$ sang $+$", "$x_0$ là điểm cực tiểu"]),
+    table(["$f'(x)$", "Tính đơn điệu"], ["$> 0$", "Đồng biến"], ["$< 0$", "Nghịch biến"]),  # the rule itself, about no particular function
+    table(["$x$", "$-1$", "$0$", "$1$"], ["$y$", "$2$", "$0$", "$-2$"]),  # values
+    table(["Khoảng điểm", "Tần số", "Ghi chú"], ["$[0; 5)$", "$3$", "-"], ["$[5; 10)$", "$12$", "-"]),  # a dash is an empty cell here
+    table(["Hàm số", "Đạo hàm"], ["$x^n$", "$n x^{n-1}$"], ["$\\sin x$", "$\\cos x$"]),
+    table(["Điểm cực trị", "Giá trị"], ["$x=-1$", "$y=2$"], ["$x=1$", "$y=-2$"]),
+    {"kind": "formula", "latex": "\\begin{array}{cc} 1 & -2 \\\\ 0 & 3 \\end{array}", "conditions": []},
+])
+def test_an_ordinary_table_stays_ready(block):
+    assert built(text(), block)["status"] == "ready"
+
+
+def test_the_machine_drawn_variation_table_is_the_one_that_passes():
+    assert built(visual("bbt", {"expression": "x^3-3*x"}))["status"] == "ready"
+
+
+def test_only_the_scene_with_the_table_is_blocked_and_its_own_text_is_kept_for_the_author():
+    scenes = build_scenes({"item_id": "i1", "input_fingerprint": "f" * 64}, [scene(blocks=[REAL_WRONG_TABLE]), scene()])
+    assert [entry["status"] for entry in scenes] == ["blocked", "ready"]
+    assert scenes[0]["blocks"] == [REAL_WRONG_TABLE]
+
+
+def test_a_table_a_person_wrote_does_not_stop_the_figures_of_its_scene():
+    # The renderer re-runs gate_scene on scenes a teacher edited or carried over from an old Bài giảng; ADR 0003 forbids the AI, not the teacher.
+    assert gate_scene({"blocks": [REAL_WRONG_TABLE, visual("graph", {"expression": "x^3-3*x"})]}) == ("ready", [])
+
+
+def test_the_prompt_sends_variation_tables_to_the_machine_and_names_the_functions_it_can_do():
+    assert "Không tự viết bảng biến thiên hay bảng xét dấu" in SYSTEM_PROMPT
+    assert "bậc ba" in SYSTEM_PROMPT and "bậc hai trên bậc nhất" in SYSTEM_PROMPT
+
+
+@pytest.mark.parametrize("expression", ["x^4-2*x^2", "sin(x)", "x^2"])
+def test_a_variation_table_the_machine_cannot_draw_is_reported_when_the_scene_is_built(expression):
+    scene_record = built(visual("bbt", {"expression": expression}))
+    assert scene_record["status"] == "blocked" and "bảng biến thiên" in scene_record["problems"][0]
