@@ -98,6 +98,8 @@ def test_estimate_counts_one_call_per_selected_item_and_suggests_double(service)
     estimate = service.estimate(scenes_input(["a", "b", "c"])["targets"])
     assert estimate == {"estimated": 3, "suggested_cap": 6, "max_cap": 100}
     assert service.estimate(scenes_input([str(i) for i in range(80)])["targets"])["suggested_cap"] == 100
+    # One step alone may need 4 calls (first route twice, fallback twice); from two steps on the double covers it.
+    assert [service.estimate(scenes_input([str(i) for i in range(n)])["targets"])["suggested_cap"] for n in (1, 2, 3)] == [4, 4, 6]
 
 
 def test_first_attempt_plan_above_ceiling_asks_to_reduce_scope(service):

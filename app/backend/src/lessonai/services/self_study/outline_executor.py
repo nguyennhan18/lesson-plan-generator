@@ -15,6 +15,7 @@ import uuid
 from pydantic import BaseModel, ConfigDict, Field
 
 from lessonai.llm.gateway import classify_generation_error, llm_gateway
+from lessonai.llm.provider_errors import ErrorKind, classify
 from lessonai.services.self_study.tasks import BACKOFF_DEFAULT, Executor, ExecutorError, Route, StepOutput
 
 logger = logging.getLogger("lessonai.self_study")
@@ -104,15 +105,24 @@ def _seconds(text):
     return sum(float(n) * _UNITS[u.lower()] for n, u in re.findall(r"(\d+(?:\.\d+)?)(ms|h|m|s)", text, re.IGNORECASE))
 
 
-def _rate_limit_wait(error):
-    """Seconds a 429 asked us to wait, or BACKOFF_DEFAULT when it names none; None when `error` is no 429.
-    Order: the Retry-After header (the provider's own word), Gemini's RetryInfo.retryDelay, Groq's message text."""
+def _error_chain(error):
     chain, seen = [], set()
     while error is not None and id(error) not in seen:
         seen.add(id(error))
         chain.append(error)
         error = error.__cause__ or error.__context__
-    for exc in chain:
+    return chain
+
+
+def _is_overload(error):
+    """The provider answered 503/504 or did not answer in time (our own deadline is a plain TimeoutError)."""
+    return classify(error) is ErrorKind.TRANSIENT_UNAVAILABLE or any(isinstance(exc, TimeoutError) for exc in _error_chain(error))
+
+
+def _rate_limit_wait(error):
+    """Seconds a 429 asked us to wait, or BACKOFF_DEFAULT when it names none; None when `error` is no 429.
+    Order: the Retry-After header (the provider's own word), Gemini's RetryInfo.retryDelay, Groq's message text."""
+    for exc in _error_chain(error):
         status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
         if status != 429:
             continue
@@ -137,7 +147,9 @@ def _rate_limit_wait(error):
 def executor_error(error, target):
     verdict = classify_generation_error(error, target)
     kind = KIND_BY_CODE.get(verdict["code"], "transient")
-    return ExecutorError(kind, verdict["code"], verdict["message"], retry_after=_rate_limit_wait(error) if kind == "transient" else None)
+    retry_after = _rate_limit_wait(error) if kind == "transient" else None
+    return ExecutorError(kind, verdict["code"], verdict["message"], retry_after=retry_after,
+                         overloaded=kind == "transient" and retry_after is None and _is_overload(error))
 
 
 class OutlineExecutor(Executor):

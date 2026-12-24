@@ -4,7 +4,7 @@ What the model may answer with. Unknown fields and unknown block kinds are rejec
 asks for an image is invalid output. Visual kinds stay free text on purpose: the gate blocks an
 unsupported kind on that one scene instead of discarding the whole answer.
 """
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -95,4 +95,7 @@ class SceneDraft(Strict):
 
 
 class ScenesDraft(Strict):
+    # Gemini refuses the nested array caps below and leaves visual.data empty under its older schema format
+    # (measured 2026-12-23), so llm/adapters/gemini.py sends this contract as an uncapped JSON Schema.
+    gemini_uncapped_json_schema: ClassVar[bool] = True
     scenes: list[SceneDraft] = Field(min_length=1, max_length=8)

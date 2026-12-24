@@ -152,7 +152,7 @@ def test_a_successful_bind_slides_the_180_day_window_forward():
 def test_estimate_create_idempotency_and_conflicts_over_http():
     client = enrolled()
     estimate = client.post(f"{BASE}/tasks/estimate", json={"targets": body()["targets"]})
-    assert estimate.status_code == 200 and estimate.json() == {"estimated": 1, "suggested_cap": 2, "max_cap": 100}
+    assert estimate.status_code == 200 and estimate.json() == {"estimated": 1, "suggested_cap": 4, "max_cap": 100}
 
     request = body(request_id=str(uuid.uuid4()))
     first = client.post(f"{BASE}/tasks", json=request)

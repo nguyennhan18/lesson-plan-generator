@@ -78,7 +78,7 @@ def outage():
 
 
 class Harness:
-    def __init__(self, tmp_path, script, fallback=True, on_sleep=None):
+    def __init__(self, tmp_path, script, fallback=True, on_sleep=None, cap=10):
         self.clock = FakeClock()
         self.sleeps = []
         self.on_sleep = on_sleep
@@ -86,7 +86,7 @@ class Harness:
         self.service = TaskService(self.store, heartbeat=False, clock=self.clock, sleep=self._sleep)
         self.owner = self.store.create_owner()
         self.provider = FakeProvider(script, fallback=fallback)
-        self.task = self.service.create_task(self.owner, outline_input(cap=10))
+        self.task = self.service.create_task(self.owner, outline_input(cap=cap))
 
     def _sleep(self, seconds):
         self.sleeps.append(seconds)
@@ -181,3 +181,116 @@ def test_a_lease_lost_during_the_wait_makes_no_call_and_spends_nothing(tmp_path)
     h.run()
     assert h.models == ["primary"]
     assert h.service.get_task(h.owner, h.task["task_id"])["budget"]["used"] == 1
+
+
+# ---- overloaded fallback: one more try (owner's decision 2026-12-23, extends #88) -----------------
+
+def gemini_down(code=503, status="UNAVAILABLE"):
+    return genai_errors.ServerError(code, {"error": {"code": code, "message": "high demand", "status": status}})
+
+
+def wrapped(error):
+    """What the gateway raises once its single pinned route has failed."""
+    try:
+        raise RuntimeError("Toàn bộ 1 tuyến LLM đều không phản hồi") from error
+    except RuntimeError as outer:
+        return outer
+
+
+@pytest.mark.parametrize("error, expected", [
+    (wrapped(gemini_down()), True),
+    (wrapped(gemini_down(504, "DEADLINE_EXCEEDED")), True),
+    (wrapped(httpx.ReadTimeout("The read operation timed out")), True),
+    (TimeoutError("Tác vụ AI vượt thời hạn 45 giây"), True),
+    (wrapped(openai_429(headers={"Retry-After": "7"})), False),
+    (wrapped(gemini_429([])), False),
+    (RuntimeError("lỗi lạ"), False),
+    (genai_errors.ClientError(403, {"error": {"code": 403, "message": "denied", "status": "PERMISSION_DENIED"}}), False),
+    (openai.BadRequestError("json_validate_failed", response=httpx.Response(400, request=httpx.Request("POST", "https://p.test"), json={}), body=None), False),
+], ids=["503", "504", "read-timeout", "deadline", "groq-429", "gemini-429", "unknown", "403", "400"])
+def test_only_an_overload_or_a_timeout_is_marked_overloaded(error, expected):
+    assert executor_error(error, "Cảnh học").overloaded is expected
+
+
+def overload():
+    return ExecutorError("transient", "generation_unavailable", "503", overloaded=True)
+
+
+def kinds(h):
+    return [a["kind"] for a in h.service.list_attempts(h.task["task_id"])]
+
+
+def test_an_overloaded_fallback_is_tried_once_more_after_a_short_wait(tmp_path):
+    h = Harness(tmp_path, [overload(), overload(), overload()])
+    done = h.run()
+    assert h.models == ["primary", "primary", "backup", "backup"] and kinds(h) == ["initial", "retry", "fallback", "fallback"]
+    assert sum(h.sleeps) == pytest.approx(BACKOFF_DEFAULT), "only the second fallback try waits"
+    assert done["state"] == "completed" and done["budget"]["used"] == 4
+
+
+def test_a_fallback_overloaded_twice_pauses_without_a_fifth_call(tmp_path):
+    h = Harness(tmp_path, [overload()] * 6)
+    paused = h.run()
+    assert h.models == ["primary", "primary", "backup", "backup"]
+    assert (paused["state"], paused["pause_reason"]) == ("paused", "provider_error") and paused["budget"]["used"] == 4
+
+
+def test_a_long_429_then_an_overloaded_fallback_never_goes_back_to_the_asked_route(tmp_path):
+    h = Harness(tmp_path, [limited(300.0), overload()])
+    done = h.run()
+    assert h.models == ["primary", "backup", "backup"] and done["state"] == "completed" and done["budget"]["used"] == 3
+
+
+@pytest.mark.parametrize("failure", [outage(), limited(8.0), ExecutorError("invalid_output", "invalid_ai_output")], ids=["unknown", "429", "bad-output"])
+def test_a_fallback_that_fails_for_another_reason_is_not_tried_again(tmp_path, failure):
+    h = Harness(tmp_path, [overload(), overload(), failure])
+    paused = h.run()
+    assert h.models == ["primary", "primary", "backup"] and paused["state"] == "paused" and paused["budget"]["used"] == 3
+
+
+def test_no_extra_try_without_a_fallback_route(tmp_path):
+    h = Harness(tmp_path, [overload()] * 4, fallback=False)
+    paused = h.run()
+    assert h.models == ["primary", "primary"] and h.sleeps == [] and paused["pause_reason"] == "provider_error"
+
+
+def test_no_extra_try_when_the_cap_leaves_no_call_for_it(tmp_path):
+    h = Harness(tmp_path, [overload()] * 4, cap=3)
+    paused = h.run()
+    assert h.models == ["primary", "primary", "backup"] and h.sleeps == []
+    assert paused["pause_reason"] == "provider_error", "the person is told about the outage, not about the cap"
+
+
+@pytest.mark.parametrize("action, state", [("cancel", "cancelled"), ("pause", "paused")])
+def test_cancel_or_pause_before_the_extra_try_stops_it_and_spends_nothing(tmp_path, action, state):
+    acted = []
+
+    def once(harness):
+        if not acted:
+            acted.append(True)
+            harness.act(action)
+    h = Harness(tmp_path, [overload()] * 3, on_sleep=once)
+    after = h.run()
+    assert h.models == ["primary", "primary", "backup"] and after["state"] == state and after["budget"]["used"] == 3
+
+
+def test_the_extra_try_belongs_to_the_fallback_route_only_when_the_lease_was_lost_before_it(tmp_path):
+    lost = []
+
+    def expire(harness):
+        if not lost:
+            lost.append(True)
+            harness.clock.advance(LEASE_TTL + 1)
+    h = Harness(tmp_path, [overload()] * 6, on_sleep=expire)
+    h.run()
+    h.service.reconcile()
+    paused = h.run()
+    assert h.models == ["primary", "primary", "backup", "primary"]
+    assert (paused["state"], paused["pause_reason"]) == ("paused", "provider_error")
+
+
+def test_a_one_step_task_with_the_suggested_cap_can_use_every_call_of_the_step(tmp_path):
+    suggested = Harness(tmp_path / "plan", []).service.estimate(outline_input()["targets"])["suggested_cap"]
+    h = Harness(tmp_path, [overload()] * 3, cap=suggested)
+    done = h.run()
+    assert h.models == ["primary", "primary", "backup", "backup"] and done["state"] == "completed"
