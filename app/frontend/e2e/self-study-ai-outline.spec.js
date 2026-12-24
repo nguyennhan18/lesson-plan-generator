@@ -28,7 +28,7 @@ test('tạo Dàn ý bằng tác vụ: đóng trang giữa chừng, mở lại th
   await panel.getByLabel('Thêm Mục kiểm tra nền tảng ngắn').check();
   await allowRecovery(page);
   await panel.getByRole('button', { name: 'Xem số lượt dự kiến' }).click();
-  await expect(panel.getByText('Dự kiến 1 lượt gọi AI. Hạn mức đề xuất: 2 lượt')).toBeVisible();
+  await expect(panel.getByText('Dự kiến 1 lượt gọi AI. Hạn mức đề xuất: 4 lượt')).toBeVisible();
   await panel.getByRole('button', { name: 'Xác nhận và tạo Dàn ý' }).click();
   await expect(panel.getByLabel('Tác vụ tạo Dàn ý')).toBeVisible();
   await expect(panel.getByText(/Đang chờ|Đang chạy/).first()).toBeVisible();
@@ -40,7 +40,7 @@ test('tạo Dàn ý bằng tác vụ: đóng trang giữa chừng, mở lại th
   await expect(panel.getByLabel('Tác vụ tạo Dàn ý')).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Áp dụng Dàn ý AI' })).toBeVisible({ timeout: 15000 });
   await expect(panel.getByText('Hoàn tất')).toBeVisible();
-  await expect(panel.getByText('Đã dùng 1 / 2 lượt gọi')).toBeVisible();
+  await expect(panel.getByText('Đã dùng 1 / 4 lượt gọi')).toBeVisible();
   expect(creates).toHaveLength(1);
 
   await panel.getByRole('button', { name: 'Áp dụng Dàn ý AI' }).click();

@@ -1,5 +1,7 @@
 """Build validated Bàn làm việc slides from an approved Dàn ý: bước làm giàu nội dung (ADR 0014), rồi một lượt dựng slide (#40, #43)."""
 import json
+from itertools import combinations
+from math import ceil
 from uuid import uuid4
 
 from lessonai.llm.gateway import llm_gateway
@@ -128,6 +130,82 @@ def build_bounded_slide_prompt(
     return prompt
 
 
+GRID = 20
+BODY_BOTTOM = 880
+FIGURE_TYPES = {"graph", "bbt", "oxyz", "solid"}
+# (cỡ chữ gốc, phần rộng dành cho dấu đầu dòng, khoảng cách sau mỗi ý), theo workbench.css và measureElementTextFit.
+TEXT_METRICS = {"paragraph": (38, 16, 0), "text": (36, 52, 16), "steps": (34, 84, 18), "caption": (26, 16, 0)}
+MIN_FONT = 24
+
+
+def _collide(a: WorkbenchSlideElement, b: WorkbenchSlideElement) -> bool:
+    return a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h
+
+
+def _text_lines(text: str, width: float, font: int) -> int:
+    return max(1, ceil(len(text) / max(1, int(width / (font * 0.54)))))
+
+
+def _needed_height(el: WorkbenchSlideElement, width: int, *, smallest: bool) -> int:
+    """Chiều cao ước lượng (bội của GRID) để phần tử hiện đủ ở cỡ chữ gốc, hoặc ở cỡ nhỏ nhất canvas cho phép."""
+    if el.type in TEXT_METRICS:
+        base, pad, gap = TEXT_METRICS[el.type]
+        font = min(base, MIN_FONT) if smallest else base
+        entries = el.items if el.items is not None else (el.text or "").split("\n")
+        height = 16 + sum(_text_lines(entry, width - pad, font) * font * 1.42 + gap for entry in entries)
+    elif el.type == "table":
+        rows = [el.headers or [], *(el.rows or [])]
+        cell = width / max(1, len(el.headers or [])) - 36
+        height = sum(max([_text_lines(text, cell, 28) for text in row] or [1]) * 38 + 28 for row in rows)
+    elif el.type == "quiz":
+        option = (width - 28) / 2 - 120
+        lines = max([_text_lines(entry.text, option, 32) for entry in el.options or []] or [1])
+        height = _text_lines(el.question or "", width, 40) * 52 + 24 + 2 * (max(48, lines * 42) + 40) + 18
+        height = height if smallest else max(640, height)
+    else:  # formula
+        height = 100 if smallest else 140
+    return ceil(height / GRID) * GRID
+
+
+def _separate_overlapping_elements(elements: list[WorkbenchSlideElement], layout: str) -> None:
+    """Xếp lại slide có ô đè nhau; slide không đè giữ nguyên vị trí của Bố cục mẫu.
+
+    Bố cục mẫu chỉ có ô cho nội dung thường gặp của nó, còn AI có thể điền thêm danh sách, công thức, hình...
+    Khi đó phần thân xếp dọc theo thứ tự đọc, chiều cao chia theo lượng chữ; có hình thì chữ trái, hình phải.
+    """
+    if not any(_collide(a, b) for a, b in combinations(elements, 2)):
+        return
+    title = next(el for el in elements if el.type == "title")
+    figure = next((el for el in elements if el.type in FIGURE_TYPES), None)
+    body = [el for el in elements if el is not title and el is not figure]
+
+    left, width, top = 100, 1400, 200
+    if layout == "Mở đầu" and figure is None:
+        left, width, top = 120, 1360, 240
+        title.x, title.y, title.w, title.h = 120, 80, 1360, 140
+    elif figure is not None:
+        width = 560
+        if layout != "Chữ trái, hình phải":  # Bố cục này đã chừa sẵn cột chữ và cột hình.
+            title.x, title.y, title.w, title.h = 100, 80, 1400, 100
+            figure.x, figure.y, figure.w, figure.h = 700, 200, 820, 640
+    if not body:
+        return
+
+    room = BODY_BOTTOM - top - GRID * (len(body) - 1)
+    wanted = [_needed_height(el, width, smallest=False) for el in body]
+    heights = [_needed_height(el, width, smallest=True) for el in body]
+    while sum(heights) > room:  # Quá nhiều chữ: ô vẫn không đè nhau, canvas báo «tràn chữ» để giáo viên rút gọn.
+        heights[heights.index(max(heights))] -= GRID
+    while sum(heights) + GRID <= room and any(have < want for have, want in zip(heights, wanted)):
+        tightest = min(range(len(body)), key=lambda i: heights[i] / wanted[i])
+        heights[tightest] += GRID
+
+    y = top
+    for el, height in zip(body, heights):
+        el.x, el.y, el.w, el.h = left, y, width, height
+        y += height + GRID
+
+
 def _assemble_slide_elements(
     raw: GeneratedSlideContent,
     visual_lookup: dict[str, tuple[str, str]],
@@ -221,6 +299,7 @@ def _assemble_slide_elements(
     if raw.layout == "Câu hỏi trắc nghiệm" and not raw.quiz:
         raise ValueError("Slide có Bố cục mẫu «Câu hỏi trắc nghiệm» nhưng thiếu dữ liệu câu hỏi trắc nghiệm.")
 
+    _separate_overlapping_elements(elements, raw.layout)
     return elements
 
 

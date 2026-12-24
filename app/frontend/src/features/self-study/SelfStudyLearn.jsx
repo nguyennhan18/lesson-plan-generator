@@ -52,7 +52,7 @@ function Block({ block }) {
   if (block.kind === 'text') return <p><MathText text={block.text} /></p>;
   if (block.kind === 'formula') return <div><MathText block text={block.latex} /><Conditions items={block.conditions} /></div>;
   if (block.kind === 'worked_example') return <div><p><MathText text={block.problem} /></p><ol>{block.steps.map((text, at) => <li key={at}><MathText text={text} /></li>)}</ol></div>;
-  if (block.kind === 'table') return <table><thead><tr>{block.header.map((cell, at) => <th key={at}>{cell}</th>)}</tr></thead><tbody>{block.rows.map((row, r) => <tr key={r}>{row.map((cell, c) => <td key={c}>{cell}</td>)}</tr>)}</tbody></table>;
+  if (block.kind === 'table') return <table><thead><tr>{block.header.map((cell, at) => <th key={at}><MathText text={cell} /></th>)}</tr></thead><tbody>{block.rows.map((row, r) => <tr key={r}>{row.map((cell, c) => <td key={c}><MathText text={cell} /></td>)}</tr>)}</tbody></table>;
   if (block.kind === 'source_figure') return block.status === 'resolved' ? <SourceFigure block={block} /> : <p className="ss-note" role="status">{`Hình nguồn (${block.display_name}) chờ đối chiếu nên chưa hiển thị.`}</p>;
   if (block.kind === 'blocked_question') {
     return (

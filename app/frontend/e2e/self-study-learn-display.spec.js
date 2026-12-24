@@ -122,6 +122,14 @@ test('Toán trong tên Cảnh và trong điều kiện được dựng bằng re
   expect(await rawTex(page)).toEqual([]);
 });
 
+test('Toán trong ô của bảng được dựng, không in chữ nguồn', async ({ page }) => {
+  await seed(page, 'Toán trong bảng', [scene('s-1', 'Đạo hàm thường gặp', [{ kind: 'table', header: ['Hàm số $f(x)$', "$f'(x)$"], rows: [['$x^n$', '$n x^{n-1}$'], ['$\\sin x$', '$\\cos x$']] }])]);
+  const table = (await openLearn(page, 'Toán trong bảng')).getByRole('table');
+  await expect(table.locator('th .katex')).toHaveCount(2);
+  await expect(table.locator('td .katex')).toHaveCount(4);
+  expect(await rawTex(page)).toEqual([]);
+});
+
 // The lesson of the readiness walkthrough in shape: 11 Cảnh and 17 steps, a list of parts with long titles, two graphs, practice questions with four
 // options and a blocked one. Titles and counts are those of the recorded answers' lesson; the content is deterministic.
 const FOUR = ['$2x$', '$x$', '$3x$', '$x^2$'];

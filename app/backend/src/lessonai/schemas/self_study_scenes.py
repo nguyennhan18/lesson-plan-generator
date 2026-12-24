@@ -4,12 +4,14 @@ What the model may answer with. Unknown fields and unknown block kinds are rejec
 asks for an image is invalid output. Visual kinds stay free text on purpose: the gate blocks an
 unsupported kind on that one scene instead of discarding the whole answer.
 """
-from typing import Annotated, Literal
+import logging
+from typing import Annotated, ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from lessonai.schemas.math_spec_schema import MathFunction
 
+logger = logging.getLogger("lessonai.self_study")
 STAGES = ("visual", "definition", "example", "practice", "application", "advanced")  # default learning order
 
 
@@ -93,6 +95,25 @@ class SceneDraft(Strict):
     stage: Literal["visual", "definition", "example", "practice", "application", "advanced"]
     blocks: list[Block] = Field(min_length=1, max_length=12)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _narration_belongs_to_a_block(cls, data):
+        """The model sometimes writes `narration` on the scene (real Groq answer 2026-12-24), and refusing it cost the whole
+        answer. It moves to the only block without one, under that block's own rules; with no single owner it is dropped,
+        because a block may go without a narration but a guessed one could explain the wrong content."""
+        if not isinstance(data, dict) or "narration" not in data or not isinstance(data.get("blocks"), list):
+            return data
+        scene = {key: value for key, value in data.items() if key != "narration"}
+        silent = [at for at, block in enumerate(scene["blocks"]) if isinstance(block, dict) and block.get("narration") is None]
+        if len(silent) == 1:
+            scene["blocks"] = [{**block, "narration": data["narration"]} if at == silent[0] else block for at, block in enumerate(scene["blocks"])]
+        else:
+            logger.warning("Lời giảng đặt ở Cảnh thay vì ở khối: đã bỏ vì không xác định được khối (%d khối chưa có lời giảng).", len(silent))
+        return scene
+
 
 class ScenesDraft(Strict):
+    # Gemini refuses the nested array caps below and leaves visual.data empty under its older schema format
+    # (measured 2026-12-23), so llm/adapters/gemini.py sends this contract as an uncapped JSON Schema.
+    gemini_uncapped_json_schema: ClassVar[bool] = True
     scenes: list[SceneDraft] = Field(min_length=1, max_length=8)

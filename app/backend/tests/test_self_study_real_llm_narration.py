@@ -38,6 +38,14 @@ def test_each_recorded_v3_answer_gets_the_same_gate_verdict_and_keeps_its_narrat
     assert [sum(bool(block.get("narration")) for block in blocks), len(blocks)] == entry["expect_narrated"]
 
 
+def test_a_wrong_maximum_value_in_a_recorded_example_is_caught():
+    """v3-4 ends its example with «Cực đại tại $(-1,16)$», but f(-1) = 2(-1)^3 - 3(-1)^2 - 12(-1) + 5 = 12. It was recorded as `ready` until
+    2026-12-23, when the gate started to read the words of an example (`prose_math`)."""
+    entry = next(entry for entry in FIXTURE["responses"] if entry["call"] == "v3-4")
+    problems = built(entry)[2]["problems"]
+    assert "Cực đại tại $(-1,16)$" in problems[0] and "là $12$" in problems[0]
+
+
 def test_the_real_model_narrated_every_block_it_wrote():
     assert all(narrated == total for narrated, total in (entry["expect_narrated"] for entry in FIXTURE["responses"]))
 

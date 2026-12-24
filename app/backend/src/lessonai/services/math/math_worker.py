@@ -236,7 +236,7 @@ def _prepare_polynomial_on_regime(payload, regime_info, *, allow_rational=False)
     if len(parameters) > 1:
         return None, {"status": "unverified", "reason": "Ngoài phạm vi: tối đa một tham số thực؛ cần giáo viên duyệt"}
     symbols = tuple([variable, *parameters])
-    root = _tree(payload["function"], symbols)
+    root = _tree(payload["function"], symbols, payload.get("syntax", "expression"))
     x = s.Symbol(variable, real=True)
     if _has_unsafe_ast_nodes(root):
         if allow_rational and not parameters and not _has_unsafe_ast_nodes(root, allow_division=True):
@@ -634,6 +634,90 @@ def _extrema(payload):
     }
 
 
+_NEAR = 0.02  # a place written with two decimals (0.82 for sqrt(6)/3) still names that place
+
+
+def _sign_statements(payload):
+    """What is wrong with each short statement about a function: {"items": [[reason or None, …], …]}, in the order asked.
+
+    A reason is given only when the exact analysis contradicts the statement. None means «not shown to be wrong» (right, or outside what
+    `_derivative_analysis` covers), so it must never be read as a proof. Each item names one function of x in LaTeX, or only its derivative.
+    """
+    return {"items": [_judge_statements(item) for item in payload["items"]]}
+
+
+def _judge_statements(item):
+    import sympy as s
+    source = item.get("function") or item["derivative"]
+    try:
+        prepared, err = _prepare_polynomial_on_regime({"variable": "x", "function": source, "syntax": "latex"}, ("none", None), allow_rational="function" in item)
+        if err:
+            return [None] * len(item["statements"])
+        expr, x = prepared[:2]
+        if "function" not in item:
+            expr = s.integrate(s.expand(expr), x)
+        analysis, a_err = _derivative_analysis(expr, x)
+        if a_err:
+            return [None] * len(item["statements"])
+    except ValueError:  # the expression parser refused it
+        return [None] * len(item["statements"])
+    return [_statement_error(statement, expr, x, analysis, "function" in item) for statement in item["statements"]]
+
+
+def _statement_error(statement, expr, x, analysis, has_values):
+    import sympy as s
+
+    def number(text):
+        return {"oo": s.oo, "-oo": -s.oo}[text] if text in ("oo", "-oo") else _symbolic(_tree(text, (), "latex")).doit()
+
+    def show(value):
+        return "+\\infty" if value == s.oo else s.latex(value)
+
+    names = {"+": "dương", "-": "âm"}
+    events, signs, extrema = analysis["events"], analysis["interval_signs"], analysis["extrema"]
+    edges = [-s.oo, *(root for root, _, _ in events), s.oo]
+    if statement["kind"] == "sign":
+        low, high = number(statement["low"]), number(statement["high"])
+        if low.is_extended_real is not True or high.is_extended_real is not True:
+            return None
+        for root, _, kind in events:
+            if kind == "pole" and float(low) + _NEAR < float(root) < float(high) - _NEAR:
+                return f"hàm số không xác định tại $x={show(root)}$ nên không xét chung cả khoảng này được"
+        for left, right, sign in zip(edges, edges[1:], signs):
+            start, end = max(float(low), float(left)), min(float(high), float(right))
+            if sign != statement["sign"] and end - start > _NEAR:
+                a, b = (left if float(left) >= float(low) else low), (right if float(right) <= float(high) else high)
+                return f"đạo hàm {names[sign]} trên $({show(a)};{show(b)})$"
+        return None
+    at = number(statement["at"])
+    if at.is_real is not True:
+        return None
+    here = next((index for index, (root, _, _) in enumerate(events) if abs(float(root) - float(at)) <= _NEAR), None)
+    if statement["kind"] == "sign_at":
+        if here is not None and events[here][2] == "pole":
+            return None
+        value = s.simplify(s.diff(expr, x).subs(x, at))
+        true_sign = "+" if value.is_positive else "-" if value.is_negative else None
+        return f"đạo hàm tại $x={show(at)}$ bằng ${show(value)}$" if value.is_real and true_sign != statement["sign"] else None
+    if statement["kind"] == "change":
+        if here is None or signs[here] == signs[here + 1]:
+            return f"đạo hàm không đổi dấu tại $x={show(at)}$"
+        if signs[here] + signs[here + 1] != statement["change"]:
+            return f"tại $x={show(at)}$ đạo hàm đổi dấu từ {names[signs[here]]} sang {names[signs[here + 1]]}"
+        return None
+    words = {"max": "cực đại", "min": "cực tiểu"}
+    kind, _, y = next(((kind, root, y) for kind, root, y in extrema if abs(float(root) - float(at)) <= _NEAR), (None, None, None))
+    if kind is None:
+        return f"$x={show(at)}$ không phải là điểm cực trị"
+    if kind != statement["type"]:
+        return f"$x={show(at)}$ là điểm {words[kind]}"
+    if has_values and statement.get("value") is not None:
+        claimed = number(statement["value"])
+        if claimed.is_real and abs(float(claimed) - float(y)) > _NEAR * max(1, abs(float(y))):
+            return f"giá trị {words[kind]} tại $x={show(at)}$ là ${show(y)}$"
+    return None
+
+
 def _parameter_safety(payload):
     """Prove parameter interval safety by structural AST analysis and polynomial degree bounds."""
     import re
@@ -839,6 +923,8 @@ def execute(operation, payload):
         return _asymptotes(payload)
     if operation == "math.solution_step":
         return _solution_step(payload)
+    if operation == "math.sign_statements":
+        return _sign_statements(payload)
     raise ExpressionError("expression_unsupported", "Tác vụ toán chưa hỗ trợ")
 
 

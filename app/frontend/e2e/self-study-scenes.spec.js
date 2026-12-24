@@ -46,7 +46,7 @@ test('tạo Cảnh cho từng Mục, sửa tay rồi tạo lại: bản sửa ta
   await panel.getByRole('button', { name: 'Tạo lại Cảnh Cảnh: Điểm cực trị' }).click();
   await expect(panel.getByText('Dự kiến 1 lượt gọi AI')).toBeVisible();
   await panel.getByRole('button', { name: 'Xác nhận và tạo Cảnh' }).click();
-  await expect(panel.getByText('Cảnh: đã dùng 1 / 2 lượt gọi')).toBeVisible({ timeout: 15000 }); // a new task, its own budget
+  await expect(panel.getByText('Cảnh: đã dùng 1 / 4 lượt gọi')).toBeVisible({ timeout: 15000 }); // a new task, its own budget
   await expect(panel.getByText('Cảnh này đã được sửa tay. Thay bằng bản AI?')).toBeVisible({ timeout: 15000 });
   await expect(panel.getByRole('listitem', { name: 'Cảnh Cảnh: Điều kiện đủ' })).toBeVisible(); // the other Mục's scene is untouched
   await expect(first.getByLabel('Nội dung 1 của Cảnh Cảnh: Điểm cực trị')).toHaveValue('Tôi tự viết lại');

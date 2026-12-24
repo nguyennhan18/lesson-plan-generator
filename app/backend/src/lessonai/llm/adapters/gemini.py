@@ -1,4 +1,4 @@
-"""Google Gemini adapter (ADR 0015). Extracted from `llm/gateway.py` with no behaviour change.
+"""Google Gemini adapter (ADR 0015). Extracted from `llm/gateway.py`.
 
 The retry loop, deadline, backoff and tracing stay in `llm/gateway.py`; this
 module only makes the one `generate_content` call and parses its JSON output.
@@ -59,6 +59,28 @@ def to_gemini_response_schema(schema_or_model: Any) -> Any:
     return schema_or_model
 
 
+def to_gemini_json_schema(model: Type[BaseModel]) -> dict[str, Any]:
+    """Standard JSON Schema for `response_json_schema`, with every array cap moved into the description and `const` as `enum`.
+
+    Gemini compiles the schema into a state machine and answers 400 "too many states for serving" when long array caps
+    nest. It also ignores `const`, so a block kind outside the contract could come back. The full contract still holds:
+    `call_gemini` validates the answer against the original model.
+    """
+    def adapt(node: Any) -> Any:
+        if isinstance(node, list):
+            return [adapt(item) for item in node]
+        if not isinstance(node, dict):
+            return node
+        cleaned = {key: adapt(value) for key, value in node.items()}
+        if isinstance(cleaned.get("const"), str):
+            cleaned["enum"] = [cleaned.pop("const")]
+        if isinstance(cleaned.get("maxItems"), int):
+            limit = f"Tối đa {cleaned.pop('maxItems')} phần tử."
+            cleaned["description"] = f"{cleaned['description']} {limit}" if cleaned.get("description") else limit
+        return cleaned
+    return adapt(model.model_json_schema())
+
+
 def call_gemini(
     client: Any,
     *,
@@ -71,6 +93,11 @@ def call_gemini(
     single_attempt: bool,
 ) -> AdapterResult:
     """One `generate_content` call + JSON parse. Raises the SDK's own exception unchanged on failure."""
+    schema_config = (
+        {"response_json_schema": to_gemini_json_schema(response_schema)}
+        if getattr(response_schema, "gemini_uncapped_json_schema", False)
+        else {"response_schema": to_gemini_response_schema(response_schema)}
+    )
     config = genai_types.GenerateContentConfig(
         system_instruction=system_prompt,
         response_mime_type="application/json",
@@ -78,7 +105,7 @@ def call_gemini(
             "timeout": timeout_ms,
             **({"retry_options": {"attempts": 1}} if single_attempt else {}),
         },
-        response_schema=to_gemini_response_schema(response_schema),
+        **schema_config,
         temperature=temperature,
         automatic_function_calling=genai_types.AutomaticFunctionCallingConfig.model_validate({"disable": True}),
     )
