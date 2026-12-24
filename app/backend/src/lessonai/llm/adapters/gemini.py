@@ -3,7 +3,7 @@
 The retry loop, deadline, backoff and tracing stay in `llm/gateway.py`; this
 module only makes the one `generate_content` call and parses its JSON output.
 """
-from typing import Any, Type, TypeVar
+from typing import Any, Callable, Optional, Type, TypeVar
 
 from pydantic import BaseModel
 
@@ -91,8 +91,10 @@ def call_gemini(
     temperature: float,
     timeout_ms: int,
     single_attempt: bool,
+    on_response: Optional[Callable[[Any], None]] = None,
 ) -> AdapterResult:
-    """One `generate_content` call + JSON parse. Raises the SDK's own exception unchanged on failure."""
+    """One `generate_content` call + JSON parse. Raises the SDK's own exception unchanged on failure.
+    `on_response` gets the SDK response before it is parsed: an answer that fails the schema has used tokens too."""
     schema_config = (
         {"response_json_schema": to_gemini_json_schema(response_schema)}
         if getattr(response_schema, "gemini_uncapped_json_schema", False)
@@ -110,6 +112,8 @@ def call_gemini(
         automatic_function_calling=genai_types.AutomaticFunctionCallingConfig.model_validate({"disable": True}),
     )
     res = client.models.generate_content(model=model_name, contents=prompt, config=config)
+    if on_response is not None:
+        on_response(res)
     raw_text = res.text or ""
     clean_text = strip_markdown_json_fence(fix_latex_backslashes(raw_text))
     result = response_schema.model_validate_json(clean_text)

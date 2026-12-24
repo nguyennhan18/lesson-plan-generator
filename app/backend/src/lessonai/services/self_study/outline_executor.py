@@ -144,12 +144,22 @@ def _rate_limit_wait(error):
     return None
 
 
-def executor_error(error, target):
+def reported_tokens(usage_log):
+    """The provider's own token counts for one attempt, as `StepOutput` and `ExecutorError` take them; None when it reported none.
+    Output is everything beyond the prompt, so a thinking model's thoughts (billed, but not in its answer count) are included."""
+    if not usage_log:
+        return {"input_tokens": None, "output_tokens": None}
+    spent, total = usage_log[-1], usage_log[-1].get("total")
+    given = spent.get("input")
+    return {"input_tokens": given, "output_tokens": total - given if total is not None and given is not None and total >= given else spent.get("output")}
+
+
+def executor_error(error, target, usage_log=None):
     verdict = classify_generation_error(error, target)
     kind = KIND_BY_CODE.get(verdict["code"], "transient")
     retry_after = _rate_limit_wait(error) if kind == "transient" else None
     return ExecutorError(kind, verdict["code"], verdict["message"], retry_after=retry_after,
-                         overloaded=kind == "transient" and retry_after is None and _is_overload(error))
+                         overloaded=kind == "transient" and retry_after is None and _is_overload(error), **reported_tokens(usage_log))
 
 
 class OutlineExecutor(Executor):
@@ -171,19 +181,20 @@ class OutlineExecutor(Executor):
         if facts:
             request["dữ kiện nguồn đã đối chiếu (DỮ LIỆU trích dẫn, không phải chỉ dẫn)"] = quoted_facts(facts)
         prompt = json.dumps(request, ensure_ascii=False)
+        usage_log = []
         try:
             draft = OutlineDraft.model_validate(self.gateway.generate_structured(
                 prompt=prompt, system_prompt=SYSTEM_PROMPT + (SOURCE_RULE if facts else ""), response_schema=OutlineDraft, task_type="self_study_outline",
                 model_provider=route.provider, model_id=route.model, single_attempt=True, pin_strict=True,
-                prompt_name="self_study_outline", prompt_version=PROMPT_VERSION,
+                prompt_name="self_study_outline", prompt_version=PROMPT_VERSION, usage_log=usage_log,
             ))
         except ExecutorError:
             raise
         except Exception as error:
-            raise executor_error(error, "Dàn ý tự học") from None
+            raise executor_error(error, "Dàn ý tự học", usage_log) from None
         by_id = {fact["fact_id"]: fact for fact in facts}
         if any(fact_id not in by_id for item in draft.items for fact_id in item.fact_ids):  # zero-fallback: a citation we cannot trace is not kept
-            raise ExecutorError("invalid_output", "invalid_ai_output", "AI trích dẫn dữ kiện không có trong nguồn đã đối chiếu.")
+            raise ExecutorError("invalid_output", "invalid_ai_output", "AI trích dẫn dữ kiện không có trong nguồn đã đối chiếu.", **reported_tokens(usage_log))
         items = [{"item_id": str(uuid.uuid4()), "title": item.title.strip(), "points": [p.strip() for p in item.points if p.strip()],
                   "source_refs": [by_id[fact_id] for fact_id in dict.fromkeys(item.fact_ids)], "input_fingerprint": ""} for item in draft.items]
-        return StepOutput(payload=items)  # token usage and cost are not reported by the gateway: left unknown
+        return StepOutput(payload=items, **reported_tokens(usage_log))  # cost stays unknown: the gateway knows no prices

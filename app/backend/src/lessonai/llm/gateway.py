@@ -438,6 +438,7 @@ class LLMGateway:
         prompt_name: Optional[str] = None,
         prompt_version: Optional[str] = None,
         route_used: Optional[List[Dict[str, Any]]] = None,
+        usage_log: Optional[List[Dict[str, int]]] = None,
     ) -> T:
         """
         Thực thi sinh dữ liệu có cấu trúc Pydantic Schema qua chuỗi Fallback thông minh.
@@ -445,6 +446,7 @@ class LLMGateway:
         Tự động chuyển mạch tức thời sang Provider tiếp theo (Google -> Groq).
         Ghi nhận Langfuse Generation & Token Usage (input/output/total).
         Truyền `route_used=[]` để nhận lại model đã trả lời: {"provider", "model", "fallback"}.
+        Truyền `usage_log=[]` để nhận số token {"input", "output", "total"} của từng câu trả lời nhà cung cấp có báo, kể cả câu bị loại vì sai khuôn.
         """
         deadline = time.monotonic() + GENERATION_DEADLINE_SEC
         routes = self.get_active_routes(task_type)
@@ -481,6 +483,11 @@ class LLMGateway:
         start_time = time.time()
         gen_name = role_name or prompt_name or task_type
 
+        def log_usage(response, provider_id):
+            details = tracing.extract_usage_details(response, provider_id) if usage_log is not None else None
+            if details:
+                usage_log.append(details)
+
         for idx, route in enumerate(routes):
             attempt_start = time.time()
 
@@ -515,6 +522,7 @@ class LLMGateway:
                             temperature=temperature,
                             timeout_ms=int(min(GEMINI_CALL_TIMEOUT_SEC, remaining) * 1000),
                             single_attempt=single_attempt,
+                            on_response=lambda response: log_usage(response, "google"),
                         )
                         raw_text = adapter_result.raw_text
                         result = adapter_result.result
@@ -586,6 +594,7 @@ class LLMGateway:
                             else:
                                 raise groq_err
 
+                        log_usage(completion, route.provider_id)
                         clean_text = strip_markdown_json_fence(fix_latex_backslashes(raw_text))
                         result = response_schema.model_validate_json(clean_text)
                         usage = tracing.extract_usage_details(completion, route.provider_id)
