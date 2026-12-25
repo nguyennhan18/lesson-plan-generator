@@ -27,7 +27,7 @@ luật nào ràng buộc. Trạng thái tính năng nằm ở
 | Cổng toán trả `unverified` ngoài mong đợi | `services/math/math_worker.py`, hợp đồng ở `services/math/math_spec.py` |
 | Tác vụ toán treo hoặc bị kill, hoặc mỗi lượt Cổng toán chậm (≈ 0,36 s) | `services/jobs.py` (một tiến trình mỗi lượt, có hạn và trần tài nguyên; `spawn` mặc định, `LESSONAI_JOB_START=forkserver` cho `math.*`) |
 | Tải tệp Office lên bị từ chối | `services/uploads.py` + `core/ingress.py` (trần 16 MiB) |
-| DOCX/PPTX/ZIP xuất ra sai | `exporters/`; công thức sai, dính hàng hoặc in mã LaTeX: `exporters/office_formula.py` |
+| DOCX/PPTX/ZIP xuất ra sai | `exporters/`; công thức sai, dính hàng hoặc in mã LaTeX (cả trong ghi chú slide): `exporters/office_formula.py` |
 | Nhập công thức từ DOCX/PPTX bị mất | `parsers/office_math.py` |
 | Truy xuất học liệu trả rỗng | `rag/curriculum_registry.py` (nguồn chưa được người duyệt) |
 | Giao diện Bàn làm việc | `app/frontend/src/features/workbench/` |
