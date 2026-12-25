@@ -1,10 +1,11 @@
-"""LaTeX formulas as native Office math (OMML), shared by the PowerPoint and Word exporters.
+"""LaTeX formulas as native Office math (OMML), shared by the PowerPoint and Word exporters, and as plain text for the notes of a slide.
 
 `latex2mathml` and `mathml2omml` do most of the work. This module puts back what they lose: `mathml2omml` closes the tag of a vector
 wrongly, so Office never received one, and both drop spaces, column alignment and the rows of some systems of equations.
 """
 import copy
 import re
+import unicodedata
 
 import latex2mathml.converter
 import mathml2omml
@@ -62,6 +63,7 @@ def _space(width: str) -> str:
 
 
 def _to_mathml(latex: str, display: bool):
+    latex = re.sub(r'\\\\\s*\[\s*-?[\d.]+\s*[a-z]{2}\s*\]', r'\\\\ ', latex)  # «\\[4pt]» sets the height of a row; latex2mathml prints it
     latex = re.sub(r'(\\(?:begin|end))\{(%s)\}' % '|'.join(map(re.escape, _ENVIRONMENTS)), lambda m: f'{m[1]}{{{_ENVIRONMENTS[m[2]]}}}', latex)
     if r'\\' in latex and r'\begin' not in latex and r'\substack' not in latex:
         latex = r'\begin{matrix}%s\end{matrix}' % latex  # lines of a formula without an environment, which KaTeX also shows centred
@@ -175,3 +177,182 @@ def set_run_properties(omml, properties) -> None:
                 own = _E(name + 'Pr')
                 node.insert(0, own)
             own.append(_E.ctrlPr(copy.deepcopy(properties)))
+
+
+# Plain text of a formula: its parts are (kind, text) pairs, and the kinds of two neighbours decide the space between them.
+SUPERSCRIPTS = dict(zip('0123456789+-−=()abcdeikmntxy', '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁼⁽⁾ᵃᵇᶜᵈᵉⁱᵏᵐⁿᵗˣʸ'))
+SUBSCRIPTS = dict(zip('0123456789+-−=()aehijklmnoprstuvx', '₀₁₂₃₄₅₆₇₈₉₊₋₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ'))
+_KINDS = {char: kind for kind, chars in {
+    'relation': '=<>≤≥⩽⩾≠≈≡~∼≅∈∉∋⊂⊃⊆⊇⊄⊥⟂∥∦∣:→←↦⇒⇐⇔↔⟶⟹⟺', 'operation': '+−±∓×÷∪∩·⋅*∗∖⧵\\', 'operator': '∫∬∭∮∑∏',
+    'opening': '([{/', 'closing': ')]}!%°', 'bar': '|‖', 'comma': ',;',
+}.items() for char in chars}
+_COMMON = str.maketrans('⩽⩾∣⟂⟶⟹⟺⋅∗∖⧵⋯', '≤≥|⊥→⇒⇔·*\\\\…')  # symbols few text fonts have
+_WORDS = {'function', 'name', 'operator'}  # «sin», «vectơ u», «∫» need a space from what they stand beside
+_VALUES = {'symbol', 'closing', 'root'}
+_NEEDS_OPERAND = {'opening', 'relation', 'operation', 'sign', 'comma', 'operator', 'function'}
+_MARKS = f'[{"".join({*SUPERSCRIPTS.values(), *SUBSCRIPTS.values()})}′″‴!\u0300-\u036f]*'
+_ONE_FACTOR = re.compile(rf'[√∛∜]?(?:\d+(?:[.,]\d+)?|(?:[A-Z]′*){{2,}}|\w|●){_MARKS}(?:_[\w′.]+|[_^]●)?')
+_FUNCTION_VALUE = re.compile(rf'[^\W\d]{_MARKS}\(\w{_MARKS}\)')
+_IN_TEXT = re.compile(r'\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\]|\$\$([\s\S]+?)\$\$|\$([^$\n]+)\$')
+_VIETNAMESE_WORD = re.compile(r'(?:^|\s)[^\W\d_]*[À-ÖØ-öø-ɏḀ-ỹ][^\W\d_]*\s|\s[^\W\d_]*[À-ÖØ-öø-ɏḀ-ỹ][^\W\d_]*$')
+_SAID_BEFORE = {'vectơ': r'v[eé]c[- ]?t(?:ơ|or)(?:\s+(?:pháp tuyến|chỉ phương|đơn vị))?\s+$', 'góc': r'góc\s+$'}
+
+
+def _outline(text: str) -> str:
+    """`text` with «●» for each bracketed piece, to see what stands outside the brackets."""
+    while (shorter := re.sub(r'\|[^()\[\]{}|]+\||[(\[{][^()\[\]{}]*[)\]}]', '●', text)) != text:
+        text = shorter
+    return text
+
+
+def _bracketed(text: str) -> str:
+    return text if text[:1] in {'(', '[', '{'} and _outline(text) == '●' else f'({text})'
+
+
+def _index(text: str, letters: dict, mark: str) -> str:
+    primes = re.match('[′″‴]*', text)[0]
+    rest = text[len(primes):]
+    if rest in {'', '∘', '*'}:
+        return primes + rest.replace('∘', '°')
+    if not re.search(r'\w \w', rest) and all(char in letters for char in rest.replace(' ', '')):
+        return primes + ''.join(letters[char] for char in rest.replace(' ', ''))
+    is_name = mark == '_' and re.fullmatch(r'[\w′]+(?:\.[A-Z][\w′]*)?', rest)  # y_CT, V_S.ABCD
+    return primes + mark + (rest if len(rest) == 1 or is_name else _bracketed(rest))
+
+
+def _marked(letters: str, mark: str):
+    if mark == '→' and ' ' not in letters:
+        return 'name', f'vectơ {letters}'
+    if mark == '^' and letters != letters.lower():
+        return 'name', f'góc {_bracketed(letters) if " " in letters else letters}'
+    if mark in _BARS:
+        return 'name', ''.join(char + '\u0305' for char in letters)
+    if mark in set(_ACCENTS) - {'→', '←'} and len(letters) == 1:
+        return 'symbol', letters + _ACCENTS[mark]
+    raise ValueError(f'no plain text for {mark} over {letters}')
+
+
+def _with_scripts(node, name: str):
+    base, marks = _parts(node[0]), [_joined(_parts(mark)) for mark in node[1:]]
+    kind, text = base[0] if len(base) == 1 else ('group', _joined(base))
+    if name == 'mover' and kind != 'operator':
+        return _marked(text, marks[0])
+    if text in _LIMITS and name in {'msub', 'munder'}:
+        return 'operator', text + _bracketed(marks[0].replace(' → ', '→'))
+    if name in {'munder', 'munderover'} and kind != 'operator':
+        raise ValueError('something below a formula')
+    down = _index(marks[0], SUBSCRIPTS, '_') if 'sub' in name or 'under' in name else ''
+    up = _index(marks[-1], SUPERSCRIPTS, '^') if 'sup' in name or 'over' in name else ''
+    if kind in {'fraction', 'root'} or kind == 'name' and up or kind == 'group' and ' ' in text and base[-1][0] != 'closing':
+        text = f'({text})'
+    elif (outline := _outline(text)).endswith('|') and (re.search('[ /]', outline) or text.endswith('||')):
+        text = f'({text[:-1]})|'  # the values of «x³/3 + x» between two bounds
+    return 'symbol' if kind in {'fraction', 'root', 'group'} else kind, text + down + up
+
+
+def _rows(table, opened: str) -> str:
+    """The rows of a system or a matrix, one after the other."""
+    if 'solid' in table.get('columnlines', '') + table.get('rowlines', ''):
+        raise ValueError('a ruled table, such as a table of variations, means nothing without its columns')
+    aligned, closed = table.get('columnspacing', '').startswith('0em'), table.getnext() is not None and table.getnext().text
+    rows = []
+    for row in table:
+        line = []
+        for column, cell in enumerate(map(_parts, row)):
+            if line and cell and cell[0][0] != 'relation' and not (aligned and column % 2):
+                line.append(('space', ' ') if cell[0][0] == 'space' else ('comma', ','))
+            line += cell
+        rows.append(_joined(line))
+    if opened == '[' and not closed:
+        return ' hoặc '.join(filter(None, rows))
+    text = re.sub(r'; (?=[=<>≤≥≈⇒⇔])', ' ', '; '.join(filter(None, rows)))
+    return '{' * (closed == '}' and opened != '{') + text + '}' * (opened == '{' and not closed)
+
+
+def _parts(node) -> list:
+    name, text = etree.QName(node).localname, (node.text or '').replace('\xa0', ' ')
+    if name in {'math', 'mrow', 'mstyle', 'mpadded', 'mtd'} or name == 'mo' and len(node) or name == 'menclose' and node.get('notation') == 'box':
+        parts = []
+        for child in node:
+            if child.tag == _MML + 'mtable':
+                rows = _rows(child, parts[-1][1] if parts else '')
+                if ' hoặc ' in rows and parts[-1:] == [('opening', '[')]:
+                    parts.pop()  # «[» in front of a system means «or» to a Vietnamese reader
+                parts.append(('symbol', rows))
+            else:
+                parts += _parts(child)
+        return parts
+    if name in {'mi', 'mn', 'mo'} and not re.match(r'\\\w', text):
+        text = ''.join(unicodedata.normalize('NFKC', char) if char > '\uffff' else char for char in text)  # 𝒞 is C
+        kind = 'function' if len(text) > 1 and text.isalpha() else _KINDS.get(text, 'symbol')
+        kind = {'prefix': 'opening', 'postfix': 'closing'}.get(node.get('form'), kind) if kind == 'bar' else kind
+        return [(kind, text.translate(_COMMON))] if text else []
+    if name == 'mtext':
+        return [('space', text)] if text else []
+    if name == 'mfrac' and node.get('linethickness') is None:
+        above, below = (_joined(_parts(part)) for part in node)
+        above_is_one = not re.search('[ /]', _outline(above))
+        below_is_one = _ONE_FACTOR.fullmatch(_outline(below)) or _FUNCTION_VALUE.fullmatch(below)
+        if above[0] == 'd' and re.fullmatch(rf'd\w{_MARKS}', below):
+            below_is_one = True  # dy/dx
+        return [('fraction', f'{above if above_is_one else _bracketed(above)}/{below if below_is_one else _bracketed(below)}')]
+    if name in {'msqrt', 'mroot'}:
+        index = _joined(_parts(node[1])) if name == 'mroot' else ''
+        inner = _joined(_parts(node[0]) if index else sum(map(_parts, node), []))
+        sign = {'': '√', '3': '∛', '4': '∜'}.get(index) or _index(index, SUPERSCRIPTS, '^') + '√'
+        return [('root', sign + (inner if re.fullmatch(r'\d+|\w', inner) else _bracketed(inner)))]
+    if name in {'msub', 'msup', 'msubsup', 'munder', 'mover', 'munderover'}:
+        return [_with_scripts(node, name)]
+    raise ValueError(f'no plain text for {name} {text}')
+
+
+def _joined(parts: list) -> str:
+    text, before, open_bars = '', 'opening', 0
+    for place, (kind, piece) in enumerate(parts):
+        after, following = parts[place + 1] if place + 1 < len(parts) else ('closing', '')
+        if kind == 'space':
+            text += ' ' * (before == 'operator') + (piece if piece.strip() else ' ')
+            before = before if not piece.strip() else 'symbol' if piece[-1].strip() else 'opening'
+            continue
+        if kind == 'bar':
+            kind = 'opening' if len(piece) == 1 and (before in _NEEDS_OPERAND or not open_bars) else 'closing'
+            open_bars = max(0, open_bars + (1 if kind == 'opening' else -1))
+        if kind == 'fraction':  # (1/2)x is not 1/2x
+            touches = before in _VALUES | {'function', 'name'} or after in _WORDS | {'symbol', 'opening', 'root', 'fraction'}
+            kind, piece = 'symbol', f'({piece})' if touches or after == 'bar' and not open_bars else piece
+        if kind == 'operation' and before in _NEEDS_OPERAND:
+            kind = 'sign'
+        if piece == ',' and place and re.fullmatch(r'[\d.]+', parts[place - 1][1]) and following[:1].isdecimal():
+            kind = 'symbol'  # 0,4
+        if kind in {'relation', 'operation'}:
+            text += f' {piece} '
+        elif kind in {'closing', 'comma'}:
+            text += piece + ' ' * (kind == 'comma')
+        else:
+            after_word = before == 'operator' or before in _WORDS and kind != 'opening' and piece[:1] != '('
+            after_root = before == 'root' and kind in {'symbol', 'root'} and text[-1:] != ')'  # √3 x
+            text += ' ' * (after_word or after_root or before in _VALUES and kind in _WORDS) + piece
+        before = kind
+    return re.sub(r'\s+', ' ', text).strip()
+
+
+def formulas_as_text(text: str) -> str:
+    """`text` with its formulas in plain symbols: «$\\vec{u} = \\frac{1}{2}\\vec{v}$» reads «vectơ u = (1/2) vectơ v».
+
+    For the notes of a slide: Microsoft promises only formatted text in PowerPoint's Presenter view, and an equation missing there would be
+    missing without a word. A formula this module has no plain form for stays as it was written.
+    """
+    def plain(match) -> str:
+        latex = next(filter(None, match.groups()))
+        if _VIETNAMESE_WORD.search(re.sub(r'\{[^{}]*\}', '', latex)):
+            return match[0]  # «vé người lớn 5$, trẻ em 3$»: these dollars are money
+        latex = re.sub(r'(\\text\w*\{[^{}]*\})|(?<=\d),\s+(?=\d)', lambda found: found[1] or r',\ ', latex)  # «-1, 1» is not «-1,1»
+        try:
+            written = _joined(_parts(_to_mathml(repair_latex(latex), False)))
+        except Exception:
+            return match[0]
+        first, _, rest = written.partition(' ')
+        if first in _SAID_BEFORE and re.search(_SAID_BEFORE[first], text[:match.start()], re.IGNORECASE):
+            written = rest
+        return written or match[0]
+    return _IN_TEXT.sub(plain, text)

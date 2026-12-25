@@ -73,6 +73,7 @@ def test_a_mark_over_letters_is_an_office_accent(export, latex, tag, read_back):
     (r"\left\{\begin{aligned} & x+y=3 \\ & x-y=1 \end{aligned}\right.", ["&x+y=3", "&x−y=1"]),
     (r"\begin{aligned} V &= 2 + 1 \\ &= 3 \end{aligned}", ["V&=2+1", "&=3"]),
     (r"a = b \\ c = d", ["a=b", "c=d"]),
+    (r"\begin{cases} x = 1 \\[4pt] y = 2 \end{cases}", ["&x=1", "&y=2"]),
 ])
 def test_every_row_stays_a_row(export, latex, expected):
     [formula] = export(f"Ta có ${latex}$ nên xong.")
@@ -179,3 +180,52 @@ def test_word_activity_headings_carry_their_own_number_and_name_the_activity_onc
         "3. HOẠT ĐỘNG 3: LUYỆN TẬP (10 phút)",
         "4. HOẠT ĐỘNG 4: VẬN DỤNG TRONG HOẠT ĐỘNG 1 (10 phút)",
     ]
+
+
+def notes(written):
+    payload = {"project_id": "p", "title": "Bài", "outline": {"items": []}, "deck": {"slides": [
+        {"slide_id": "s1", "title": "", "notes": written, "elements": [{"element_id": "e", "type": "title", "text": "Bài", "x": 80, "y": 60, "w": 1400, "h": 90}]}]}}
+    return Presentation(export_workbench_pptx(payload)).slides[0].notes_slide.notes_text_frame.text
+
+
+@pytest.mark.parametrize("latex, expected", [
+    (r"\vec{u} = (2; -1; 1)", "vectơ u = (2; −1; 1)"),
+    (r"\overrightarrow{AB} \cdot \vec{n} = 0", "vectơ AB · vectơ n = 0"),
+    (r"\cos(\vec{a}, \vec{b}) = \frac{\vec{a} \cdot \vec{b}}{|\vec{a}| \cdot |\vec{b}|}", "cos(vectơ a, vectơ b) = (vectơ a · vectơ b)/(|vectơ a| · |vectơ b|)"),
+    (r"\widehat{ABC} = 90^\circ", "góc ABC = 90°"),
+    (r"P(\overline{A}) = 1 - P(A) = 0{,}4", "P(A\u0305) = 1 − P(A) = 0,4"),
+    (r"y = \frac{2x+1}{x-1}", "y = (2x + 1)/(x − 1)"),
+    (r"x = \frac{-b \pm \sqrt{\Delta}}{2a}", "x = (−b ± √Δ)/(2a)"),
+    (r"V = \frac{1}{3}Sh = \frac{1}{3} \cdot \frac{a^2\sqrt{3}}{4} \cdot h", "V = (1/3)Sh = 1/3 · a²√3/4 · h"),
+    (r"\int_0^{\frac{\pi}{2}} \sin^2 x \, dx", "∫₀^(π/2) sin² x dx"),
+    (r"\int_0^1 x^2 \, dx = \left. \frac{x^3}{3} \right|_0^1 = \frac{1}{3}", "∫₀¹ x² dx = (x³/3)|₀¹ = 1/3"),
+    (r"\left. \ln|x| \right|_1^2 = F(x)\Big|_1^2", "(ln|x|)|₁² = F(x)|₁²"),
+    (r"\lim_{x \to +\infty} \frac{2x+1}{x-1} = 2", "lim(x→+∞) (2x + 1)/(x − 1) = 2"),
+    (r"\max_{[0;2]} f(x) = f(2)", "max[0; 2] f(x) = f(2)"),
+    (r"\log_2 8 = 3, \ln|x| - \ln 2", "log₂ 8 = 3, ln|x| − ln 2"),
+    (r"f''(x_0) < 0 \Rightarrow y_{CT} \geqslant 1", "f″(x₀) < 0 ⇒ y_CT ≥ 1"),
+    (r"\begin{cases} x = 1 + 2t \\ y = -t \\ z = 3 \end{cases}", "{x = 1 + 2t; y = −t; z = 3}"),
+    (r"\left\{\begin{aligned} x+y &= 3 \\ x-y &= 1 \end{aligned}\right.", "{x + y = 3; x − y = 1}"),
+    (r"f(x) = \begin{cases} x^2 & \text{khi } x \ge 0 \\ -x & x < 0 \end{cases}", "f(x) = {x² khi x ≥ 0; −x, x < 0}"),
+    (r"y' = 0 \Leftrightarrow \left[ \begin{array}{l} x=0 \\ x=2 \end{array} \right.", "y′ = 0 ⇔ x = 0 hoặc x = 2"),
+    (r"\begin{aligned} V &= 2 + 1 \\ &= 3 \end{aligned}", "V = 2 + 1 = 3"),
+    (r"|x - 1| = \sqrt{x^2 + 1}, \sqrt[3]{x}\sqrt{2}", "|x − 1| = √(x² + 1), ∛x √2"),
+    (r"D = \mathbb{R} \setminus \{1\}, \forall x \in (0; 1)", "D = ℝ \\ {1}, ∀x ∈ (0; 1)"),
+    (r"e^{x^2} + x^{n+1} + C_n^k + (x+1)^2 + a^{\pi}", "e^(x²) + xⁿ⁺¹ + Cₙᵏ + (x + 1)² + a^π"),
+    (r"AC'^2 = V_{S.ABCD} \cdot y_{CĐ} \cdot 5\text{ cm}^2", "AC′² = V_S.ABCD · y_CĐ · 5 cm²"),
+    (r"\frac{1}{2\sqrt{3}} + \frac{1}{a(b+c)} + \frac{x}{(x-1)^2} + \frac{|c|}{\sqrt{a^2+b^2}}", "1/(2√3) + 1/(a(b + c)) + x/(x − 1)² + |c|/√(a² + b²)"),
+    (r"\frac{1}{2}x \ne \frac{1}{2x}, x = -1, 2, \sqrt{x}^2", "(1/2)x ≠ 1/(2x), x = −1, 2, (√x)²"),
+    (r"\mathop{\max}\limits_{\left[0;2\right]} f, D = \mathbb{R}\backslash\{0\}, (\mathcal{C})", "max[0; 2] f, D = ℝ \\ {0}, (C)"),
+    (r"P(A\overline{B}) = P(A \mid \overline{B})P(\overline{B}), \overline{A + B}", "P(A B\u0305) = P(A | B\u0305)P(B\u0305), A\u0305 \u0305+\u0305 \u0305B\u0305"),
+    (r"\widehat{(SC, (ABCD))} = \widehat{SCA}, \vec{n}_{(P)} = 2\vec{a}, \vec{a}^2", "góc (SC, (ABCD)) = góc SCA, vectơ n_(P) = 2 vectơ a, (vectơ a)²"),
+    (r"\left. \begin{aligned} & a \perp b \\ & a \perp c \end{aligned} \right\} \Rightarrow a \perp (P)", "{a ⊥ b; a ⊥ c} ⇒ a ⊥ (P)"),
+])
+def test_a_formula_in_slide_notes_reads_as_plain_symbols(latex, expected):
+    assert notes(f"Nhắc lại: ${latex}$.") == f"Nhắc lại: {expected}."
+
+
+def test_slide_notes_keep_their_words_and_lines_and_any_formula_without_a_plain_form():
+    assert notes("Cho hai vectơ $\\vec{a}$ và $\\vec{b}$, góc $\\widehat{ABC}$.\nDòng hai: \\(x^2\\)") == "Cho hai vectơ a và vectơ b, góc ABC.\nDòng hai: x²"
+    for source in (r"$\binom{n}{k}$", r"$\begin{rcases} a = 1 \\ b = 2 \end{rcases}$", r"$\khongbiet{x} = 1$",
+                   r"$\begin{array}{c|cc} x & 0 & 2 \\ \hline y' & 0 & 0 \end{array}$", "vé người lớn 5$, trẻ em 3$"):
+        assert notes(f"Xem {source} nhé") == f"Xem {source} nhé"
