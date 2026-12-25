@@ -11,6 +11,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import MathText from '../../shared/math/MathText';
 import { machineExprToTex } from '../../shared/math/machineExpr.js';
 import { postJson } from '../../shared/api/client.js';
+import { placeLabels } from './graphLabels.js';
 import { VISUAL_KIND_NAMES } from '../../shared/storage/lessonProject.js';
 
 const graphCache = new Map();
@@ -267,6 +268,20 @@ export function GraphFigure({ lesson, slide, visual, mode, source }) {
   const axisX0 = Math.max(PAD, Math.min(W - PAD, toSvgX(0)));
   const axisY0 = Math.max(PAD, Math.min(H - PAD, toSvgY(0)));
 
+  const inView = pt => pt.x >= xMin && pt.x <= xMax && pt.y >= yMin && pt.y <= yMax;
+  const proven = group => (group?.supported ? group.items || [] : []).filter(pt => pt.status === 'verified');
+  const extrema = showExtrema ? proven(sp?.extrema) : [];
+  const intercepts = showIntercepts ? proven(sp?.intercepts) : [];
+  const labelAt = placeLabels(
+    [...extrema.map(pt => [pt, pt.kind === 'min' ? 'below-right' : 'above-right']), ...intercepts.map(pt => [pt, 'below-right'])]
+      .filter(([pt]) => inView(pt)).map(([pt, prefer]) => ({ id: pt.id, x: toSvgX(pt.x), y: toSvgY(pt.y), text: pt.display, prefer })),
+    {
+      bounds: { x: PAD, y: PAD, width: plotW, height: plotH },
+      curve: (sample?.segments || []).flat().map(([px, py]) => [toSvgX(px), toSvgY(py)]),
+      taken: [{ x: axisX0 - 14, y: axisY0 + 5, width: 12, height: 15 }], // chữ O
+    },
+  );
+
   return (
     <div className="wb-graph-widget" data-testid="wb-graph-widget">
       <div className="wb-graph-head">
@@ -365,7 +380,7 @@ export function GraphFigure({ lesson, slide, visual, mode, source }) {
           })}
 
           {/* Điểm cực trị đã chứng minh qua Cổng toán (#57) */}
-          {showExtrema && sp?.extrema?.supported && (sp.extrema.items || []).filter(pt => pt.status === 'verified').map(pt => {
+          {extrema.map(pt => {
             const sx = toSvgX(pt.x);
             const sy = toSvgY(pt.y);
             return (
@@ -373,19 +388,19 @@ export function GraphFigure({ lesson, slide, visual, mode, source }) {
                 <line x1={sx} y1={sy} x2={sx} y2={axisY0} stroke="#6e6e6e" strokeWidth="1.3" strokeDasharray="4 4" />
                 <line x1={sx} y1={sy} x2={axisX0} y2={sy} stroke="#6e6e6e" strokeWidth="1.3" strokeDasharray="4 4" />
                 <circle cx={sx} cy={sy} r="5.5" fill="#4f2bd9" stroke="#ffffff" strokeWidth="1.5" />
-                <text x={sx + 8} y={sy - 10} fontSize="16" fontWeight="600" fill="#000000">{pt.display}</text>
+                {labelAt[pt.id] && <text {...labelAt[pt.id]} className="wb-graph-label">{pt.display}</text>}
               </g>
             );
           })}
 
           {/* Giao điểm với trục đã chứng minh qua Cổng toán (#57) */}
-          {showIntercepts && sp?.intercepts?.supported && (sp.intercepts.items || []).filter(pt => pt.status === 'verified').map(pt => {
+          {intercepts.map(pt => {
             const sx = toSvgX(pt.x);
             const sy = toSvgY(pt.y);
             return (
               <g key={pt.id} data-testid="wb-graph-intercept">
                 <circle cx={sx} cy={sy} r="5" fill="#000000" stroke="#ffffff" strokeWidth="1.5" />
-                <text x={sx + 8} y={sy + 18} fontSize="15" fontWeight="600" fill="#000000">{pt.display}</text>
+                {labelAt[pt.id] && <text {...labelAt[pt.id]} className="wb-graph-label">{pt.display}</text>}
               </g>
             );
           })}

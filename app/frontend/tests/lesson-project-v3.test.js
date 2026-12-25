@@ -18,7 +18,7 @@ import {
   updateSlidePoll,
 } from '../src/shared/storage/lessonProject.js';
 import { assertLegacyProject, restoreProject, saveProject } from '../src/shared/storage/projectStore.js';
-import { createWorkbenchActions, emptyWorkbench } from '../src/features/workbench/workbenchActions.js';
+import { createWorkbenchActions, emptyWorkbench, exportFileName } from '../src/features/workbench/workbenchActions.js';
 import { installFakeIndexedDB } from './helpers/fakeIndexedDB.js';
 
 // projectStore remembers the versions this tab has seen, so every test uses its own Bài giảng IDs.
@@ -748,4 +748,11 @@ test('chuyển dự án bản 2 sang Bài giảng bản 3 giữ nguyên bản 2 
   // Bản ghi bản 2 gốc trong IndexedDB vẫn còn nguyên vẹn
   const rawList = await listLessons();
   assert.ok(rawList.legacyProjects.some(p => p.project_id === 'du-an-ban-2-goc'));
+});
+
+test('tên tệp xuất không mang dấu tiếng Việt hay ký hiệu công thức', () => {
+  assert.equal(exportFileName('Slide', { title: 'Khảo sát hàm số bậc ba $y = x^3 - 3x$' }, 'pptx'), 'Slide_Khao_sat_ham_so_bac_ba_y_x_3_3x.pptx');
+  assert.equal(exportFileName('Giao_An_5512', { title: 'Đường tiệm cận: a/b?' }, 'docx'), 'Giao_An_5512_Duong_tiem_can_a_b.docx');
+  assert.equal(exportFileName('Tron_Bo', { title: '???' }, 'zip'), 'Tron_Bo_Bai_Giang.zip');
+  assert.ok(exportFileName('Slide', { title: 'Nguyên hàm '.repeat(20) }, 'pptx').length <= 'Slide_.pptx'.length + 60);
 });

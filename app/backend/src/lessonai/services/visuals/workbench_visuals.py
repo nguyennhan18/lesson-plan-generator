@@ -43,6 +43,19 @@ def format_vn_number(val: Any) -> str:
     return s.latex(expr).replace("-", "−")
 
 
+def format_vn_plain(val: Any) -> str:
+    """The same value as plain text («−2√6/9») for places that cannot typeset LaTeX, such as the SVG labels of a graph."""
+    import sympy as s
+    text = format_vn_number(val)
+    if "\\" not in text:
+        return text
+    expr = s.sympify(val)
+    plain = str(expr)
+    if "**" in plain and not expr.free_symbols:
+        return f"≈{format_vn_float(float(s.N(expr)))}"  # no short exact form in plain text: say that it is rounded
+    return re.sub(r"sqrt\((\w+)\)", r"√\1", plain).replace("sqrt(", "√(").replace("**", "^").replace("*", "").replace("-", "−")
+
+
 def format_vn_float(val: float, digits: int = 2) -> str:
     if abs(val - round(val)) < 1e-9:
         txt = str(int(round(val)))
@@ -326,7 +339,7 @@ def compute_graph_special_points(expression: str) -> dict[str, Any]:
                         "y": fy,
                         "x_text": x_vn,
                         "y_text": y_vn,
-                        "display": f"{tag}({x_vn}; {y_vn})",
+                        "display": f"{tag}({format_vn_plain(rx)}; {format_vn_plain(ry)})",
                         "status": "verified",
                         "claim_hash": claim["claim_hash"],
                     })
@@ -360,7 +373,7 @@ def compute_graph_special_points(expression: str) -> dict[str, Any]:
                         "y": 0.0,
                         "x_text": x_vn,
                         "y_text": "0",
-                        "display": f"({x_vn}; 0)",
+                        "display": f"({format_vn_plain(rx)}; 0)",
                         "status": "verified",
                         "claim_hash": r_claim["claim_hash"],
                     })
@@ -382,7 +395,7 @@ def compute_graph_special_points(expression: str) -> dict[str, Any]:
                                 "y": fy0,
                                 "x_text": "0",
                                 "y_text": y0_vn,
-                                "display": f"(0; {y0_vn})",
+                                "display": f"(0; {format_vn_plain(y0)})",
                                 "status": "verified",
                                 "claim_hash": r_claim["claim_hash"],
                             })
@@ -416,18 +429,17 @@ def compute_graph_special_points(expression: str) -> dict[str, Any]:
                 asymptotes_result["supported"] = True
                 asymptotes_result["has_asymptotes"] = True
                 fx0 = float(s.N(x0))
-                x0_vn = format_vn_number(x0)
                 poly_q = s.Poly(quo, x)
                 slope = float(s.N(poly_q.nth(1))) if poly_q.total_degree() >= 1 else 0.0
                 intercept = float(s.N(poly_q.nth(0)))
                 asymp_kind = "horizontal" if deg_num <= 1 else "slant"
-                y_eq = f"y = {format_vn_number(quo)}"
+                y_eq = f"y = {format_vn_plain(quo)}"
                 asymptotes_result["items"] = [
                     {
                         "id": "asymp-v",
                         "kind": "vertical",
                         "x": fx0,
-                        "equation": f"x = {x0_vn}",
+                        "equation": f"x = {format_vn_plain(x0)}",
                         "status": "verified",
                         "claim_hash": a_claim["claim_hash"],
                     },
@@ -594,7 +606,7 @@ def render_workbench_graph_png(spec: dict[str, Any], figsize=(6.0, 4.0)) -> byte
         ax.axvline(0, color="#444444", linewidth=0.8)
         ax.set_xlim(sampled["x_min"], sampled["x_max"])
         ax.set_ylim(sampled["y_min"], sampled["y_max"])
-        ax.set_title(f"y = {sampled['expression'][:120]}", fontsize=11)
+        ax.set_title(_expression_title(sampled["expression"]), fontsize=11)
         ax.grid(alpha=0.25)
         fig.tight_layout()
         with io.BytesIO() as buf:
@@ -602,6 +614,65 @@ def render_workbench_graph_png(spec: dict[str, Any], figsize=(6.0, 4.0)) -> byte
             return buf.getvalue()
     finally:
         plt.close(fig)
+
+
+def _mathtext(latex: str, fallback: str) -> str:
+    """`$latex$` when Matplotlib can typeset it, else the fallback: a label must never stop an export."""
+    from matplotlib.mathtext import MathTextParser
+    text = f"${latex}$"
+    try:
+        MathTextParser("path").parse(text)
+    except ValueError:
+        return fallback
+    return text
+
+
+def _expression_title(expression: str) -> str:
+    """Title of an exported graph: `y = x³ − 3x` typeset, not the machine notation `x^3 - 3*x`."""
+    import sympy as s
+    plain = f"y = {expression[:120]}"
+    if len(expression) > 120:
+        return plain
+    try:
+        latex = s.latex(_symbolic(_tree(expression, ("x",))), ln_notation=True)
+    except Exception:  # only the title: the curve itself was sampled from this expression already
+        return plain
+    return _mathtext(f"y = {latex}", plain)
+
+
+def _bbt_label(label: str) -> str:
+    return _mathtext(label, label.replace("\\infty", "∞")) if "\\" in label.replace("\\infty", "") else label.replace("\\infty", "∞")
+
+
+def _bbt_value_labels(bbt: dict[str, Any]) -> tuple[list[dict[str, Any]], list[tuple[float, float]]]:
+    """Row y of the exported table: ([{column, side, level, label}], [(start level, end level) of each arrow]).
+
+    A value the two neighbouring intervals share (at a stationary point) is listed once; a pole keeps its two one-sided limits
+    (side -1 and +1). Levels run from 0 (bottom) to 1 (top) inside each branch between two poles, so rising arrows always rise."""
+    intervals, events = bbt["intervals"], bbt["events"]
+    labels: list[dict[str, Any]] = []
+    arrows: list[tuple[float, float]] = []
+    first = 0
+    while first < len(intervals):
+        last = first
+        while last < len(events) and events[last]["kind"] != "pole":
+            last += 1
+        heights = [0]
+        for interval in intervals[first:last + 1]:
+            heights.append(heights[-1] + (1 if interval["direction"] == "up" else -1))
+        low, span = min(heights), max(heights) - min(heights)
+        levels = [(height - low) / span for height in heights]
+        for at in range(first, last + 2):
+            opens_after_pole, closes_at_pole = at == first and first > 0, at == last + 1 and last < len(events)
+            labels.append({
+                "column": at,
+                "side": 1 if opens_after_pole else -1 if closes_at_pole else 0,
+                "level": levels[at - first],
+                "label": intervals[at]["from"] if at <= last else intervals[last]["to"],
+            })
+        arrows += list(zip(levels, levels[1:]))
+        first = last + 1
+    return labels, arrows
 
 
 @serialized_render
@@ -622,8 +693,7 @@ def render_bbt_png(spec: dict[str, Any], figsize=(6.5, 3.2)) -> bytes:
         ax.text(0.08, 0.28, "y", ha="center", va="center", fontsize=12, fontweight="bold")
 
         for i, x_lbl in enumerate(bbt["x_row"]):
-            clean = x_lbl.replace("\\infty", "∞")
-            ax.text(xs_pos[i], 0.83, clean, ha="center", va="center", fontsize=11)
+            ax.text(xs_pos[i], 0.83, _bbt_label(x_lbl), ha="center", va="center", fontsize=11)
 
         for i, yp_lbl in enumerate(bbt["yp_row"]):
             col_x = xs_pos[i // 2] + (xs_pos[i // 2 + 1] - xs_pos[i // 2]) / 2 if i % 2 == 0 else xs_pos[(i + 1) // 2]
@@ -633,19 +703,18 @@ def render_bbt_png(spec: dict[str, Any], figsize=(6.5, 3.2)) -> bytes:
             else:
                 ax.text(col_x, 0.62, yp_lbl, ha="center", va="center", fontsize=11, fontweight="bold")
 
-        for idx, interval in enumerate(bbt["intervals"]):
-            x_left = xs_pos[idx] + 0.03
-            x_right = xs_pos[idx + 1] - 0.03
-            y_start = 0.18 if interval["direction"] == "up" else 0.40
-            y_end = 0.40 if interval["direction"] == "up" else 0.18
+        labels, arrows = _bbt_value_labels(bbt)
+        for item in labels:
+            x_at, y_at = xs_pos[item["column"]] + 0.03 * item["side"], 0.16 + 0.26 * item["level"]
+            ax.text(x_at, y_at, _bbt_label(item["label"]), ha="center", va="center", fontsize=10)
+        poles = {at + 1 for at, event in enumerate(bbt["events"]) if event["kind"] == "pole"}
+        for idx, (start, end) in enumerate(arrows):
             ax.annotate(
                 "",
-                xy=(x_right, y_end),
-                xytext=(x_left, y_start),
+                xy=(xs_pos[idx + 1] - (0.065 if idx + 1 in poles else 0.04), 0.16 + 0.26 * end),
+                xytext=(xs_pos[idx] + (0.065 if idx in poles else 0.04), 0.16 + 0.26 * start),
                 arrowprops=dict(arrowstyle="->", color="#4f2bd9", lw=1.8),
             )
-            ax.text(xs_pos[idx] + 0.01, y_start, interval["from"].replace("\\infty", "∞"), ha="center", va="center", fontsize=10)
-            ax.text(xs_pos[idx + 1] - 0.01, y_end, interval["to"].replace("\\infty", "∞"), ha="center", va="center", fontsize=10)
 
         fig.tight_layout()
         with io.BytesIO() as buf:

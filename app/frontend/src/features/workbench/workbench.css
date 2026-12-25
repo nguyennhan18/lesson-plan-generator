@@ -907,6 +907,15 @@ button.wb-chip:hover { background: #f0f0f0; }
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.wb-graph-label { /* viền màu giấy để chữ vẫn đọc được khi đường kẻ đi qua */
+  font-size: 16px;
+  font-weight: 600;
+  fill: #000000;
+  stroke: var(--paper);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
 .wb-graph-area {
   fill: rgba(79, 43, 217, 0.2);
   stroke: var(--math-ink);
