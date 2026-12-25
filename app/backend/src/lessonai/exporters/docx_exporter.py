@@ -22,11 +22,9 @@ from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls
 
-import latex2mathml.converter
-import mathml2omml
-
 from lessonai.schemas.schemas import LessonPlanSchema, LessonActivity, ExecutionSteps
 from lessonai.schemas.slide_schema import SlideDeckSchema, SlideSchema
+from lessonai.exporters.office_formula import latex_to_omml, set_run_properties
 from lessonai.exporters.slide_exporter import latex_to_unicode_math, POLYHEDRON_LABELS
 from lessonai.utils.xml_text import clean_xml_string
 
@@ -52,53 +50,6 @@ def set_cell_margins(cell, top: int = 100, bottom: int = 100, left: int = 140, r
     tcPr.append(tcMar)
 
 
-_LATEX_REPAIR_RULES = [
-    (re.compile(r'(?<![\\a-zA-Z])rac(?=\{)'), r'\\frac'),
-    (re.compile(r'(?<![\\a-zA-Z])ext(?=\{)'), r'\\text'),
-    (re.compile(r'(?<![\\a-zA-Z])qrt(?=\{)'), r'\\sqrt'),
-    (re.compile(r'(?<![\\a-zA-Z])boxed(?=\{)'), r'\\boxed'),
-    (re.compile(r'(?<![\\a-zA-Z])begin(?=\{)'), r'\\begin'),
-    (re.compile(r'(?<![\\a-zA-Z])le(?=[\s\d_a-zA-Z\\])'), r'\\le'),
-    (re.compile(r'(?<![\\a-zA-Z])ge(?=[\s\d_a-zA-Z\\])'), r'\\ge'),
-]
-
-
-def repair_latex_code(latex_code: str) -> str:
-    """Tự động sửa chữa các lỗi cú pháp LaTeX phổ biến do mô hình sinh"""
-    if not latex_code:
-        return ""
-    repaired = latex_code.strip()
-    for pattern, replacement in _LATEX_REPAIR_RULES:
-        repaired = pattern.sub(replacement, repaired)
-    repaired = re.sub(r'[\x00-\x08\x0B\x0C\x0E-\x1F]', '', repaired)
-    return repaired
-
-
-def convert_latex_to_omml(latex_code: str):
-    """
-    Chuyển đổi chuỗi mã LaTeX sang đối tượng XML OMML (Công thức toán native trong Word).
-    Nếu thành công: trả về parse_xml node để gắn trực tiếp vào w:p element.
-    Nếu thất bại: trả về None để dùng cơ chế fallback Unicode Math.
-    """
-    if not latex_code or not latex_code.strip():
-        return None
-    try:
-        repaired = repair_latex_code(latex_code)
-        # 1. Chuyển LaTeX sang MathML
-        mathml_code = latex2mathml.converter.convert(repaired)
-        # 2. Chuyển MathML sang OMML XML
-        omml_str = mathml2omml.convert(mathml_code)
-        # 3. Thêm khai báo namespace nếu chưa có
-        if '<m:oMath>' in omml_str and 'xmlns:m=' not in omml_str:
-            omml_str = omml_str.replace('<m:oMath>', f'<m:oMath {nsdecls("m")}>')
-        elif '<m:oMathPara>' in omml_str and 'xmlns:m=' not in omml_str:
-            omml_str = omml_str.replace('<m:oMathPara>', f'<m:oMathPara {nsdecls("m")}>')
-        # 4. Parse sang Element XML của docx
-        return parse_xml(omml_str)
-    except Exception:
-        return None
-
-
 def add_text_with_latex(
     paragraph,
     text: str,
@@ -106,7 +57,8 @@ def add_text_with_latex(
     font_name: str = "Times New Roman",
     font_size: float = 13.0,
     bold_prefix: bool = True,
-    italic: bool = False
+    italic: bool = False,
+    heading_color: Optional[RGBColor] = None
 ):
     r"""
     Phân tích văn bản và chèn vào paragraph Word.
@@ -114,6 +66,7 @@ def add_text_with_latex(
     và chuyển thành Công thức toán chuẩn của Word (OMML Native Equation).
     Nếu công thức phức tạp không thể parse sang OMML, áp dụng Fallback thông minh:
     Chuyển sang Unicode Math và gán font Cambria Math nghiêng chuẩn mực.
+    `heading_color`: chữ in hoa, đậm, theo màu này; công thức theo màu nhưng không in hoa (in hoa mã LaTeX là hỏng công thức).
     """
     cleaned_text = clean_xml_string(text)
 
@@ -148,8 +101,12 @@ def add_text_with_latex(
             latex_code = part[1:-1].strip()
 
         if is_latex and latex_code:
-            omml_node = convert_latex_to_omml(latex_code)
+            omml_node = latex_to_omml(latex_code, display=part.startswith(("$$", r"\[")))
             if omml_node is not None:
+                color = '' if heading_color is None else f'<w:color w:val="{heading_color}"/>'
+                set_run_properties(omml_node, parse_xml(
+                    f'<w:rPr {nsdecls("w")}><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>{color}<w:sz w:val="{round(font_size * 2)}"/></w:rPr>'
+                ))
                 paragraph._p.append(omml_node)
             else:
                 # Fallback thông minh: Chuyển sang ký tự toán học Unicode và font Cambria Math
@@ -159,11 +116,14 @@ def add_text_with_latex(
                 run.font.size = Pt(font_size)
                 run.font.italic = True
         else:
-            run = paragraph.add_run(part)
+            run = paragraph.add_run(part if heading_color is None else part.upper())
             run.font.name = font_name
             run.font.size = Pt(font_size)
             if italic:
                 run.font.italic = True
+            if heading_color is not None:
+                run.font.bold = True
+                run.font.color.rgb = heading_color
 
 
 def _extract_slide_deck_elements(slide_deck: Optional[Union[SlideDeckSchema, dict, list]]) -> dict:
@@ -368,10 +328,7 @@ def export_lesson_plan_to_docx(
     r_sub.font.bold = True
     r_sub.font.size = Pt(13)
 
-    r_title = p_header.add_run(f"BÀI HỌC: {clean_xml_string(plan_synced.lesson_title).upper()}\n")
-    r_title.font.bold = True
-    r_title.font.size = Pt(15)
-    r_title.font.color.rgb = RGBColor(0x1e, 0x3a, 0x8a)
+    add_text_with_latex(p_header, f"BÀI HỌC: {plan_synced.lesson_title}\n", font_size=15.0, heading_color=RGBColor(0x1e, 0x3a, 0x8a))
 
     p_std = doc.add_paragraph()
     p_std.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -472,10 +429,11 @@ def export_lesson_plan_to_docx(
 
         # Tiêu đề Hoạt động
         p_act = doc.add_paragraph()
-        r_act_title = p_act.add_run(f"\n1. HOẠT ĐỘNG {act_num}: {clean_xml_string(act_goal).upper()} ({act_time} phút)\n")
-        r_act_title.font.bold = True
-        r_act_title.font.size = Pt(13)
-        r_act_title.font.color.rgb = RGBColor(0x0f, 0x17, 0x2a)
+        add_text_with_latex(p_act, f"\n1. HOẠT ĐỘNG {act_num}: {act_goal}", heading_color=RGBColor(0x0f, 0x17, 0x2a))
+        r_act_time = p_act.add_run(f" ({act_time} phút)\n")
+        r_act_time.font.bold = True
+        r_act_time.font.size = Pt(13)
+        r_act_time.font.color.rgb = RGBColor(0x0f, 0x17, 0x2a)
 
         # a) Mục tiêu
         p_goal = doc.add_paragraph()
