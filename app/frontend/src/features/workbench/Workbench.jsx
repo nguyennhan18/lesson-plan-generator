@@ -764,7 +764,9 @@ function LessonPlanWorkbench({ lesson, actions, disabled }) {
             {(lesson.plan.activities || []).map(act => (
               <div key={act.activity_number} className="wb-visual-card">
                 <h3 className="wb-h3">
-                  Hoạt động {act.activity_number}: <MathText text={act.goal || ''} /> ({act.time_minutes} phút)
+                  {/* AI thường đã mở đầu mục tiêu bằng «Hoạt động n» */}
+                  {!new RegExp(`^\\s*hoạt động\\s+${act.activity_number}(?!\\d)`, 'iu').test(act.goal) && `Hoạt động ${act.activity_number}: `}
+                  <MathText text={act.goal || ''} /> ({act.time_minutes} phút)
                 </h3>
                 <p><strong>Sản phẩm dự kiến:</strong> <MathText text={act.expected_product || ''} /></p>
               </div>

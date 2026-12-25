@@ -163,3 +163,19 @@ def test_a_formula_in_a_word_heading_stays_a_formula():
         assert omml_to_latex(formula) == r"y=\frac{x+1}{x-1}"
         assert {found.get(W + "val") for found in formula.iter(W + "color")} == {colour}
         assert all(run.font.bold and run.font.color.rgb == RGBColor.from_string(colour) for run in heading.runs if "KHẢO" in run.text or "VẼ" in run.text)
+
+
+def test_word_activity_headings_carry_their_own_number_and_name_the_activity_once():
+    step = {"step_1_assign": "a", "step_2_excute": "b", "step_3_report": "c", "step_4_conclusion": "d"}
+    goals = ["Hoạt động 1 (Khởi động): Nhắc lại đạo hàm", "Hình thành kiến thức: Cực trị", "Hoạt động 3: Luyện tập", "Vận dụng trong hoạt động 1"]
+    document = Document(export_lesson_plan_to_docx({
+        "lesson_title": "Cực trị", "subject": "Toán", "grade": 12, "duration_minutes": 45, "knowledge_goals": ["Biết tìm cực trị"],
+        "activities": [{"activity_number": number, "goal": goal, "expected_product": "Bài làm", "time_minutes": 10, "execution": step}
+                       for number, goal in enumerate(goals, 1)],
+    }))
+    assert [p.text.strip() for p in document.paragraphs if "(10 phút)" in p.text] == [
+        "1. HOẠT ĐỘNG 1 (KHỞI ĐỘNG): NHẮC LẠI ĐẠO HÀM (10 phút)",
+        "2. HOẠT ĐỘNG 2: HÌNH THÀNH KIẾN THỨC: CỰC TRỊ (10 phút)",
+        "3. HOẠT ĐỘNG 3: LUYỆN TẬP (10 phút)",
+        "4. HOẠT ĐỘNG 4: VẬN DỤNG TRONG HOẠT ĐỘNG 1 (10 phút)",
+    ]

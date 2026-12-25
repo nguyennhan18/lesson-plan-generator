@@ -427,9 +427,11 @@ def export_lesson_plan_to_docx(
         act_goal = getattr(act, "goal", f"Hoạt động {act_num}")
         act_time = getattr(act, "time_minutes", 10)
 
-        # Tiêu đề Hoạt động
+        # Tiêu đề Hoạt động; mục tiêu do AI soạn thường đã mở đầu bằng «Hoạt động n»
+        named = re.match(rf"\s*hoạt động\s+{act_num}\b", act_goal, re.IGNORECASE)
+        act_title = act_goal.strip() if named else f"Hoạt động {act_num}: {act_goal}"
         p_act = doc.add_paragraph()
-        add_text_with_latex(p_act, f"\n1. HOẠT ĐỘNG {act_num}: {act_goal}", heading_color=RGBColor(0x0f, 0x17, 0x2a))
+        add_text_with_latex(p_act, f"\n{act_num}. {act_title}", heading_color=RGBColor(0x0f, 0x17, 0x2a))
         r_act_time = p_act.add_run(f" ({act_time} phút)\n")
         r_act_time.font.bold = True
         r_act_time.font.size = Pt(13)

@@ -732,7 +732,7 @@ test('Kiểm tra bài, Xác nhận chuyên môn, nhắc trước khi chiếu, Tr
         teaching_equipment: ['SGK Toán 12'],
         activities: [
           { activity_number: 1, time_minutes: 7, goal: 'Hoạt động 1 (Khởi động): Khảo sát hàm số bậc ba', expected_product: 'Trả lời mở đầu', execution: steps },
-          { activity_number: 2, time_minutes: 22, goal: 'Hoạt động 2 (Hình thành kiến thức): Sơ đồ khảo sát hàm số', expected_product: 'Bảng biến thiên và đồ thị', execution: steps },
+          { activity_number: 2, time_minutes: 22, goal: 'Sơ đồ khảo sát hàm số', expected_product: 'Bảng biến thiên và đồ thị', execution: steps },
           { activity_number: 3, time_minutes: 11, goal: 'Hoạt động 3 (Luyện tập): Bài tập cực trị', expected_product: 'Lời giải đúng', execution: steps },
           { activity_number: 4, time_minutes: 5, goal: 'Hoạt động 4 (Vận dụng): Tổng kết và nhiệm vụ về nhà', expected_product: 'Ba bước khảo sát', execution: steps },
         ],
@@ -741,7 +741,8 @@ test('Kiểm tra bài, Xác nhận chuyên môn, nhắc trước khi chiếu, Tr
   }));
   await page.getByRole('tab', { name: /Kế hoạch bài dạy/ }).click();
   await page.getByRole('button', { name: 'Soạn Kế hoạch bài dạy' }).click();
-  await expect(page.getByRole('main')).toContainText('Hoạt động 1 (Khởi động)');
+  await expect(page.getByRole('heading', { name: 'Hoạt động 1 (Khởi động): Khảo sát hàm số bậc ba (7 phút)', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Hoạt động 2: Sơ đồ khảo sát hàm số (22 phút)', exact: true })).toBeVisible();
 
   // Sửa một Mục dàn ý -> Kế hoạch bài dạy hiện nhãn "Lệch Dàn ý"
   await page.getByRole('tab', { name: 'Thuộc tính' }).click();
