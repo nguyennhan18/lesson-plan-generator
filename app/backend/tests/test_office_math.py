@@ -85,6 +85,30 @@ def test_omml_accent_vector_and_hat():
         omml_to_latex(etree.fromstring(f'<m:oMath xmlns:m="{NS}"><m:acc/></m:oMath>'))
 
 
+def test_marks_over_letters_are_read_as_written_and_unknown_ones_refused():
+    def read(mark):
+        return omml_to_latex(etree.fromstring(
+            f'<m:oMath xmlns:m="{NS}"><m:acc><m:accPr><m:chr m:val="{mark}"/></m:accPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:acc></m:oMath>'))
+    # What Word writes for its bar and tilde accents; a guess would turn a mean into a vector.
+    assert (read('\u0305'), read('\u0303')) == (r'\overline{x}', r'\tilde{x}')
+    with pytest.raises(ValueError, match='chưa hỗ trợ'):
+        read('\u033f')
+
+
+def test_a_stack_without_a_bar_is_not_read_as_a_division():
+    def read(inner):
+        return omml_to_latex(etree.fromstring(f'<m:oMath xmlns:m="{NS}">{inner}</m:oMath>'))
+    part = '<m:num><m:r><m:t>n</m:t></m:r></m:num><m:den><m:r><m:t>k</m:t></m:r></m:den>'
+    stack = f'<m:f><m:fPr><m:type m:val="noBar"/></m:fPr>{part}</m:f>'
+    # Word's own binomial from its formula gallery: parentheses are the default and are not written out.
+    assert read(f'<m:d><m:e>{stack}</m:e></m:d>') == r'\binom{n}{k}'
+    assert read(stack) == r'{n \atop k}'
+    assert read(f'<m:d><m:e><m:f>{part}</m:f></m:e></m:d>') == r'\left(\frac{n}{k}\right)'
+    assert read(f'<m:d><m:e><m:r><m:t>2</m:t></m:r>{stack}</m:e></m:d>') == r'\left(2{n \atop k}\right)'
+    with pytest.raises(ValueError, match='thiếu num hoặc den'):
+        read('<m:d><m:e><m:f><m:fPr><m:type m:val="noBar"/></m:fPr></m:f></m:e></m:d>')
+
+
 def test_omml_delimiter_parentheses_and_cases():
     # Standard parentheses: (a, b)
     xml_paren = f"""

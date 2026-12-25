@@ -1,5 +1,5 @@
 """Conservative native Office math conversion. Unsupported nodes stay explicit."""
-from typing import Dict, Tuple, Set, Any
+from typing import Dict, Optional, Tuple, Set, Any
 import unicodedata
 from lxml import etree
 
@@ -65,6 +65,15 @@ CLOSE_DELIMS: Dict[str, str] = {
     '': r'\right.',
 }
 
+# Marks over letters (`m:acc`): the combining characters Office writes, then other spellings seen in files.
+ACCENTS: Dict[str, str] = {
+    '\u0302': 'hat', '^': 'hat',
+    '\u20D7': 'vec', '\u20D1': 'vec', '→': 'vec', '\u20D6': 'overleftarrow',
+    '\u0305': 'overline', '¯': 'overline', '‾': 'overline',
+    '\u0303': 'tilde', '~': 'tilde', '\u030C': 'check',
+    '\u0307': 'dot', '.': 'dot', '\u0308': 'ddot', '..': 'ddot',
+}
+
 IGNORE_PROPERTIES: Set[str] = {
     'ctrlPr', 'rPr', 'dPr', 'fPr', 'sSupPr', 'sSubPr', 'sSubSupPr',
     'radPr', 'accPr', 'funcPr', 'limLowPr', 'limUppPr', 'barPr',
@@ -75,6 +84,26 @@ STANDARD_FUNCTIONS: Set[str] = {
     'sin', 'cos', 'tan', 'cot', 'ln', 'log', 'exp', 'lim', 'min', 'max',
     'arcsin', 'arccos', 'arctan', 'det', 'gcd', 'deg',
 }
+
+
+def _is_stack(fraction: etree._Element) -> bool:
+    """A fraction drawn without its bar: n over k in a binomial, not n divided by k."""
+    kind = fraction.find(f'{{{M}}}fPr/{{{M}}}type')
+    return kind is not None and kind.get(f'{{{M}}}val') == 'noBar'
+
+
+def _only_stack(element: etree._Element) -> Optional[etree._Element]:
+    """The stack that is all there is between two parentheses, or None."""
+    while True:
+        parts = [child for child in element if etree.QName(child).localname not in IGNORE_PROPERTIES]
+        if len(parts) != 1:
+            return None
+        element = parts[0]
+        tag = etree.QName(element).localname
+        if tag == 'f':
+            return element if _is_stack(element) else None
+        if tag not in {'e', 'box'}:
+            return None
 
 
 def omml_to_latex(node: etree._Element) -> str:
@@ -96,6 +125,13 @@ def omml_to_latex(node: etree._Element) -> str:
     
     Các nút không hợp lệ hoặc cấu trúc không được hỗ trợ sẽ raise ValueError tường minh.
     """
+    def fraction_parts(element: etree._Element) -> Tuple[str, str]:
+        num_el = element.find(f'{{{M}}}num')
+        den_el = element.find(f'{{{M}}}den')
+        if num_el is None or den_el is None:
+            raise ValueError('Phân số thiếu num hoặc den')
+        return convert(num_el), convert(den_el)
+
     def convert(element: etree._Element) -> str:
         qname = etree.QName(element)
         tag = qname.localname
@@ -140,11 +176,8 @@ def omml_to_latex(node: etree._Element) -> str:
             return text
 
         if tag == 'f':
-            num_el = element.find(f'{{{M}}}num')
-            den_el = element.find(f'{{{M}}}den')
-            if num_el is None or den_el is None:
-                raise ValueError('Phân số thiếu num hoặc den')
-            return r'\frac{' + convert(num_el) + '}{' + convert(den_el) + '}'
+            num, den = fraction_parts(element)
+            return '{' + num + r' \atop ' + den + '}' if _is_stack(element) else r'\frac{' + num + '}{' + den + '}'
 
         if tag in {'sSup', 'sSub', 'sSubSup'}:
             e_el = element.find(f'{{{M}}}e')
@@ -187,22 +220,11 @@ def omml_to_latex(node: etree._Element) -> str:
                 chr_el = acc_pr.find(f'{{{M}}}chr')
                 if chr_el is not None:
                     chr_val = chr_el.get(f'{{{M}}}val', '̂')
-            inner = convert(e_el)
-            if chr_val in {'̂', '^', '\u0302'}:
-                return r'\hat{' + inner + '}'
-            elif chr_val in {'⃗', '→', '\u20D7', '\u2192'}:
-                return r'\vec{' + inner + '}'
-            elif chr_val in {'¯', '‾', '\u00AF', '\u203E'}:
-                return r'\overline{' + inner + '}'
-            elif chr_val == '.':
-                return r'\dot{' + inner + '}'
-            elif chr_val == '..':
-                return r'\ddot{' + inner + '}'
-            elif chr_val in {"'", '′', '\u2032'}:
-                return '{' + inner + '}\''
-            elif chr_val == '~':
-                return r'\tilde{' + inner + '}'
-            return r'\vec{' + inner + '}'
+            if chr_val in {"'", '′'}:
+                return '{' + convert(e_el) + '}\''
+            if chr_val not in ACCENTS:
+                raise ValueError(f'Dấu trên đầu chưa hỗ trợ: {chr_val!r}')
+            return '\\' + ACCENTS[chr_val] + '{' + convert(e_el) + '}'
 
         if tag == 'd':
             d_pr = element.find(f'{{{M}}}dPr')
@@ -219,6 +241,11 @@ def omml_to_latex(node: etree._Element) -> str:
                 sep_el = d_pr.find(f'{{{M}}}sepChr')
                 if sep_el is not None:
                     sep = sep_el.get(f'{{{M}}}val', ',')
+
+            stack = _only_stack(element) if (beg, end) == ('(', ')') else None
+            if stack is not None:
+                num, den = fraction_parts(stack)
+                return r'\binom{' + num + '}{' + den + '}'
 
             left_delim = OPEN_DELIMS.get(beg, r'\left.' if beg == '' else beg)
             right_delim = CLOSE_DELIMS.get(end, r'\right.' if end == '' else end)
