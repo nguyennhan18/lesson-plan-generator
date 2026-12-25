@@ -228,7 +228,10 @@ test('Bài giảng v3 trên 12 khối: qua chuyển đổi, Cảnh tách vẫn d
   await expect(learn.getByText(/Bản nháp, chưa được kiểm hết/)).toBeVisible();
   await expect(learn.getByText(/Đã xác nhận chuyên môn/)).toHaveCount(0);
   await learn.getByRole('button', { name: 'Tiếp' }).click();
-  await expect(learn.getByText('Hình 1: đồ thị x^2')).toBeVisible(); // chú thích đi ngay sau hình, cùng Cảnh
+  const caption = learn.locator('p').filter({ hasText: 'Hình 1: đồ thị' }); // chú thích đi ngay sau hình, cùng Cảnh
+  await expect(caption).toBeVisible();
+  await expect(caption.locator('.katex annotation')).toHaveText('x^2'); // x^2 viết ngoài $ được dàn thành công thức
+  await expect(caption.locator('.inline-math-container > span').first()).toHaveText('Hình 1: đồ thị');
   const authorize = calls.find(call => call.step === 'authorize');
   expect(authorize.body.scene.blocks.length).toBeLessThanOrEqual(12);
   expect(authorize.body.scene.blocks).toHaveLength(3);

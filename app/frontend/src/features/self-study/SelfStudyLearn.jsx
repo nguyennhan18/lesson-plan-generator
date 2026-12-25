@@ -5,14 +5,18 @@ import { checkLabel, checkState, CLAIM_KINDS, confirmProblem, problemFingerprint
 import { SourceFigure } from './SelfStudySources.jsx';
 import SelfStudyVisual from './SelfStudyVisual.jsx';
 import { displayableImage, LEGACY_IMAGE_LABEL } from '../../shared/storage/userImage.js';
-import MathText from '../../shared/math/MathText.jsx';
+import TypesetText from '../../shared/math/MathText.jsx';
 import { machineExprToTex, mathifyGateText } from '../../shared/math/machineExpr.js';
 import { speakableText } from '../../shared/math/speakMath.js';
+import { wrapBareMath } from '../../shared/math/bareMath.js';
 import {
   acceptedEvidence, assessmentSummary, confirmedVersionLabel, emptyHistory, historyWriter, leaveGuard, learnScenes, learnVersion, loadHistory, moveTo, needsLeaveWarning, openHint, openSolution, questionHistory, resolvePosition, saveNotice, submitAttempt, visibleBlocks,
 } from '../../shared/storage/selfStudyHistory.js';
 import '../workbench/workbench.css';
 import './selfStudy.css';
+
+/** A formula written outside `$...$` is typeset too; a `block` is already one whole formula. The stored text does not change. */
+const MathText = ({ text, block = false }) => <TypesetText block={block} text={block ? text : wrapBareMath(text)} />;
 
 const messageOf = error => error?.message || 'Có lỗi không xác định.';
 /** The proven statement in words and typeset math; an expression the display cannot read is shown as written. */
@@ -221,7 +225,7 @@ function Narration({ text, reviewed }) {
   useEffect(() => () => { synth?.cancel(); setSpeaking(false); }, [synth, text]);
   const toggle = () => {
     if (speaking) { synth.cancel(); setSpeaking(false); return; }
-    const utterance = new SpeechSynthesisUtterance(speakableText(text));
+    const utterance = new SpeechSynthesisUtterance(speakableText(wrapBareMath(text)));
     utterance.voice = voice;
     utterance.lang = voice.lang;
     utterance.onend = utterance.onerror = () => setSpeaking(false);
