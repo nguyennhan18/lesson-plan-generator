@@ -111,6 +111,16 @@ def test_letters_are_spaced_as_the_app_shows_them(export, latex, expected):
     assert text(formula) == expected.replace(" ", "\u2009")
 
 
+@pytest.mark.parametrize("latex, read_back", [
+    (r"\sin x + \ln 2", r"\sin x+\ln 2"),
+    (r"\sin^2 x + \log_2 x", r"\sin^{2} x+\log_{2} x"),
+    (r"\lim_{x \to 0} f(x)", r"\lim_{x\to 0} f(x)"),
+])
+def test_function_names_survive_export_and_import(export, latex, read_back):
+    [formula] = export(f"Cho ${latex}$ hết.")
+    assert omml_to_latex(formula) == read_back
+
+
 def test_no_dotted_square_and_no_bar_in_a_binomial(export):
     [formula] = export(r"$\sqrt{x} + \int_D f + \binom{n}{k}$")
     for name in ("degHide", "supHide"):
