@@ -16,8 +16,10 @@ from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from PIL import Image
+from lxml import etree
 
 
+from lessonai.exporters.office_formula import OMML, latex_to_omml, set_run_properties
 from lessonai.schemas.slide_schema import SlideDeckSchema, SlideType, ThemeType
 from lessonai.services.visuals.graph_generator import generate_math_plot, is_plottable, expression_chart_is_disabled
 from lessonai.core.render_runtime import serialized_render
@@ -1192,11 +1194,6 @@ def _append_table_pages(prs, source, data, subject, grade):
 
 def _append_pptx_text_with_omml(paragraph, text: str, font_name: str, font_pt: float, bold: bool = False, color: RGBColor = COLOR_TEXT_MAIN):
     """Insert text into a PowerPoint paragraph, converting $...$ and $$...$$ LaTeX segments into native DrawingML OMML (<a14:m>) (#44)."""
-    from lxml import etree
-    from lessonai.exporters.docx_exporter import repair_latex_code
-    import latex2mathml.converter
-    import mathml2omml
-
     cleaned = clean_xml_string(text)
     if not cleaned:
         return
@@ -1217,26 +1214,18 @@ def _append_pptx_text_with_omml(paragraph, text: str, font_name: str, font_pt: f
             is_latex = True
             latex_code = part[1:-1].strip()
         if is_latex and latex_code:
-            inserted_omml = False
-            try:
-                repaired = repair_latex_code(latex_code)
-                mathml_code = latex2mathml.converter.convert(repaired)
-                omml_str = mathml2omml.convert(mathml_code)
-                m_ns = 'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"'
-                if '<m:oMath>' in omml_str and 'xmlns:m=' not in omml_str:
-                    omml_str = omml_str.replace('<m:oMath>', f'<m:oMath {m_ns}>', 1)
-                elif '<m:oMathPara>' in omml_str and 'xmlns:m=' not in omml_str:
-                    omml_str = omml_str.replace('<m:oMathPara>', f'<m:oMathPara {m_ns}>', 1)
-                wrapped = (
-                    '<a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">'
-                    f'<m:oMathPara {m_ns}>{omml_str}</m:oMathPara>'
-                    '</a14:m>'
+            formula = latex_to_omml(latex_code, display=part.startswith(("$$", r"\[")))
+            if formula is not None:
+                set_run_properties(formula, etree.fromstring(
+                    f'<a:rPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" sz="{round(font_pt * 100)}">'
+                    f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill><a:latin typeface="Cambria Math"/></a:rPr>'
+                ))
+                holder = etree.fromstring(
+                    f'<a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main"><m:oMathPara xmlns:m="{OMML}"/></a14:m>'
                 )
-                paragraph._p.append(etree.fromstring(wrapped))
-                inserted_omml = True
-            except Exception:
-                inserted_omml = False
-            if not inserted_omml:
+                holder[0].append(formula)
+                paragraph._p.append(holder)
+            else:
                 r = paragraph.add_run()
                 r.text = latex_to_unicode_math(latex_code)
                 r.font.name = "Cambria Math"

@@ -1,20 +1,6 @@
 import React from 'react';
 import katex from 'katex';
-
-/**
- * Helper: Bóc tách dấu bao $$...$$ hoặc $...$ ở hai đầu chuỗi công thức khối
- * để KaTeX render chuẩn xác dù công thức được lưu ở chế độ $$ hay $.
- */
-export function stripOuterMathDelimiters(rawStr = '') {
-  const trimmed = String(rawStr).trim();
-  if (trimmed.startsWith('$$') && trimmed.endsWith('$$') && trimmed.length >= 4) {
-    return trimmed.slice(2, -2).trim();
-  }
-  if (trimmed.startsWith('$') && trimmed.endsWith('$') && trimmed.length >= 2) {
-    return trimmed.slice(1, -1).trim();
-  }
-  return trimmed;
-}
+import { blockFormulaHtml, stripOuterMathDelimiters } from './blockFormula.js';
 
 /**
  * MathText - Component hiển thị công thức Toán học chuẩn KaTeX (Task 9.3)
@@ -28,21 +14,15 @@ export default function MathText({ text = '', block = false, className = '' }) {
 
   // 1. Chế độ khối (Block Display Mode) hoặc chuỗi thuần công thức
   if (block) {
-    const cleanFormula = stripOuterMathDelimiters(rawStr);
     try {
-      const html = katex.renderToString(cleanFormula, {
-        displayMode: true,
-        throwOnError: false,
-        strict: false
-      });
       return (
         <div
           className={`katex-block-wrapper overflow-x-auto my-1.5 ${className}`}
-          dangerouslySetInnerHTML={{ __html: html }}
+          dangerouslySetInnerHTML={{ __html: blockFormulaHtml(rawStr) }}
         />
       );
     } catch {
-      return <div className={`font-mono text-cyan-300 ${className}`}>{cleanFormula}</div>;
+      return <div className={`font-mono text-cyan-300 ${className}`}>{stripOuterMathDelimiters(rawStr)}</div>;
     }
   }
 

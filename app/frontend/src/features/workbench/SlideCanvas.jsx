@@ -253,7 +253,7 @@ function ElementContent({ element, lesson, slide, mode, step, fontSize, onUpdate
     }
     case 'formula':
       return (
-        <div className="wb-s-formula">
+        <div className="wb-s-formula" style={style}>
           <MathText text={element.latex || element.text || ''} block />
         </div>
       );

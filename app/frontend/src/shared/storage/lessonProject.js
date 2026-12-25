@@ -18,6 +18,7 @@
  * project_id + item_id (#37). Normalization makes defaults explicit and keeps unknown fields. It rejects
  * wrong data with a clear message and never fills in content.
  */
+import { blockFormulaHeight } from '../math/blockFormula.js';
 import { LEGACY_SCHEMA_VERSION, LESSON_SCHEMA_VERSION, UNSUPPORTED_VERSION, listProjects, loadProject, saveProject } from './projectStore.js';
 
 export const LESSON_MINUTES = 45;
@@ -184,6 +185,9 @@ export const STAGE_SIZE = STAGE;
 export const SNAP_GRID = 20;
 const TEXT_ELEMENT_TYPES = new Set(['title', 'paragraph', 'text', 'steps', 'caption']);
 const MIN_FONT_PX = 24;
+// Cỡ chữ của `.wb-s-formula` và của `.wb .katex` trong workbench.css.
+const FORMULA_FONT_PX = 46;
+const KATEX_SCALE = 1.05;
 
 export const snapToGrid = (value, grid = SNAP_GRID) => Math.round(value / grid) * grid;
 
@@ -191,6 +195,11 @@ export const snapToGrid = (value, grid = SNAP_GRID) => Math.round(value / grid) 
  * Estimate optimal font size (down to MIN_FONT_PX = 24pt equivalent on 1600×900) and whether text still overflows (#42).
  */
 export function measureElementTextFit(element) {
+  if (element?.type === 'formula') {
+    const height = blockFormulaHeight(element.latex || element.text || '') * KATEX_SCALE;
+    const size = Math.min(FORMULA_FONT_PX, Math.floor((element.h || 120) / height));
+    return { fontSize: Math.max(MIN_FONT_PX, size), overflow: size < MIN_FONT_PX };
+  }
   if (!element || !TEXT_ELEMENT_TYPES.has(element.type)) {
     return { fontSize: null, overflow: false };
   }

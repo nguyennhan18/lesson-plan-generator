@@ -27,7 +27,7 @@ luật nào ràng buộc. Trạng thái tính năng nằm ở
 | Cổng toán trả `unverified` ngoài mong đợi | `services/math/math_worker.py`, hợp đồng ở `services/math/math_spec.py` |
 | Tác vụ toán treo hoặc bị kill, hoặc mỗi lượt Cổng toán chậm (≈ 0,36 s) | `services/jobs.py` (một tiến trình mỗi lượt, có hạn và trần tài nguyên; `spawn` mặc định, `LESSONAI_JOB_START=forkserver` cho `math.*`) |
 | Tải tệp Office lên bị từ chối | `services/uploads.py` + `core/ingress.py` (trần 16 MiB) |
-| DOCX/PPTX/ZIP xuất ra sai | `exporters/` |
+| DOCX/PPTX/ZIP xuất ra sai | `exporters/`; công thức sai, dính hàng hoặc in mã LaTeX: `exporters/office_formula.py` |
 | Nhập công thức từ DOCX/PPTX bị mất | `parsers/office_math.py` |
 | Truy xuất học liệu trả rỗng | `rag/curriculum_registry.py` (nguồn chưa được người duyệt) |
 | Giao diện Bàn làm việc | `app/frontend/src/features/workbench/` |
@@ -71,7 +71,7 @@ nên để thành việc riêng. Không thêm dòng mới vào đó mà chưa đ
 | `rag/` | `curriculum_registry`, `retriever`, `content_units`, `context_builder`. Đang tạm ngừng trong luồng tạo bài. |
 | `prompts/` | `lesson_plan`, `roles`, `slides`, `validation`. |
 | `parsers/` | `docx_parser`, `pptx_parser`, `common`, `office_math` (trích công thức OMML). |
-| `exporters/` | `docx_exporter`, `slide_exporter`, `dual_package_exporter`. |
+| `exporters/` | `docx_exporter`, `slide_exporter`, `dual_package_exporter`, `office_formula` (LaTeX thành công thức Office, dùng chung cho hai bộ xuất đầu). |
 | `schemas/` | Hợp đồng Pydantic v2: `schemas`, `slide_schema`, `chain_schemas`, `content_blocks`, `lesson_review`, `math_spec_schema`, `provenance`, `workbench_outline`, `workbench_slides`. |
 | `core/` | `config`, `ingress`, `ownership`, `render_runtime` (khóa Matplotlib chung), `signing` (khóa xác nhận), `hashing`, `feature_availability`. |
 | `utils/` | `temp_file_cleaner`, `xml_text.clean_xml_string` (hai bộ xuất và `latex_render` dùng chung). |

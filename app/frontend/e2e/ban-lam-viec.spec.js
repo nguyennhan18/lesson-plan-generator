@@ -461,6 +461,26 @@ test('trình chiếu cơ bản: các bước hiện dần đúng thứ tự, san
   expect(problems).toEqual([]);
 });
 
+test('khi chiếu, hệ phương trình cao hơn ô mặc định hiện đủ mọi hàng, không bị cắt hàng đầu và hàng cuối', async ({ page }) => {
+  const problems = watch(page);
+  const file = lessonFileWithSlides();
+  const formulas = ['\\begin{cases} x = 1 + 2t \\\\ y = -t \\\\ z = 3 + t \\end{cases}', 'a = b \\\\ c = d \\\\ e = f'];
+  file.deck.slides[0].elements = formulas.map((latex, i) => ({ element_id: `ct-${i}`, type: 'formula', x: 100, y: 200 + 300 * i, w: 1400, h: 140, reveal: 0, parts: 1, latex }));
+  await openWorkbench(page);
+  await importLesson(page, file);
+  await page.getByRole('button', { name: 'Trình chiếu' }).click();
+  const presenter = page.getByRole('region', { name: 'Màn trình chiếu' });
+  await expect(presenter.getByRole('math')).toHaveCount(2);
+
+  const outside = await presenter.locator('[data-element-type="formula"]').evaluateAll(boxes => boxes.map(box => {
+    const frame = box.getBoundingClientRect();
+    const lines = [...box.querySelectorAll('.katex-base')].map(line => line.getBoundingClientRect());
+    return Math.max(frame.top - Math.min(...lines.map(line => line.top)), Math.max(...lines.map(line => line.bottom)) - frame.bottom);
+  }));
+  outside.forEach(pixels => expect(pixels).toBeLessThan(1));
+  expect(problems).toEqual([]);
+});
+
 test('đổi số slide khi đã có Bộ slide thì hiện Cần xem lại và nút sinh lại, chỉ thay slide của Mục đó (#43)', async ({ page }) => {
   const problems = watch(page);
   await openWorkbench(page);

@@ -7,6 +7,7 @@ import {
   detectElementOverflow,
   listLessons,
   loadLesson,
+  measureElementTextFit,
   normalizeLesson,
   placeVisualOnItemSlide,
   readLessonFile,
@@ -525,6 +526,17 @@ test('chữ quá dài vượt ngưỡng thu nhỏ tối thiểu 24pt thì phần
     text: longEl.text,
   });
   assert.equal(updated.deck.slides[0].elements[0].overflow, true);
+});
+
+test('công thức cao hơn ô thì thu nhỏ cho vừa, tới cỡ tối thiểu vẫn không vừa thì mang dấu tràn', () => {
+  const fit = (latex, h) => measureElementTextFit({ type: 'formula', w: 1400, h, latex });
+  const system = '\\begin{cases} x = 1 + 2t \\\\ y = -t \\\\ z = 3 + t \\end{cases}'; // cao 209 px ở cỡ gốc, đo trong Chrome
+  assert.deepEqual(fit('\\frac{x+1}{x-1}', 140), { fontSize: 46, overflow: false });
+  assert.deepEqual(fit(system, 140), { fontSize: 30, overflow: false });
+  assert.deepEqual(fit(`$$${system}$$`, 140), { fontSize: 30, overflow: false });
+  assert.deepEqual(fit(system, 100), { fontSize: 24, overflow: true });
+  assert.deepEqual(fit('a = b \\\\ c = d \\\\ e = f', 140), { fontSize: 34, overflow: false });
+  assert.deepEqual(fit('\\frac{', 140), { fontSize: 46, overflow: false });
 });
 
 test('quy tắc đánh dấu Cần xem lại khi sửa Mục và sinh lại chỉ thay slide của đúng Mục đó (#43)', async () => {
