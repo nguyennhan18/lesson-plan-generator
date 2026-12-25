@@ -62,10 +62,19 @@ function storageProblem(error) {
   return error?.message || String(error);
 }
 
+/** The title without accents, signs or formula marks, so the file name is valid on every machine. */
+function titleForFile(title, separator) {
+  const words = (title || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
+    .split(/[^A-Za-z0-9]+/).filter(Boolean).join(separator);
+  return words.slice(0, 60).replace(/[-_]+$/, '');
+}
+
 function lessonFileName(lesson) {
-  const slug = (lesson.title || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
-    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '');
-  return `bai-giang-${slug || lesson.project_id}.json`;
+  return `bai-giang-${titleForFile(lesson.title, '-').toLowerCase() || lesson.project_id}.json`;
+}
+
+export function exportFileName(prefix, lesson, extension) {
+  return `${prefix}_${titleForFile(lesson.title, '_') || 'Bai_Giang'}.${extension}`;
 }
 
 function downloadFile(fileName, text) {
@@ -534,7 +543,7 @@ export function createWorkbenchActions({ getSession, setSession, download = down
       title: lesson.title || 'Bài giảng Toán 12',
       outline: lesson.outline,
       deck: lesson.deck,
-    }, `Slide_${(lesson.title || 'Bai_Giang').replace(/\s+/g, '_')}.pptx`);
+    }, exportFileName('Slide', lesson, 'pptx'));
   }
 
   async function exportDocx() {
@@ -542,7 +551,7 @@ export function createWorkbenchActions({ getSession, setSession, download = down
     if (!lesson?.plan) throw new Error('Bài giảng chưa có Kế hoạch bài dạy để xuất Word.');
     return downloadBinaryExport('/api/v1/lesson-plan/export-docx', {
       plan: lesson.plan,
-    }, `Giao_An_5512_${(lesson.title || 'Bai_Giang').replace(/\s+/g, '_')}.docx`);
+    }, exportFileName('Giao_An_5512', lesson, 'docx'));
   }
 
   async function exportZip() {
@@ -559,7 +568,7 @@ export function createWorkbenchActions({ getSession, setSession, download = down
         outline: lesson.outline,
         deck: lesson.deck,
       } : null,
-    }, `Tron_Bo_${(lesson.title || 'Bai_Giang').replace(/\s+/g, '_')}.zip`);
+    }, exportFileName('Tron_Bo', lesson, 'zip'));
   }
 
   async function changeItems(change) {
