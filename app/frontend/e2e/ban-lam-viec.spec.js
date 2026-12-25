@@ -798,6 +798,7 @@ test('xác nhận và trình chiếu Đồ thị tương tác (miền tô, cực
 
   await presenter.getByRole('button', { name: 'Giao với trục' }).click();
   await expect(presenter.getByTestId('wb-graph-intercept').first()).toBeVisible();
+  await expect(presenter.getByTestId('wb-graph-widget')).toContainText('(√3; 0)'); // không phải mã LaTeX \sqrt{3}
   await expect(presenter.getByRole('button', { name: 'Tiệm cận' })).toBeDisabled();
 
   // Tiến 3 bước tiếp theo: Bảng biến thiên hiện dần dòng x -> dòng y' -> dòng y (#55)
