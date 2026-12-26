@@ -4,6 +4,7 @@ import io
 import json
 import math
 import base64
+from copy import deepcopy
 from enum import Enum
 from typing import Union, Dict, Any, List, Optional
 import matplotlib.pyplot as plt
@@ -13,8 +14,10 @@ import numpy as np
 from pptx import Presentation
 from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
-from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.shapes import MSO_SHAPE, PP_PLACEHOLDER
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.opc.constants import RELATIONSHIP_TYPE
+from pptx.oxml.ns import qn
 from PIL import Image
 from lxml import etree
 
@@ -1224,6 +1227,39 @@ def _append_pptx_text_with_omml(paragraph, text: str, font_name: str, font_pt: f
             r.font.color.rgb = color
 
 
+def _saved_with_notes_pages(prs) -> io.BytesIO:
+    """Tệp .pptx của `prs`, với trang ghi chú mà PowerPoint xem được (View > Notes Page) và in được."""
+    pages = [(number, slide.notes_slide) for number, slide in enumerate(prs.slides, 1) if slide.has_notes_slide]
+    if pages:
+        # python-pptx tạo mẫu trang ghi chú nhưng không khai báo, nên PowerPoint không biết vị trí các ô và dồn hết chữ lên góc trang.
+        master = prs.notes_master
+        declared = etree.Element(qn("p:notesMasterIdLst"))
+        etree.SubElement(declared, qn("p:notesMasterId")).set(qn("r:id"), prs.part.relate_to(master.part, RELATIONSHIP_TYPE.NOTES_MASTER))
+        prs.element.find(qn("p:sldMasterIdLst")).addnext(declared)
+
+        # Khung hình của mẫu là 4:3 và ép ngang slide 16:9: cho nó rộng bằng ô chữ, đúng tỉ lệ slide, đáy giữ nguyên.
+        places = {shape.placeholder_format.type: shape for shape in master.placeholders}
+        picture, text = places[PP_PLACEHOLDER.SLIDE_IMAGE], places[PP_PLACEHOLDER.BODY]
+        bottom = picture.top + picture.height
+        picture.left, picture.width = text.left, text.width
+        picture.height = round(picture.width * prs.slide_height / prs.slide_width)
+        picture.top = bottom - picture.height
+
+        # Ô số trang được chép từ mẫu nhưng để trống.
+        field = places[PP_PLACEHOLDER.SLIDE_NUMBER]._element.find(f".//{qn('a:fld')}")
+        for number, page in pages:
+            for shape in page.placeholders:
+                if shape.placeholder_format.type == PP_PLACEHOLDER.SLIDE_NUMBER:
+                    own = deepcopy(field)
+                    own.find(qn("a:t")).text = str(number)
+                    shape.text_frame.paragraphs[0]._p.append(own)
+
+    stream = io.BytesIO()
+    prs.save(stream)
+    stream.seek(0)
+    return stream
+
+
 def export_workbench_pptx(payload: Dict[str, Any]) -> io.BytesIO:
     """Export a Bàn làm việc v3 canvas deck to a 16:9 PowerPoint (.pptx) file (#44)."""
     from lessonai.services.quality.workbench_quality import check_workbench_deck
@@ -1432,10 +1468,7 @@ def export_workbench_pptx(payload: Dict[str, Any]) -> io.BytesIO:
             r_st.font.bold = True
             r_st.font.color.rgb = RGBColor(0x9A, 0x34, 0x12)
 
-    out = io.BytesIO()
-    prs.save(out)
-    out.seek(0)
-    return out
+    return _saved_with_notes_pages(prs)
 
 
 def export_slide_deck_to_pptx(data: Union[Dict[str, Any], SlideDeckSchema]) -> io.BytesIO:
@@ -1618,10 +1651,7 @@ def export_slide_deck_to_pptx(data: Union[Dict[str, Any], SlideDeckSchema]) -> i
         number_box.text_frame.text=f"Trang {number}/{len(prs.slides)}"
         for run in number_box.text_frame.paragraphs[0].runs:run.font.size=Pt(9)
 
-    pptx_bytes = io.BytesIO()
-    prs.save(pptx_bytes)
-    pptx_bytes.seek(0)
-    return pptx_bytes
+    return _saved_with_notes_pages(prs)
 
 
 def export_slide_deck_to_pptx_file(data: Union[Dict[str, Any], SlideDeckSchema], output_filepath: str) -> str:
