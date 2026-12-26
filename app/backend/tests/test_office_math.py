@@ -165,6 +165,36 @@ def test_omml_function_and_limit():
     assert omml_to_latex(etree.fromstring(xml_lim)) == r'\lim_{x\to 0}'
 
 
+def _run(text, look=''):
+    return f'<m:r><m:rPr>{look}</m:rPr><m:t>{text}</m:t></m:r>'
+
+
+def _script(kind, base, mark):
+    part = {'sSup': 'sup', 'sSub': 'sub'}[kind]
+    return f'<m:{kind}><m:e>{base}</m:e><m:{part}>{_run(mark)}</m:{part}></m:{kind}>'
+
+
+UPRIGHT = '<m:sty m:val="p"/>'
+
+
+@pytest.mark.parametrize('written, expected', [
+    # Typed in Word: a function object whose name carries the power or the index.
+    (f'<m:func><m:fName>{_script("sSup", _run("sin", UPRIGHT), "2")}</m:fName><m:e>{_run("x")}</m:e></m:func>', r'\sin^{2} x'),
+    (f'<m:func><m:fName>{_script("sSub", _run("log", UPRIGHT), "2")}</m:fName><m:e>{_run("x")}</m:e></m:func>', r'\log_{2} x'),
+    (f'<m:func><m:fName>{_run("lg", UPRIGHT)}</m:fName><m:e>{_run("x")}</m:e></m:func>', r'\lg x'),
+    # Without that object, as this app and other programs write them.
+    (_script('sSub', _run('max', UPRIGHT), '[0;2]') + _run('f(x)'), r'\max_{[0;2]}f(x)'),
+    (_run('2') + _run('sin', UPRIGHT) + _run('x'), r'2\sin x'),
+    (_run('sin x+2cos x'), r'\sin x+2\cos x'),
+    (_run('sin', '<m:nor/>') + _run('x'), r'\sin x'),
+    # Not a function name: letters typed together, and words.
+    (_run('sinx') + _script('sSup', _run('x'), '2'), r'sinx{x}^{2}'),
+    (_run('tan ra', '<m:nor/>'), 'tan ra'),
+])
+def test_a_function_name_is_read_as_a_function_not_as_letters(written, expected):
+    assert omml_to_latex(etree.fromstring(f'<m:oMath xmlns:m="{NS}">{written}</m:oMath>')) == expected
+
+
 def test_omml_integral_and_sum():
     # Integral: \int_{0}^{1} x
     xml_int = f"""

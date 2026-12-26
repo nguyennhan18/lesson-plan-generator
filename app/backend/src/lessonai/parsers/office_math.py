@@ -1,5 +1,6 @@
 """Conservative native Office math conversion. Unsupported nodes stay explicit."""
 from typing import Dict, Optional, Tuple, Set, Any
+import re
 import unicodedata
 from lxml import etree
 
@@ -81,9 +82,11 @@ IGNORE_PROPERTIES: Set[str] = {
 }
 
 STANDARD_FUNCTIONS: Set[str] = {
-    'sin', 'cos', 'tan', 'cot', 'ln', 'log', 'exp', 'lim', 'min', 'max',
+    'sin', 'cos', 'tan', 'cot', 'ln', 'lg', 'log', 'exp', 'lim', 'min', 'max',
     'arcsin', 'arccos', 'arctan', 'det', 'gcd', 'deg',
 }
+# A function name standing alone in a run; «sinx» typed as one word stays as it is.
+FUNCTION_NAME = re.compile(rf"(?<![\\A-Za-z])({'|'.join(sorted(STANDARD_FUNCTIONS))})(?![A-Za-z])\s*")
 
 
 def _is_stack(fraction: etree._Element) -> bool:
@@ -157,11 +160,13 @@ def omml_to_latex(node: etree._Element) -> str:
             return r'\boxed{' + inner + '}'
 
         if tag == 'r':
-            return ''.join(
+            text = ''.join(
                 convert(child)
                 for child in element
                 if etree.QName(child).localname == 't'
             )
+            is_words = element.find(f'{{{M}}}rPr/{{{M}}}nor') is not None and text.strip() not in STANDARD_FUNCTIONS
+            return text if is_words else FUNCTION_NAME.sub(r'\\\1 ', text)
 
         if tag == 't':
             raw = element.text or ''
@@ -183,7 +188,9 @@ def omml_to_latex(node: etree._Element) -> str:
             e_el = element.find(f'{{{M}}}e')
             if e_el is None:
                 raise ValueError('Lũy thừa/chỉ số thiếu e')
-            res = '{' + convert(e_el) + '}'
+            base = convert(e_el)
+            is_function = base.startswith('\\') and base[1:].strip() in STANDARD_FUNCTIONS
+            res = base.strip() if is_function else '{' + base + '}'
             if tag in {'sSub', 'sSubSup'}:
                 sub_el = element.find(f'{{{M}}}sub')
                 if sub_el is not None:
@@ -259,11 +266,7 @@ def omml_to_latex(node: etree._Element) -> str:
             e_el = element.find(f'{{{M}}}e')
             if fname_el is None or e_el is None:
                 raise ValueError('Hàm thiếu fName hoặc e')
-            fname = convert(fname_el).strip()
-            e_str = convert(e_el)
-            if fname in STANDARD_FUNCTIONS:
-                return '\\' + fname + ' ' + e_str
-            return fname + ' ' + e_str
+            return convert(fname_el).strip() + ' ' + convert(e_el)
 
         if tag in {'limLow', 'limUpp'}:
             e_el = element.find(f'{{{M}}}e')
@@ -272,8 +275,8 @@ def omml_to_latex(node: etree._Element) -> str:
                 raise ValueError('Giới hạn thiếu e hoặc lim')
             e_str = convert(e_el).strip()
             lim_str = convert(lim_el).strip()
-            if e_str in {'lim', 'min', 'max'}:
-                return '\\' + e_str + '_{' + lim_str + '}'
+            if e_str in {r'\lim', r'\min', r'\max'}:
+                return e_str + '_{' + lim_str + '}'
             return '{' + e_str + '}_{' + lim_str + '}'
 
         if tag == 'bar':
@@ -337,7 +340,7 @@ def omml_to_latex(node: etree._Element) -> str:
 
         raise ValueError(f'Cấu trúc OMML chưa hỗ trợ: {tag}')
 
-    value = convert(node)
+    value = re.sub(' {2,}', ' ', convert(node))
     if not value.strip():
         raise ValueError('Công thức rỗng')
     return value

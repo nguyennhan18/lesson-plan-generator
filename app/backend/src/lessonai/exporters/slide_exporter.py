@@ -19,7 +19,7 @@ from PIL import Image
 from lxml import etree
 
 
-from lessonai.exporters.office_formula import OMML, latex_to_omml, set_run_properties
+from lessonai.exporters.office_formula import OMML, SUBSCRIPTS, SUPERSCRIPTS, formulas_as_text, latex_to_omml, set_run_properties
 from lessonai.schemas.slide_schema import SlideDeckSchema, SlideType, ThemeType
 from lessonai.services.visuals.graph_generator import generate_math_plot, is_plottable, expression_chart_is_disabled
 from lessonai.core.render_runtime import serialized_render
@@ -138,23 +138,6 @@ _SYMBOL_MAP = {
     r'\log': 'log', r'\ln': 'ln',
 }
 
-_SUPERSCRIPT_MAP = {
-    '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴',
-    '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹',
-    '+': '⁺', '-': '⁻', '=': '⁼', '(': '⁽', ')': '⁾',
-    'n': 'ⁿ', 'i': 'ⁱ', 'x': 'ˣ', 'y': 'ʸ', 'k': 'ᵏ', 'm': 'ᵐ'
-}
-
-_SUBSCRIPT_MAP = {
-    '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄',
-    '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉',
-    '+': '₊', '-': '₋', '=': '₌', '(': '₍', ')': '₎',
-    'a': 'ₐ', 'e': 'ₑ', 'h': 'ₕ', 'i': 'ᵢ', 'j': 'ⱼ',
-    'k': 'ₖ', 'l': 'ₗ', 'm': 'ₘ', 'n': 'ₙ', 'o': 'ₒ',
-    'p': 'ₚ', 'r': 'ᵣ', 's': 'ₛ', 't': 'ₜ', 'u': 'ᵤ',
-    'v': 'ᵥ', 'x': 'ₓ'
-}
-
 
 def clean_latex_table_environment(text: str) -> str:
     """Biến đổi môi trường array/matrix/table của LaTeX thành dạng bảng văn bản thuần dòng/cột."""
@@ -209,7 +192,7 @@ def latex_to_unicode_math(text: str) -> str:
 
     def convert_script(match):
         script_type, body = match.groups()
-        char_map = _SUPERSCRIPT_MAP if script_type == '^' else _SUBSCRIPT_MAP
+        char_map = SUPERSCRIPTS if script_type == '^' else SUBSCRIPTS
         return ''.join(char_map[ch] for ch in body) if all(ch in char_map for ch in body) else match.group(0)
 
     text = re.sub(r'([\^_])\{([^}]+)\}', convert_script, text)
@@ -1124,7 +1107,7 @@ def build_speaker_notes(
         formula_unicode = latex_to_unicode_math(formula_latex)
         sections.append(f"📐 [Công thức toán trọng tâm bài học]:\n  {formula_unicode}")
 
-    final_notes_text = "\n\n".join(sections).strip()
+    final_notes_text = formulas_as_text("\n\n".join(sections).strip())
     if final_notes_text:
         text_frame.text = final_notes_text
     return final_notes_text
@@ -1436,7 +1419,7 @@ def export_workbench_pptx(payload: Dict[str, Any]) -> io.BytesIO:
         if notes_text:
             notes_slide = getattr(slide, "notes_slide", None)
             if notes_slide and getattr(notes_slide, "notes_text_frame", None):
-                notes_slide.notes_text_frame.text = clean_xml_string(notes_text)
+                notes_slide.notes_text_frame.text = formulas_as_text(clean_xml_string(notes_text))
 
     if is_draft:
         for page in prs.slides:
