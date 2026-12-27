@@ -283,6 +283,14 @@
 .ss-studio .ss-item-head .ss-status { padding: 3px 9px; border-radius: 20px; background: #eef2fd; color: #3b4a7a; font-size: 12px; }
 .ss-studio .ss-scene-group { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid #e8ecf6; }
 
+/* Khóa học: bài tiên quyết nằm ngay dưới tên bài */
+.ss-studio .ss-prereq { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 4px; color: var(--ss-muted); font: 400 13px/1.4 var(--font-tool); }
+.ss-studio .ss-prereq-item { display: inline-flex; align-items: center; gap: 4px; padding-left: 11px; border: 1px solid #d6ddec; border-radius: 20px; background: #fff; color: #34405f; }
+/* rộng cố định: ô chọn mặc định giãn theo tên bài dài nhất và đẩy thẻ tràn ra ngoài màn hình hẹp */
+.ss-studio .ss-prereq select { width: 190px; padding: 6px 10px; border: 1px dashed #b3bfe6; border-radius: 20px; background: #fff; color: var(--studio-blue-dark); font: 400 13px/1.4 var(--font-tool); }
+.ss-studio .ss-prereq select:focus { outline: none; border-color: var(--studio-blue); box-shadow: 0 0 0 3px rgba(41, 67, 173, .15); }
+.ss-studio .ss-prereq-late { margin-top: 6px; padding-left: 10px; border-left: 3px solid var(--studio-gold); color: var(--studio-text); }
+
 /* Khối AI: tác vụ, tiến độ, chọn Mục */
 .ss-studio .ss-ai { gap: 14px; }
 .ss-studio .ss-task { gap: 10px; padding: 14px 16px; border: 1px solid #c8d2f1; border-radius: 12px; background: #f3f6ff; }

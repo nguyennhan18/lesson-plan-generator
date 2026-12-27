@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { installFakeIndexedDB } from './helpers/fakeIndexedDB.js';
 import {
-  addLessonToCourse, addPrerequisite, moveLessonInCourse, newCourse, normalizeCourse, removeLessonFromCourse, removePrerequisite,
+  addLessonToCourse, addPrerequisite, moveLessonInCourse, newCourse, normalizeCourse, prerequisiteView, removeLessonFromCourse, removePrerequisite,
 } from '../src/shared/storage/courseModel.js';
 import { newSelfStudyLesson, normalizeSelfStudyLesson, sealFingerprints, SelfStudyDataError } from '../src/shared/storage/selfStudy.js';
 import {
@@ -16,6 +16,7 @@ const fakeDb = installFakeIndexedDB();
 const A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const C = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const D = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 const withLessons = (...ids) => ids.reduce(addLessonToCourse, newCourse({ title: 'Khóa' }));
 const rejects = (fn, pattern) => assert.throws(fn, error => error instanceof SelfStudyDataError && pattern.test(error.message));
 
@@ -73,6 +74,26 @@ test('từ chối ID trùng, ID hỏng, quan hệ ngoài Khóa học, tự tiên
   rejects(() => normalizeCourse({ ...chain, prerequisites: [...chain.prerequisites, { lesson_id: A, requires_lesson_id: C }] }), /vòng/);
   rejects(() => normalizeCourse({ ...chain, prerequisites: [chain.prerequisites[0], chain.prerequisites[0]] }), /trùng/);
   assert.deepEqual(removePrerequisite(chain, C, B).prerequisites, [{ lesson_id: B, requires_lesson_id: A }]);
+});
+
+test('bài tiên quyết của một bài hiện theo thứ tự khóa; bài đang xếp sau bài cần nó được nêu', () => {
+  const course = addPrerequisite(addPrerequisite(withLessons(A, B, C), C, B), C, A); // đặt B trước, A sau
+  assert.deepEqual(prerequisiteView(course, C).needs, [A, B]);
+  assert.deepEqual(prerequisiteView(course, C).late, []);
+  assert.deepEqual(prerequisiteView(moveLessonInCourse(course, C, 1), C).late, [B], 'C đứng giữa: A đã ở trước, B thì chưa');
+  assert.deepEqual(prerequisiteView(course, A), { needs: [], late: [], choices: [{ lesson_id: B, blocked: false }, { lesson_id: C, blocked: true }] }, 'B không cần A nên chọn được, C cần A nên không');
+});
+
+test('danh sách chọn bài tiên quyết: không có chính nó và bài đã đặt, bài tạo thành vòng bị chặn đúng như lúc lưu', () => {
+  const course = addPrerequisite(addPrerequisite(withLessons(A, B, C, D), B, A), C, B); // A trước B trước C, D đứng riêng
+  assert.deepEqual(prerequisiteView(course, A).choices, [{ lesson_id: B, blocked: true }, { lesson_id: C, blocked: true }, { lesson_id: D, blocked: false }]);
+  assert.deepEqual(prerequisiteView(course, C).choices, [{ lesson_id: A, blocked: false }, { lesson_id: D, blocked: false }]);
+  for (const id of course.lesson_ids) {
+    for (const { lesson_id: other, blocked } of prerequisiteView(course, id).choices) {
+      if (blocked) rejects(() => addPrerequisite(course, id, other), /vòng/);
+      else assert.ok(prerequisiteView(addPrerequisite(course, id, other), id).needs.includes(other));
+    }
+  }
 });
 
 test('lưu rồi mở lại: đúng thứ tự, quan hệ và revision; mỗi lần lưu tăng revision', async () => {

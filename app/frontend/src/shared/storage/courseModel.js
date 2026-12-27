@@ -85,3 +85,20 @@ export function removePrerequisite(course, lessonId, requiresLessonId) {
     ...course, prerequisites: course.prerequisites.filter(edge => !(edge.lesson_id === lessonId && edge.requires_lesson_id === requiresLessonId)),
   });
 }
+
+/**
+ * What the Khóa học screen shows for one lesson: its prerequisites in the order of the course, those the course still
+ * places after it (`late`), and the lessons that can be added (`blocked`: it already needs this one, which would close a loop).
+ */
+export function prerequisiteView(course, lessonId) {
+  const { lesson_ids: ids, prerequisites: edges } = course;
+  const held = new Set(edges.filter(edge => edge.lesson_id === lessonId).map(edge => edge.requires_lesson_id));
+  const after = new Set([lessonId]); // the lessons that need this one, directly or through another; the loop also visits what it adds
+  for (const id of after) for (const edge of edges) if (edge.requires_lesson_id === id) after.add(edge.lesson_id);
+  const needs = ids.filter(id => held.has(id));
+  return {
+    needs,
+    late: needs.filter(id => ids.indexOf(id) > ids.indexOf(lessonId)),
+    choices: ids.filter(id => id !== lessonId && !held.has(id)).map(id => ({ lesson_id: id, blocked: after.has(id) })),
+  };
+}

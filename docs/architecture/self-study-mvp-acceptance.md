@@ -53,7 +53,7 @@ Final Code Review ngày 2026-12-06 tìm được lỗi đã tái hiện làm m�
 | 2 Khai báo mục tiêu, trình độ, kiến thức đã biết, ngôn ngữ | T04 | Đạt | Trường `goals`, `prerequisite_notes`, `duration_minutes`, `language`. |
 | 3 Kiểm tra nền tảng ngắn và sửa giả định | T05.2 | Đạt | Tùy chọn `foundation_check`, giả định hiển thị để sửa. |
 | 4 Xem, sửa, xác nhận Dàn ý | T04 | Đạt | Xác nhận khóa bản, "Sửa tiếp" tạo bản nháp mới. |
-| 5 Bài học độc lập hoặc Khóa học có thứ tự và tiên quyết | #81, #74, #83 | MISSING | **Giữ MISSING** (không tự nâng). Hiện trạng mã: có thực thể Khóa học độc lập với Bài học (`courseModel.js`: thứ tự, `addPrerequisite`/`removePrerequisite`, kiểm vòng), UI thứ tự và phạm vi tạo (`SelfStudyCourses.jsx`, `SelfStudyCourse.jsx`) và gói sao lưu mang `courses`/lịch sử (#83). **Chưa có UI sửa tiên quyết** và chưa có nghiệm thu thực tế; tiên quyết chưa ràng buộc việc học. Chủ dự án quyết có xếp lại thành "Một phần" hay không. |
+| 5 Bài học độc lập hoặc Khóa học có thứ tự và tiên quyết | #81, #74, #83 | MISSING | **Giữ MISSING** (không tự nâng). Hiện trạng mã: có thực thể Khóa học độc lập với Bài học (`courseModel.js`: thứ tự, `addPrerequisite`/`removePrerequisite`, kiểm vòng), UI thứ tự, bài tiên quyết (đặt, gỡ, chặn vòng, nhắc khi xếp sai thứ tự; từ 2026-12-27) và phạm vi tạo (`SelfStudyCourses.jsx`, `SelfStudyCourse.jsx`) và gói sao lưu mang `courses`/lịch sử (#83). Chưa có nghiệm thu thực tế; tiên quyết chỉ để nhắc, không khóa bài nào và chưa hiện ở màn hình Học. Chủ dự án quyết có xếp lại trạng thái hay không. |
 | 6 Tạo một bài, nhóm bài, toàn bộ; tạo lại riêng một Cảnh | T06 (#68), T12 (#74) | Đạt | "Toàn khóa học" là tất cả Bài học đã xác nhận Dàn ý trên máy. |
 | 7 Trực quan → định nghĩa → ví dụ → luyện tập → vận dụng | T06 | Đạt | Thứ tự mặc định, người tạo đổi được. |
 | 8 Chủ động chuyển phần, gợi ý từng mức, lời giải, thử lại | T07 (#69) | Đạt | |
@@ -79,7 +79,7 @@ Final Code Review ngày 2026-12-06 tìm được lỗi đã tái hiện làm m�
 - Cổng người thật vẫn mở và không được đánh PASS ở đây: M1–M5, giáo viên ký toán/sư phạm, nghiệm thu thiết bị thật, người duyệt nguồn RAG.
 - Mẫu thật: DOCX Toán có ảnh nổi/neo, PDF có lớp chữ kèm hình, Bài giảng v2/v3 giáo viên đã ẩn danh. Thiếu mẫu nên AC05 của T10.2/T13 chạy trên tệp tổng hợp.
 - Số đo của mô hình thật (token, độ trễ, lỗi, chi phí) và hồ sơ đường cơ sở Đợt 0: chưa có.
-- Khóa học có thứ tự/tiên quyết (US5): UI sửa tiên quyết chưa làm; chủ dự án quyết định có nằm trong MVP hay tách vé mới. (Dựng Dàn ý từ tài liệu đã có từ #82, chạy trên tệp tổng hợp.)
+- Khóa học có thứ tự/tiên quyết (US5): UI bài tiên quyết có từ 2026-12-27; còn chờ chủ dự án dùng thử và xếp lại trạng thái. (Dựng Dàn ý từ tài liệu đã có từ #82, chạy trên tệp tổng hợp.)
 - *Đã làm sau bản đầu của hồ sơ này:* nguồn tài liệu và lịch sử học nay nằm trong gói sao lưu JSON (#83 lịch sử và Khóa học, #84 nguồn và học liệu, trần 24 MiB mỗi nguồn và 48 MiB toàn gói từ W11, báo `too_large` và hỏi xác nhận trước khi ghi gói không đầy đủ; từ FF2 gói cũ có nguồn vượt trần nhập được phần còn lại sau khi xác nhận, nguồn bị bỏ được báo rõ). Còn lại: nguồn quá lớn không có cách vào gói; mất cả thư mục nguồn của máy chủ lẫn gói thì ảnh nguồn không mở được (UI báo lỗi, không dựng ảnh giả).
 - Bộ đếm bền riêng cho lượt sinh ảnh AI: chủ dự án quyết (T03/ADR 0016) **không** đặt bộ đếm bền độc lập; #76 phải kiểm zero lượt ảnh AI trên mọi đường tự học bằng chặn `image_generation_blocked` và biên mạng.
 - Cấu hình khóa công khai giáo viên và thu hồi thủ công (T09).
@@ -134,7 +134,7 @@ Bốn nhóm, không trộn. Không nhóm nào là nghiệm thu thực tế.
 - Bảng biến thiên: giảm số tiến trình `spawn` (5 nối tiếp); nguyên nhân lượt đỏ S1 của `self-study-render.spec.js:140` **chưa xác minh**; `graph/sample` chưa có khung chờ riêng.
 - #97: một lượt đỏ chưa giải thích của ca E2E mới (1/50, tải máy ~56, không có trace); chưa có test giao diện cho việc `refresh()` bỏ lượt đọc cũ (chỉ unit test của `latestRead`).
 - Tab thua của #87 hiện nguyên văn lỗi máy chủ khi payload đã dọn; UI chưa đồng bộ kết quả giữa các tab.
-- UI sửa tiên quyết của Khóa học (US5); "byte giống hệt thì cùng ảnh" cho EMF/WMF (#95); R3 (`/render` chạy lại `gate_scene`), R4 (quét 10 tác vụ), R6 (`onblocked`/`onversionchange`), R7 (`cap` vượt `max_cap`), thu hồi bảng khoá nguồn, con trỏ dữ kiện, địa chỉ cấu trúc thật cho PPTX, route kiểm lại câu hỏi phía máy chủ sau khi sửa tay.
+- "Byte giống hệt thì cùng ảnh" cho EMF/WMF (#95); R3 (`/render` chạy lại `gate_scene`), R4 (quét 10 tác vụ), R6 (`onblocked`/`onversionchange`), R7 (`cap` vượt `max_cap`), thu hồi bảng khoá nguồn, con trỏ dữ kiện, địa chỉ cấu trúc thật cho PPTX, route kiểm lại câu hỏi phía máy chủ sau khi sửa tay.
 - Danh sách đầy đủ các hạn chế theo gói: Known Issues của `project-management/PROGRESS.md`.
 
 ### 6.5 Bằng chứng và quyết định
