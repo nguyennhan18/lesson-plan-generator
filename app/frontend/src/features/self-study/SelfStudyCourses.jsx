@@ -1,10 +1,35 @@
 import React, { useState } from 'react';
 import {
-  addLessonToCourse, moveLessonInCourse, newCourse, removeLessonFromCourse,
+  addLessonToCourse, addPrerequisite, moveLessonInCourse, newCourse, prerequisiteView, removeLessonFromCourse, removePrerequisite,
 } from '../../shared/storage/courseModel.js';
 import { saveCourse } from '../../shared/storage/selfStudyStore.js';
 
 const messageOf = error => error?.message || 'Có lỗi không xác định.';
+
+/** One lesson's prerequisites inside one Khóa học. They only inform: nothing is locked. */
+function Prerequisites({ course, lessonId, titleOf, change }) {
+  const { needs, late, choices } = prerequisiteView(course, lessonId);
+  const title = titleOf(lessonId);
+  return (
+    <>
+      <div className="ss-prereq">
+        {needs.length > 0 && <span>Bài tiên quyết: </span>}
+        {needs.map(id => (
+          <span key={id} className="ss-prereq-item">{titleOf(id)}
+            <button type="button" className="wb-btn wb-btn--quiet" aria-label={`Gỡ ${titleOf(id)} khỏi bài tiên quyết của ${title} trong ${course.title}`} onClick={() => change(course, current => removePrerequisite(current, lessonId, id))}>Gỡ</button>
+          </span>
+        ))}
+        {choices.length > 0 && (
+          <select value="" aria-label={`Thêm bài tiên quyết cho ${title} trong ${course.title}`} onChange={event => event.target.value && change(course, current => addPrerequisite(current, lessonId, event.target.value))}>
+            <option value="">Thêm bài tiên quyết…</option>
+            {choices.map(({ lesson_id: id, blocked }) => <option key={id} value={id} disabled={blocked}>{blocked ? `${titleOf(id)} (đang cần học sau bài này)` : titleOf(id)}</option>)}
+          </select>
+        )}
+      </div>
+      {late.length > 0 && <p className="ss-note ss-prereq-late">{`Thứ tự chưa khớp: ${late.map(id => `«${titleOf(id)}»`).join(', ')} cần học trước nhưng đang xếp sau bài này.`}</p>}
+    </>
+  );
+}
 
 /** Khóa học: a list of the lessons above, in an order. A lesson can be in several (it is referenced, not copied). */
 export default function SelfStudyCourses({ lessons, courses, onChanged }) {
@@ -23,7 +48,7 @@ export default function SelfStudyCourses({ lessons, courses, onChanged }) {
   return (
     <section className="ss-form" aria-label="Khóa học">
       <h2>Khóa học</h2>
-      <p className="ss-note">Khóa học gom các Bài học theo thứ tự. Một Bài học có thể nằm trong nhiều Khóa học; đổi thứ tự không đổi nội dung hay tiến độ học của bài.</p>
+      <p className="ss-note">Khóa học gom các Bài học theo thứ tự. Một Bài học có thể nằm trong nhiều Khóa học; đổi thứ tự không đổi nội dung hay tiến độ học của bài. Bài tiên quyết là bài cần học trước; máy chỉ ghi lại để nhắc, không khóa bài nào.</p>
       {error && <div className="ss-error" role="alert"><p>{error}</p></div>}
       <label className="ss-field">Tên Khóa học mới
         <input value={title} onChange={event => setTitle(event.target.value)} />
@@ -39,6 +64,7 @@ export default function SelfStudyCourses({ lessons, courses, onChanged }) {
                 <button type="button" className="wb-btn wb-btn--quiet" disabled={index === 0} aria-label={`Đưa ${titleOf(id)} lên trong ${course.title}`} onClick={() => change(course, current => moveLessonInCourse(current, id, index - 1))}>Lên</button>
                 <button type="button" className="wb-btn wb-btn--quiet" disabled={index === course.lesson_ids.length - 1} aria-label={`Đưa ${titleOf(id)} xuống trong ${course.title}`} onClick={() => change(course, current => moveLessonInCourse(current, id, index + 1))}>Xuống</button>
                 <button type="button" className="wb-btn wb-btn--quiet" aria-label={`Bỏ ${titleOf(id)} khỏi ${course.title}`} onClick={() => change(course, current => removeLessonFromCourse(current, id))}>Bỏ</button>
+                <Prerequisites course={course} lessonId={id} titleOf={titleOf} change={change} />
               </li>
             ))}
           </ol>
