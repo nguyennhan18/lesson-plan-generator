@@ -7,7 +7,7 @@ const saved = page => expect(page.getByRole('status').filter({ hasText: 'Đã l�
 
 async function sampleLessonWithOutline(page) {
   await page.goto('/');
-  await expect(page.getByLabel('Chế độ demo')).toContainText('phát lại phản hồi LLM thật, không gọi model');
+  await expect(page.getByLabel('Chế độ demo')).toContainText('không gọi AI thật');
   await page.getByRole('button', { name: 'Bài học mẫu (demo)' }).click();
   await expect(page.getByLabel('Tên Bài học')).toHaveValue('Đạo hàm và cực trị (bài mẫu)');
   await page.getByRole('button', { name: 'Lưu', exact: true }).click();
@@ -76,4 +76,23 @@ test('demo: Mục có câu trả lời sai cấu trúc bị từ chối, Mục k
   await panel.getByRole('checkbox', { name: 'Bài tập tổng hợp' }).check();
   await runScenes(panel, page, 1);
   await expect(panel.getByText('Bài tập tổng hợp: Lỗi (replay_not_recorded)')).toBeVisible({ timeout: 20000 });
+  await expect(panel.getByText('Bản demo không có câu trả lời AI ghi sẵn cho nội dung này')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+});
+
+test('demo: nhờ AI soạn nội dung riêng thì dừng, nói đúng lý do, không bảo sửa cấu hình hay bấm Retry', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Bài học mới' }).click();
+  await page.getByLabel('Mục tiêu (mỗi dòng một mục tiêu)').fill('Khảo sát hàm số bậc ba');
+  const panel = page.getByRole('region', { name: 'Tạo Dàn ý bằng AI' });
+  await allowRecovery(page);
+  await panel.getByRole('button', { name: 'Xem số lượt dự kiến' }).click();
+  await panel.getByRole('button', { name: 'Xác nhận và tạo Dàn ý' }).click();
+  await expect(panel.getByText('Bản demo không có câu trả lời AI ghi sẵn cho nội dung này')).toBeVisible({ timeout: 20000 });
+  await expect(panel.getByText('cấu hình AI')).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+
+  await panel.getByRole('button', { name: 'Hủy tác vụ' }).click();
+  await expect(panel.getByRole('button', { name: 'Xem số lượt dự kiến' })).toBeVisible();
+  await expect(page.getByLabel('Mục tiêu (mỗi dòng một mục tiêu)')).toHaveValue('Khảo sát hàm số bậc ba');
 });

@@ -6,7 +6,8 @@ import { applyCourseStep, courseCandidates, courseProgress, courseScope, courseT
 import { activeVersion } from '../../shared/storage/selfStudy.js';
 import { appliedResult, resendReceipts, StaleResultError } from '../../shared/storage/selfStudyResults.js';
 import { OwnerSessionNotice, useOwnerSession } from './OwnerSession.jsx';
-import { ACTIVE, PAUSE_TEXT, POLL_MS, STATE_TEXT, messageOf } from './SelfStudyTasks.jsx';
+import { ACTIVE, POLL_MS, STATE_TEXT, messageOf } from './SelfStudyTasks.jsx';
+import { notRecorded, pauseText } from './pauseText.js';
 
 /** One generation run over several Bài học: one task, one shared cap, finished lessons applied one by one into their own records. */
 export default function SelfStudyCourse({ records, courses = [], onApplied }) {
@@ -160,7 +161,7 @@ export default function SelfStudyCourse({ records, courses = [], onApplied }) {
       )}
       {task && (
         <div className="ss-task" aria-label="Tác vụ nhiều Bài học">
-          <p><strong>{STATE_TEXT[task.state]}</strong>{task.pause_reason ? ` — ${PAUSE_TEXT[task.pause_reason]}` : ''}</p>
+          <p><strong>{STATE_TEXT[task.state]}</strong>{task.pause_reason ? ` — ${pauseText(task)}` : ''}</p>
           <p className="ss-note">{`Cả lượt: đã dùng ${task.budget.used} / ${task.budget.cap} lượt gọi (dự kiến ${task.budget.estimated}).`}</p>
           <ul className="ss-steps">
             {progress.map(entry => <li key={entry.lessonId}>{`${entry.title}: ${entry.done}/${entry.total} Mục xong`}</li>)}
@@ -171,7 +172,7 @@ export default function SelfStudyCourse({ records, courses = [], onApplied }) {
           <div className="ss-actions">
             {ACTIVE.includes(task.state) && <button type="button" className="wb-btn" disabled={busy} onClick={() => act('pause')}>Tạm dừng</button>}
             {(ACTIVE.includes(task.state) || task.state === 'paused') && <button type="button" className="wb-btn" disabled={busy} onClick={() => act('cancel')}>Hủy tác vụ</button>}
-            {task.state === 'paused' && <button type="button" className="wb-btn wb-btn--primary" disabled={busy} onClick={() => act('retry')}>Retry</button>}
+            {task.state === 'paused' && !notRecorded(task) && <button type="button" className="wb-btn wb-btn--primary" disabled={busy} onClick={() => act('retry')}>Retry</button>}
           </div>
           {task.state === 'paused' && task.pause_reason === 'cap_reached' && (
             <div className="ss-actions">

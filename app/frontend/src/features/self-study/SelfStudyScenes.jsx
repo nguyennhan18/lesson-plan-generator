@@ -12,7 +12,8 @@ import { basisOf, createMachineChecker, evidenceKey, legendOf } from './machineE
 import { LEGACY_IMAGE_LABEL } from '../../shared/storage/userImage.js';
 import { flagFigureForReview } from '../../shared/storage/sourceFigures.js';
 import { OwnerSessionNotice, useOwnerSession } from './OwnerSession.jsx';
-import { ACTIVE, PAUSE_TEXT, POLL_MS, STATE_TEXT, STEP_TEXT, messageOf } from './SelfStudyTasks.jsx';
+import { ACTIVE, POLL_MS, STATE_TEXT, STEP_TEXT, messageOf } from './SelfStudyTasks.jsx';
+import { notRecorded, pauseText } from './pauseText.js';
 import { DEMO_REPLAY, DEMO_SCENE_TITLES } from '../../shared/demo.js';
 import MathText from '../../shared/math/MathText.jsx';
 import { mathifyGateText } from '../../shared/math/machineExpr.js';
@@ -433,14 +434,14 @@ export default function SelfStudyScenes({ record, saved, onEdit, onDeliver, onCo
 
           {session === 'ready' && showRun && (
             <div className="ss-task" aria-label="Tác vụ tạo Cảnh">
-              <p><strong>{STATE_TEXT[task.state]}</strong>{task.pause_reason ? ` — ${PAUSE_TEXT[task.pause_reason]}` : ''}</p>
+              <p><strong>{STATE_TEXT[task.state]}</strong>{task.pause_reason ? ` — ${pauseText(task)}` : ''}</p>
               {offline && <p className="ss-note" role="status">Mất kết nối. Tác vụ vẫn chạy trên máy chủ; đang thử kết nối lại.</p>}
               <p className="ss-note">Cảnh: đã dùng {task.budget.used} / {task.budget.cap} lượt gọi (dự kiến {task.budget.estimated}).</p>
               <ul className="ss-steps">{mySteps.map(step => <li key={step.step_id}>{titleOf(step.item_id)}: {STEP_TEXT[step.state]}{step.error_code ? ` (${step.error_code})` : ''}</li>)}</ul>
               <div className="ss-actions">
                 {ACTIVE.includes(task.state) && <button type="button" className="wb-btn" disabled={busy} onClick={() => act('pause')}>Tạm dừng</button>}
                 {(ACTIVE.includes(task.state) || task.state === 'paused') && <button type="button" className="wb-btn" disabled={busy} onClick={() => act('cancel')}>Hủy tác vụ</button>}
-                {task.state === 'paused' && <button type="button" className="wb-btn wb-btn--primary" disabled={busy} onClick={() => act('retry')}>Retry</button>}
+                {task.state === 'paused' && !notRecorded(task) && <button type="button" className="wb-btn wb-btn--primary" disabled={busy} onClick={() => act('retry')}>Retry</button>}
               </div>
               {task.state === 'paused' && task.pause_reason === 'cap_reached' && (
                 <div className="ss-actions">

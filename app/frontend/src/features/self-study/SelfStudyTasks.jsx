@@ -7,19 +7,11 @@ import { setOutlineItems } from '../../shared/storage/selfStudy.js';
 import { cacheSourceFromServer } from '../../shared/storage/selfStudySources.js';
 import { appliedResult, mergeOutlineItems, outlineDrift, resendReceipts } from '../../shared/storage/selfStudyResults.js';
 import { DEMO_REPLAY, DEMO_REQUEST, sameLines } from '../../shared/demo.js';
+import { notRecorded, pauseText } from './pauseText.js';
 
 export const POLL_MS = 1500;
 export const STEP_TEXT = { pending: 'Chưa tạo', in_flight: 'Đang chạy', completed: 'Xong', failed: 'Lỗi', unknown: 'Chưa rõ kết quả', cancelled: 'Đã hủy' };
 export const STATE_TEXT = { queued: 'Đang chờ', running: 'Đang chạy', reconciling: 'Đang đối chiếu sau gián đoạn', paused: 'Đã tạm dừng', completed: 'Hoàn tất', cancelled: 'Đã hủy' };
-export const PAUSE_TEXT = {
-  user: 'Bạn đã tạm dừng.',
-  cap_reached: 'Đã hết lượt gọi AI trong hạn mức. Cấp thêm lượt rồi bấm Retry.',
-  provider_error: 'Nhà cung cấp AI đang lỗi hoặc quá tải. Chưa có nội dung nào bị thay đổi.',
-  invalid_output: 'AI trả kết quả sai cấu trúc. Chưa có nội dung nào bị thay đổi.',
-  recovery_exhausted: 'Một lần gọi bị mất dấu. Lượt đó vẫn được tính. Bấm Retry để thử lại.',
-  configuration_error: 'Thiếu hoặc sai cấu hình AI (khóa API, model). Kiểm tra rồi bấm Retry.',
-  source_changed: 'Dữ kiện nguồn lưu trong tác vụ không còn khớp nguồn trên máy chủ (mã lỗi ở từng bước), nên bước đó chưa chạy và chưa tốn lượt gọi. Nếu chữ nguồn đã đổi: Hủy tác vụ, cập nhật dữ kiện của Mục rồi tạo yêu cầu mới. Nếu chỉ cần đối chiếu lại hình hoặc nhập lại tệp nguồn: làm việc đó rồi bấm Retry.',
-};
 export const ACTIVE = ['queued', 'running', 'reconciling'];
 export const messageOf = error => error?.message || 'Có lỗi không xác định.';
 const where = locator => (locator ? `${locator.kind === 'slide' ? 'Slide' : 'Trang'} ${locator.index}` : 'toàn tài liệu');
@@ -179,14 +171,14 @@ export default function SelfStudyTasks({ record, locked, onDeliver }) {
 
       {session === 'ready' && task && (
         <div className="ss-task" aria-label="Tác vụ tạo Dàn ý">
-          <p><strong>{STATE_TEXT[task.state]}</strong>{task.pause_reason ? ` — ${PAUSE_TEXT[task.pause_reason]}` : ''}</p>
+          <p><strong>{STATE_TEXT[task.state]}</strong>{task.pause_reason ? ` — ${pauseText(task)}` : ''}</p>
           {offline && <p className="ss-note" role="status">Mất kết nối. Tác vụ vẫn chạy trên máy chủ; đang thử kết nối lại.</p>}
           <p className="ss-note">Đã dùng {task.budget.used} / {task.budget.cap} lượt gọi (dự kiến {task.budget.estimated}). Chi phí: chưa xác định.</p>
           <ul className="ss-steps">{task.steps.map(step => <li key={step.step_id}>Dàn ý: {STEP_TEXT[step.state]}{step.error_code ? ` (${step.error_code})` : ''}</li>)}</ul>
           <div className="ss-actions">
             {ACTIVE.includes(task.state) && <button type="button" className="wb-btn" disabled={busy} onClick={() => act('pause')}>Tạm dừng</button>}
             {ACTIVE.includes(task.state) || task.state === 'paused' ? <button type="button" className="wb-btn" disabled={busy} onClick={() => act('cancel')}>Hủy tác vụ</button> : null}
-            {task.state === 'paused' && <button type="button" className="wb-btn wb-btn--primary" disabled={busy} onClick={() => act('retry')}>Retry</button>}
+            {task.state === 'paused' && !notRecorded(task) && <button type="button" className="wb-btn wb-btn--primary" disabled={busy} onClick={() => act('retry')}>Retry</button>}
           </div>
           {task.state === 'paused' && task.pause_reason === 'cap_reached' && (
             <div className="ss-actions">
