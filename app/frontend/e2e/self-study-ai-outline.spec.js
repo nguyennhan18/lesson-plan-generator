@@ -59,6 +59,23 @@ test('tạo Dàn ý bằng tác vụ: đóng trang giữa chừng, mở lại th
   expect(creates).toHaveLength(1);
 });
 
+test('Dàn ý AI vừa tạo trên bài mới chưa lưu: bấm Danh sách thì được hỏi, lưu rồi mở lại vẫn áp dụng được', async ({ page }) => {
+  await openScreen(page);
+  await page.getByRole('button', { name: 'Bài học mới' }).click();
+  const panel = page.getByRole('region', { name: 'Tạo Dàn ý bằng AI' });
+  await allowRecovery(page);
+  await panel.getByLabel('Chủ đề / nhu cầu học (mỗi dòng một mục tiêu)').fill('Đạo hàm hàm hợp'); // typed for the AI only: the lesson itself is still empty
+  await panel.getByRole('button', { name: 'Xem số lượt dự kiến' }).click();
+  await panel.getByRole('button', { name: 'Xác nhận và tạo Dàn ý' }).click();
+  await expect(panel.getByRole('button', { name: 'Áp dụng Dàn ý AI' })).toBeVisible({ timeout: 15000 });
+
+  await page.getByRole('button', { name: 'Danh sách', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Bài học chưa được lưu' }).getByRole('button', { name: 'Lưu rồi về danh sách' }).click();
+  await page.getByRole('button', { name: 'Bài học chưa đặt tên' }).click();
+  await panel.getByRole('button', { name: 'Áp dụng Dàn ý AI' }).click();
+  await expect(page.getByLabel('Tiêu đề Mục 1')).toHaveValue('Mục: Đạo hàm hàm hợp');
+});
+
 test('hai trình duyệt khác nhau không thấy tác vụ của nhau', async ({ browser }) => {
   const make = async () => {
     const context = await browser.newContext();

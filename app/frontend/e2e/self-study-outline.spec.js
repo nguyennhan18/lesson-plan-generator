@@ -39,6 +39,46 @@ test('soạn Dàn ý, xác nhận, tải lại trang rồi mở lại đúng th�
   await expect(page.getByText('Dàn ý nháp', { exact: true })).toBeVisible();
 });
 
+test('bấm Danh sách khi chưa lưu: hỏi trước, ở lại thì còn nguyên, lưu thì có trong danh sách, không lưu thì giữ bản đã lưu', async ({ page }) => {
+  await openScreen(page);
+  const back = page.getByRole('button', { name: 'Danh sách', exact: true });
+  const ask = page.getByRole('dialog', { name: 'Bài học chưa được lưu' });
+  const list = page.getByRole('heading', { name: 'Bài học tự học' });
+  const goals = page.getByLabel('Mục tiêu (mỗi dòng một mục tiêu)');
+
+  await page.getByRole('button', { name: 'Bài học mới' }).click();
+  await back.click(); // opened by mistake, nothing done on it: no question
+  await expect(list).toBeVisible();
+
+  await page.getByRole('button', { name: 'Bài học mới' }).click();
+  await page.getByLabel('Tên Bài học').fill('Bài gõ dở');
+  await goals.fill('Dòng một\nDòng hai');
+  await back.click();
+  await ask.getByRole('button', { name: 'Ở lại' }).click();
+  await expect(ask).toBeHidden();
+  await back.click();
+  await page.keyboard.press('Escape');
+  await expect(ask).toBeHidden();
+  await expect(goals).toHaveValue('Dòng một\nDòng hai');
+
+  await back.click();
+  await ask.getByRole('button', { name: 'Lưu rồi về danh sách' }).click();
+  await expect(list).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: 'Soạn Dàn ý tự học' }).click();
+  await page.getByRole('button', { name: 'Bài gõ dở' }).click();
+  await expect(goals).toHaveValue('Dòng một\nDòng hai');
+  await back.click(); // nothing unsaved: no question
+  await expect(list).toBeVisible();
+
+  await page.getByRole('button', { name: 'Bài gõ dở' }).click();
+  await page.getByLabel('Tên Bài học').fill('Tên bỏ đi');
+  await back.click();
+  await ask.getByRole('button', { name: 'Không lưu, về danh sách' }).click();
+  await expect(page.getByRole('button', { name: 'Bài gõ dở' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Tên bỏ đi' })).toHaveCount(0);
+});
+
 test('hai tab cùng sửa một Bài học: tab lưu sau thấy cảnh báo rõ, giữ Bản soạn và cho tải sao lưu', async ({ context }) => {
   const first = await context.newPage();
   await openScreen(first);
@@ -64,4 +104,12 @@ test('hai tab cùng sửa một Bài học: tab lưu sau thấy cảnh báo rõ,
   const download = first.waitForEvent('download');
   await first.getByRole('alert').getByRole('button', { name: 'Tải bản sao lưu' }).click();
   expect((await download).suggestedFilename()).toMatch(/^dan-y-tu-hoc-.*\.json$/);
+
+  // leaving with "Lưu rồi về danh sách" while the write is refused: stays here, says why, drops nothing
+  await first.getByRole('button', { name: 'Danh sách', exact: true }).click();
+  const ask = first.getByRole('dialog', { name: 'Bài học chưa được lưu' });
+  await ask.getByRole('button', { name: 'Lưu rồi về danh sách' }).click();
+  await expect(ask.getByRole('alert')).toContainText('đã được sửa ở tab khác');
+  await ask.getByRole('button', { name: 'Ở lại' }).click();
+  await expect(first.getByLabel('Tiêu đề Mục 1')).toHaveValue('Tab một sửa muộn');
 });
