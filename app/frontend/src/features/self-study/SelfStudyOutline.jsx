@@ -13,6 +13,7 @@ import SelfStudyLearn from './SelfStudyLearn.jsx';
 import { useBackupDownload } from './SelfStudyBackupConfirm.jsx';
 import SelfStudyImportConfirm from './SelfStudyImportConfirm.jsx';
 import SelfStudyItemSources from './SelfStudyItemSources.jsx';
+import SelfStudyLeaveConfirm from './SelfStudyLeaveConfirm.jsx';
 import SelfStudyScenes from './SelfStudyScenes.jsx';
 import SelfStudySources from './SelfStudySources.jsx';
 import SelfStudyCourse from './SelfStudyCourse.jsx';
@@ -121,6 +122,8 @@ function Editor({ initial, onBack }) {
   const handledRef = useRef(handled);
   handledRef.current = handled;
   const [notice, setNotice] = useState('');
+  const [leaving, setLeaving] = useState(false); // "Danh sách" pressed over unsaved work: ask first
+  const touched = useRef(false); // typed or pressed anything below the header, in the lesson or in an AI form
   const recordRef = useRef(record);
   const mainRef = useRef(null);
   recordRef.current = record;
@@ -223,7 +226,7 @@ function Editor({ initial, onBack }) {
   return (
     <div className="wb ss ss-studio">
       <header className="ss-bar">
-        <button type="button" className="wb-btn" onClick={onBack} disabled={saveState === 'saving'}>Danh sách</button>
+        <button type="button" className="wb-btn" onClick={() => (saveState === 'unsaved' && touched.current ? setLeaving(true) : onBack())} disabled={saveState === 'saving'}>Danh sách</button>
         <h1>Dàn ý tự học</h1>
         <span className={`ss-status ${saveState === 'unsaved' ? 'ss-status--bad' : ''}`} role="status">{statusText}</span>
         <span className="ss-status">{locked ? 'Dàn ý đã xác nhận' : 'Dàn ý nháp'}</span>
@@ -239,7 +242,7 @@ function Editor({ initial, onBack }) {
           ? <button type="button" className="wb-btn wb-btn--primary" onClick={() => apply(reopenOutline)}>Sửa tiếp</button>
           : <button type="button" className="wb-btn wb-btn--primary" disabled={Boolean(problem) || saveState === 'saving'} title={problem || undefined} onClick={confirm}>Xác nhận Dàn ý</button>}
       </header>
-      <main className="ss-main" ref={mainRef}>
+      <main className="ss-main" ref={mainRef} onInputCapture={() => { touched.current = true; }} onClickCapture={() => { touched.current = true; }}>
         <StudioSteps version={version} locked={locked} problem={problem} title={record.lesson.title} learnable={learnable} learnReady={learnReady}
           onGo={label => {
             const target = mainRef.current?.querySelector(`section[aria-label="${label}"]`);
@@ -296,6 +299,8 @@ function Editor({ initial, onBack }) {
         {locked && <p className="ss-note">Dàn ý đã xác nhận được giữ nguyên. "Sửa tiếp" tạo một bản nháp mới; bản đã xác nhận vẫn còn.</p>}
       </main>
       {backupDialog}
+      <SelfStudyLeaveConfirm open={leaving} busy={saveState === 'saving'} error={error} onStay={() => setLeaving(false)} onDiscard={onBack}
+        onSave={async () => { if (await save(recordRef.current)) onBack(); }} />
     </div>
   );
 }

@@ -6,8 +6,8 @@ export default function DemoBanner() {
   if (!DEMO_REPLAY) return null;
   return (
     <aside className="ss-demo" aria-label="Chế độ demo">
-      <p><strong>Chế độ demo: phát lại phản hồi LLM thật, không gọi model.</strong> Dàn ý và Cảnh là câu trả lời thật của Groq <code>gpt-oss-120b</code> và <code>gpt-oss-20b</code> ghi ngày 03/12/2026, chạy lại qua đúng bộ kiểm cấu trúc và Cổng toán của hệ thống. Lượt gọi được ghi là <code>replay</code>.</p>
-      <p>Bản ghi chỉ trả lời yêu cầu mẫu và các Mục đã được ghi. Mục 3 là câu trả lời sai cấu trúc và bị từ chối. Mục 4, 5 không có bản ghi. Yêu cầu khác dừng với mã <code>replay_not_recorded</code>; demo không tự bịa nội dung.</p>
+      <p><strong>Chế độ demo: không gọi AI thật.</strong> Khi bạn nhờ AI soạn «Bài học mẫu (demo)», hệ thống phát lại câu trả lời thật của AI đã ghi từ trước và vẫn kiểm tra như thường, nên không cần khóa API và không tốn hạn mức.</p>
+      <p>Với nội dung khác, và hai Mục cuối của bài mẫu, phần AI sẽ dừng vì không có câu trả lời ghi sẵn; demo không tự bịa. Tự soạn, xếp Khóa học và học vẫn dùng bình thường.</p>
     </aside>
   );
 }

@@ -49,7 +49,7 @@ Mở `http://localhost:5173`. Bản demo vào thẳng màn hình Bài học tự
 | Tạo lại một Cảnh của "Đạo hàm của hàm số lũy thừa" | `gpt-oss-120b` lượt v2-2 (1 Cảnh, giữ `scene_id`) |
 | Cảnh "Cực trị của hàm số bậc ba" | `gpt-oss-20b` lượt 7 (sai cấu trúc, bị từ chối) |
 
-Một yêu cầu không có trong bảng sẽ tạm dừng ở bước đó với mã `replay_not_recorded`. Các trường hợp này gồm mục tiêu khác, giả định người học khác, Mục đã sửa tiêu đề hay ý, yêu cầu kèm dữ kiện nguồn, và Mục "Bài tập tổng hợp" hay "Tự đánh giá và tổng kết" (lượt ghi không dựng Cảnh cho hai Mục này). Demo không mượn câu trả lời của yêu cầu khác và không tự bịa nội dung.
+Một yêu cầu không có trong bảng sẽ tạm dừng ở bước đó với mã `replay_not_recorded`. Các trường hợp này gồm mục tiêu khác, giả định người học khác, Mục đã sửa tiêu đề hay ý, yêu cầu kèm dữ kiện nguồn, và Mục "Bài tập tổng hợp" hay "Tự đánh giá và tổng kết" (lượt ghi không dựng Cảnh cho hai Mục này). Demo không mượn câu trả lời của yêu cầu khác và không tự bịa nội dung. Màn hình nói rõ là không có câu trả lời ghi sẵn và không hiện nút Retry, vì thử lại cũng dừng ở đúng chỗ đó.
 
 Yêu cầu Dàn ý được lấy lại đúng từ lệnh gọi của harness smoke test. Tệp fixture không lưu prompt, nên ánh xạ Cảnh theo Mục được suy từ nội dung câu trả lời: các Cảnh của lượt 2 bám đúng ba ý của Mục "Kiểm tra nền tảng".
 
