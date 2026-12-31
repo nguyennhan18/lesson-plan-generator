@@ -330,8 +330,10 @@ button.wb-chip:hover { background: #f0f0f0; }
 }
 .wb-form textarea { resize: vertical; }
 .wb-form button { justify-self: start; }
-.wb-form [role="alert"] { color: #9d2626; overflow-wrap: anywhere; }
+.wb-form [role="alert"] { color: #9d2626; overflow-wrap: anywhere; scroll-margin: 1.25rem; }
 .wb-form-row { display: flex; gap: .45rem; align-items: center; flex-wrap: wrap; }
+/* Bấm Lưu mà còn ô thiếu, trình duyệt cuộn tới ô đó: chừa chỗ để thấy cả tên dòng ở trên và lời nhắc ở dưới. */
+.wb-form-row > :invalid { scroll-margin-block: 8rem; }
 .wb-dialog {
   position: fixed;
   inset: 0;

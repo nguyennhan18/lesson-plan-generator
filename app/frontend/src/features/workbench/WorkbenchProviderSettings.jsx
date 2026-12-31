@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { ensureOwner, postJson } from '../../shared/api/client.js';
 
 const TASKS = [
@@ -28,7 +28,35 @@ function toEditableAssignments(assignments) {
   });
 }
 
-export default function WorkbenchProviderSettings() {
+const isBlank = a => !(a.enabled || a.primary_connection_id || a.primary_model || a.fallback_connection_id || a.fallback_model);
+
+// Phần gửi đi khi lưu. So với bản nhận từ máy chủ thì biết khung còn thay đổi chưa lưu hay không.
+function toPayload(connections, assignments) {
+  return {
+    connections: connections.map(({ secret_configured, ...rest }) => ({
+      ...rest,
+      allowed_models: rest.allowed_models.filter(Boolean),
+    })),
+    assignments: assignments
+      .filter(a => !isBlank(a))
+      .map(({ task, primary_connection_id, primary_model, fallback_connection_id, fallback_model, enabled }) => ({
+        task, primary_connection_id, primary_model,
+        fallback_connection_id: fallback_connection_id || null,
+        fallback_model: fallback_model || null,
+        enabled,
+      })),
+  };
+}
+const snapshot = (connections, assignments) => JSON.stringify(toPayload(connections, assignments));
+
+// Nhiệm vụ cần cả kết nối chính và model chính. Dòng điền dở thì trình duyệt không cho lưu và đưa con trỏ tới ô còn thiếu.
+const required = (a, field, message) => element => element?.setCustomValidity(isBlank(a) || a[field] ? '' : message);
+
+// Khung dài hơn màn hình: thông báo vừa hiện thì cuộn tới, để người bấm nút ở cuối khung cũng thấy.
+const intoView = element => element?.scrollIntoView({ block: 'nearest' });
+
+/** Hộp Cài đặt gọi `ref.current.keepsOpen()` trước khi đóng: còn thay đổi chưa lưu thì khung hỏi người dùng và hộp ở lại. */
+export default function WorkbenchProviderSettings({ ref, onClose }) {
   const [catalog, setCatalog] = useState(null);
   const [revision, setRevision] = useState(null);
   const [connections, setConnections] = useState([]);
@@ -37,6 +65,19 @@ export default function WorkbenchProviderSettings() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  const [stored, setStored] = useState(() => snapshot([], []));
+  const [leaving, setLeaving] = useState(false); // đã bấm đóng khi còn thay đổi chưa lưu
+  const leavingRef = useRef(leaving);
+  leavingRef.current = leaving;
+
+  const receive = config => {
+    const nextConnections = toEditableConnections(config.connections);
+    const nextAssignments = toEditableAssignments(config.assignments);
+    setRevision(config.revision);
+    setConnections(nextConnections);
+    setAssignments(nextAssignments);
+    setStored(snapshot(nextConnections, nextAssignments));
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -54,9 +95,7 @@ export default function WorkbenchProviderSettings() {
         const configData = await configRes.json();
         if (cancelled) return;
         setCatalog(catalogData.presets);
-        setRevision(configData.revision);
-        setConnections(toEditableConnections(configData.connections));
-        setAssignments(toEditableAssignments(configData.assignments));
+        receive(configData);
       } catch (err) {
         if (!cancelled) setError(err.message || 'Không tải được cấu hình nhà cung cấp.');
       } finally {
@@ -65,6 +104,15 @@ export default function WorkbenchProviderSettings() {
     })();
     return () => { cancelled = true; };
   }, [reloadKey]);
+
+  const unsaved = !loading && snapshot(connections, assignments) !== stored;
+  if (leaving && !unsaved) setLeaving(false);
+  useImperativeHandle(ref, () => ({
+    keepsOpen() {
+      if (unsaved) setLeaving(true);
+      return unsaved;
+    },
+  }), [unsaved]);
 
   const llmPresets = (catalog || []).filter(p => p.capability === 'llm');
 
@@ -98,22 +146,9 @@ export default function WorkbenchProviderSettings() {
     setSaving(true);
     setError('');
     try {
-      const payloadConnections = connections.map(({ secret_configured, ...rest }) => ({
-        ...rest,
-        allowed_models: rest.allowed_models.filter(Boolean),
-      }));
-      const payloadAssignments = assignments
-        .filter(a => a.primary_connection_id && a.primary_model)
-        .map(({ task, primary_connection_id, primary_model, fallback_connection_id, fallback_model, enabled }) => ({
-          task, primary_connection_id, primary_model,
-          fallback_connection_id: fallback_connection_id || null,
-          fallback_model: fallback_model || null,
-          enabled,
-        }));
       const response = await postJson('/api/v1/providers/config', {
         expected_revision: revision,
-        connections: payloadConnections,
-        assignments: payloadAssignments,
+        ...toPayload(connections, assignments),
       });
       const result = await response.json();
       if (!response.ok) {
@@ -122,9 +157,8 @@ export default function WorkbenchProviderSettings() {
         }
         throw new Error(result.detail?.message || 'Không lưu được cấu hình nhà cung cấp.');
       }
-      setRevision(result.revision);
-      setConnections(toEditableConnections(result.connections));
-      setAssignments(toEditableAssignments(result.assignments));
+      receive(result);
+      if (leavingRef.current) onClose(); // kể cả khi bấm đóng lúc lượt lưu này còn đang chạy
     } catch (err) {
       setError(err.message || 'Không lưu được cấu hình nhà cung cấp.');
     } finally {
@@ -136,110 +170,127 @@ export default function WorkbenchProviderSettings() {
 
   return (
     <form className="wb-form" onSubmit={handleSave} aria-label="Định tuyến nhà cung cấp (nâng cao)">
-      <p className="wb-meta">
-        Hiện chỉ Google Gemini và Groq thực sự chạy được; các preset khác trong danh mục chưa được nối tới máy chủ.
-        Mỗi Kết nối tham chiếu TÊN một biến môi trường trên máy — không dán khóa API vào đây.
-        Chưa hỗ trợ khóa riêng cho từng kết nối: Google luôn dùng <code>GEMINI_API_KEY</code>, Groq luôn dùng <code>GROQ_API_KEY</code>.
-      </p>
-      {error && <p role="alert" className="wb-error-text">{error}</p>}
+      {/* Lưu xong, khung nhận lại bản của máy chủ: khóa hết ô trong lúc chờ để không chỗ sửa nào bị đè mất. */}
+      <fieldset disabled={saving}>
+        {leaving && (
+          <>
+            <p role="alert" ref={intoView}>
+              Phần Kết nối và Định tuyến theo nhiệm vụ bên dưới còn thay đổi chưa lưu. Đóng mà không lưu thì các thay đổi đó sẽ mất.
+            </p>
+            <div className="wb-form-row">
+              <button type="button" className="wb-btn" autoFocus onClick={() => setLeaving(false)}>Ở lại</button>
+              <button type="button" className="wb-btn" onClick={onClose}>Không lưu, đóng</button>
+              <button type="submit" className="wb-btn wb-btn--primary">Lưu phần này rồi đóng</button>
+            </div>
+          </>
+        )}
+        <p className="wb-meta">
+          Hiện chỉ Google Gemini và Groq thực sự chạy được; các preset khác trong danh mục chưa được nối tới máy chủ.
+          Mỗi Kết nối tham chiếu TÊN một biến môi trường trên máy — không dán khóa API vào đây.
+          Chưa hỗ trợ khóa riêng cho từng kết nối: Google luôn dùng <code>GEMINI_API_KEY</code>, Groq luôn dùng <code>GROQ_API_KEY</code>.
+        </p>
+        {error && <p role="alert" className="wb-error-text" ref={intoView}>{error}</p>}
 
-      <h4 className="wb-label">Kết nối</h4>
-      {connections.length === 0 && <p className="wb-meta">Chưa có kết nối nào.</p>}
-      {connections.map(conn => (
-        <div className="wb-form-row" key={conn.id}>
-          <select
-            value={conn.preset_id}
-            onChange={e => updateConnection(conn.id, {
-              preset_id: e.target.value,
-              // tên khóa cố định theo preset; rời Google/Groq thì bỏ tên cũ để không gắn nhầm khóa
-              secret_ref: KEY_ENV[e.target.value] || (Object.values(KEY_ENV).includes(conn.secret_ref) ? '' : conn.secret_ref),
-            })}
-            aria-label="Preset"
-          >
-            {llmPresets.map(p => (
-              <option key={p.id} value={p.id}>
-                {p.id}{KEY_ENV[p.id] ? '' : ' (chưa nối)'}
-              </option>
-            ))}
-          </select>
-          <input
-            placeholder="Nhãn (tuỳ chọn)"
-            value={conn.label}
-            onChange={e => updateConnection(conn.id, { label: e.target.value })}
-          />
-          <input
-            placeholder="Tên biến môi trường, ví dụ OPENAI_API_KEY"
-            aria-label="Tên biến môi trường"
-            value={conn.secret_ref}
-            onChange={e => updateConnection(conn.id, { secret_ref: e.target.value.toUpperCase() })}
-          />
-          <input
-            placeholder="Model cho phép, phân tách bởi dấu phẩy"
-            value={conn.allowed_models.join(', ')}
-            onChange={e => updateConnection(conn.id, {
-              allowed_models: e.target.value.split(',').map(s => s.trim()),
-            })}
-          />
-          {KEY_ENV[conn.preset_id] && conn.secret_ref !== KEY_ENV[conn.preset_id]
-            ? <span className="wb-error-text">Tên này chưa dùng được, hãy đổi thành {KEY_ENV[conn.preset_id]}</span>
-            : <span className="wb-meta">{conn.secret_configured ? '✅ đã đặt biến' : '❌ chưa đặt biến'}</span>}
-          <button type="button" className="wb-btn wb-btn--quiet" onClick={() => removeConnection(conn.id)}>Xoá</button>
-        </div>
-      ))}
-      <button type="button" className="wb-btn" onClick={addConnection}>Thêm kết nối</button>
-
-      <h4 className="wb-label">Định tuyến theo nhiệm vụ</h4>
-      {assignments.map(a => (
-        <div className="wb-form-row" key={a.task}>
-          <label className="wb-check-label">
+        <h4 className="wb-label">Kết nối</h4>
+        {connections.length === 0 && <p className="wb-meta">Chưa có kết nối nào.</p>}
+        {connections.map(conn => (
+          <div className="wb-form-row" key={conn.id}>
+            <select
+              value={conn.preset_id}
+              onChange={e => updateConnection(conn.id, {
+                preset_id: e.target.value,
+                // tên khóa cố định theo preset; rời Google/Groq thì bỏ tên cũ để không gắn nhầm khóa
+                secret_ref: KEY_ENV[e.target.value] || (Object.values(KEY_ENV).includes(conn.secret_ref) ? '' : conn.secret_ref),
+              })}
+              aria-label="Preset"
+            >
+              {llmPresets.map(p => (
+                <option key={p.id} value={p.id}>
+                  {p.id}{KEY_ENV[p.id] ? '' : ' (chưa nối)'}
+                </option>
+              ))}
+            </select>
             <input
-              type="checkbox"
-              checked={a.enabled}
-              onChange={e => updateAssignment(a.task, { enabled: e.target.checked })}
+              placeholder="Nhãn (tuỳ chọn)"
+              value={conn.label}
+              onChange={e => updateConnection(conn.id, { label: e.target.value })}
             />
-            <span>{TASKS.find(t => t.id === a.task)?.label}</span>
-          </label>
-          <select
-            value={a.primary_connection_id}
-            onChange={e => updateAssignment(a.task, { primary_connection_id: e.target.value })}
-            aria-label="Kết nối chính"
-          >
-            <option value="">— chọn kết nối chính —</option>
-            {connections.map(c => (
-              <option key={c.id} value={c.id}>{c.label || c.id} ({c.preset_id})</option>
-            ))}
-          </select>
-          <input
-            placeholder="Model chính"
-            value={a.primary_model}
-            onChange={e => updateAssignment(a.task, { primary_model: e.target.value })}
-          />
-          <select
-            value={a.fallback_connection_id || ''}
-            onChange={e => updateAssignment(a.task, { fallback_connection_id: e.target.value || null })}
-            aria-label="Kết nối dự phòng"
-          >
-            <option value="">— không có dự phòng —</option>
-            {connections.map(c => (
-              <option key={c.id} value={c.id}>{c.label || c.id} ({c.preset_id})</option>
-            ))}
-          </select>
-          <input
-            placeholder="Model dự phòng"
-            value={a.fallback_model || ''}
-            onChange={e => updateAssignment(a.task, { fallback_model: e.target.value || null })}
-          />
-        </div>
-      ))}
+            <input
+              placeholder="Tên biến môi trường, ví dụ OPENAI_API_KEY"
+              aria-label="Tên biến môi trường"
+              value={conn.secret_ref}
+              onChange={e => updateConnection(conn.id, { secret_ref: e.target.value.toUpperCase() })}
+            />
+            <input
+              placeholder="Model cho phép, phân tách bởi dấu phẩy"
+              value={conn.allowed_models.join(', ')}
+              onChange={e => updateConnection(conn.id, {
+                allowed_models: e.target.value.split(',').map(s => s.trim()),
+              })}
+            />
+            {KEY_ENV[conn.preset_id] && conn.secret_ref !== KEY_ENV[conn.preset_id]
+              ? <span className="wb-error-text">Tên này chưa dùng được, hãy đổi thành {KEY_ENV[conn.preset_id]}</span>
+              : <span className="wb-meta">{conn.secret_configured ? '✅ đã đặt biến' : '❌ chưa đặt biến'}</span>}
+            <button type="button" className="wb-btn wb-btn--quiet" onClick={() => removeConnection(conn.id)}>Xoá</button>
+          </div>
+        ))}
+        <button type="button" className="wb-btn" onClick={addConnection}>Thêm kết nối</button>
 
-      <div className="wb-form-row">
-        <button type="submit" className="wb-btn wb-btn--primary" disabled={saving}>
-          {saving ? 'Đang lưu…' : 'Lưu định tuyến nhà cung cấp'}
-        </button>
-        <button type="button" className="wb-btn" onClick={() => setReloadKey(k => k + 1)} disabled={saving}>
-          Tải lại
-        </button>
-      </div>
+        <h4 className="wb-label">Định tuyến theo nhiệm vụ</h4>
+        {assignments.map(a => (
+          <div className="wb-form-row" key={a.task}>
+            <label className="wb-check-label">
+              <input
+                type="checkbox"
+                checked={a.enabled}
+                onChange={e => updateAssignment(a.task, { enabled: e.target.checked })}
+              />
+              <span>{TASKS.find(t => t.id === a.task)?.label}</span>
+            </label>
+            <select
+              value={a.primary_connection_id}
+              onChange={e => updateAssignment(a.task, { primary_connection_id: e.target.value })}
+              aria-label="Kết nối chính"
+              ref={required(a, 'primary_connection_id', 'Chọn kết nối chính, hoặc bỏ tích và để trống cả dòng này.')}
+            >
+              <option value="">— chọn kết nối chính —</option>
+              {connections.map(c => (
+                <option key={c.id} value={c.id}>{c.label || c.id} ({c.preset_id})</option>
+              ))}
+            </select>
+            <input
+              placeholder="Model chính"
+              value={a.primary_model}
+              onChange={e => updateAssignment(a.task, { primary_model: e.target.value })}
+              ref={required(a, 'primary_model', 'Gõ model chính, hoặc bỏ tích và để trống cả dòng này.')}
+            />
+            <select
+              value={a.fallback_connection_id || ''}
+              onChange={e => updateAssignment(a.task, { fallback_connection_id: e.target.value || null })}
+              aria-label="Kết nối dự phòng"
+            >
+              <option value="">— không có dự phòng —</option>
+              {connections.map(c => (
+                <option key={c.id} value={c.id}>{c.label || c.id} ({c.preset_id})</option>
+              ))}
+            </select>
+            <input
+              placeholder="Model dự phòng"
+              value={a.fallback_model || ''}
+              onChange={e => updateAssignment(a.task, { fallback_model: e.target.value || null })}
+            />
+          </div>
+        ))}
+
+        <div className="wb-form-row">
+          <button type="submit" className="wb-btn wb-btn--primary">
+            {saving ? 'Đang lưu…' : 'Lưu định tuyến nhà cung cấp'}
+          </button>
+          <button type="button" className="wb-btn" onClick={() => setReloadKey(k => k + 1)}>
+            Tải lại
+          </button>
+        </div>
+      </fieldset>
     </form>
   );
 }

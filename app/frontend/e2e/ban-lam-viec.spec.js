@@ -54,6 +54,13 @@ async function openWorkbench(page) {
   await expect(page.getByRole('complementary', { name: 'Bài giảng đã lưu' })).toBeVisible();
 }
 
+/** Mở hộp Cài đặt; trả về khung kết nối và định tuyến ở phần dưới. */
+async function openSettings(page) {
+  await page.getByRole('button', { name: 'Menu phụ' }).click();
+  await page.getByRole('button', { name: 'Cài đặt' }).click();
+  return page.getByRole('form', { name: 'Định tuyến nhà cung cấp (nâng cao)' });
+}
+
 async function importLesson(page, data) {
   await page.getByRole('button', { name: 'Tệp', exact: true }).click();
   const chooser = page.waitForEvent('filechooser');
@@ -857,6 +864,7 @@ test('Định tuyến nhà cung cấp: tên khóa riêng chưa có tác dụng n
   const save = panel.getByRole('button', { name: 'Lưu định tuyến nhà cung cấp' });
   await save.click();
   await expect(panel.getByRole('alert')).toContainText('chưa hỗ trợ khóa API riêng cho từng kết nối');
+  await expect(panel.getByRole('alert')).toBeInViewport(); // nút Lưu ở cuối khung dài, thông báo ở đầu khung
 
   await keyName.fill('GROQ_API_KEY');
   await save.click();
@@ -864,4 +872,135 @@ test('Định tuyến nhà cung cấp: tên khóa riêng chưa có tác dụng n
   await panel.getByRole('button', { name: 'Xoá' }).click(); // trả máy chủ thử về như cũ
   await save.click();
   await expect(panel.getByText('Chưa có kết nối nào.')).toBeVisible();
+});
+
+test('Định tuyến nhà cung cấp: đang lưu thì khóa cả khung, bấm đóng lúc đó thì lưu xong mới đóng', async ({ page }) => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/v1/providers/config', async route => {
+    if (route.request().method() === 'POST') await gate;
+    await route.continue();
+  });
+  await openWorkbench(page);
+  const panel = await openSettings(page);
+  const save = panel.getByRole('button', { name: 'Lưu định tuyến nhà cung cấp' });
+  await panel.getByRole('button', { name: 'Thêm kết nối' }).click();
+  await save.click();
+
+  await expect(panel.getByRole('button', { name: 'Đang lưu…' })).toBeVisible();
+  await expect(panel.locator(':is(input, select, button):enabled')).toHaveCount(0); // để không gì vừa sửa bị câu trả lời đè mất
+  await page.getByRole('button', { name: 'Đóng cài đặt' }).click();
+  await expect(panel).toBeVisible();
+  release();
+  await expect(panel).toBeHidden();
+
+  await openSettings(page);
+  await panel.getByRole('button', { name: 'Xoá' }).click();
+  await save.click();
+  await expect(save).toBeEnabled();
+  await expect(panel.getByText('Chưa có kết nối nào.')).toBeVisible();
+  const stored = await page.evaluate(async () => (await fetch('/api/v1/providers/config')).json());
+  expect(stored.connections).toEqual([]);
+});
+
+test('Định tuyến nhà cung cấp: dòng nhiệm vụ điền dở không bị xóa trắng khi lưu, mà được chỉ đúng ô còn thiếu', async ({ page }) => {
+  const sent = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url().endsWith('/api/v1/providers/config')) sent.push(request.postDataJSON());
+  });
+  await openWorkbench(page);
+  const panel = await openSettings(page);
+  const save = panel.getByRole('button', { name: 'Lưu định tuyến nhà cung cấp' });
+  const outline = panel.locator('.wb-form-row').filter({ has: page.getByRole('checkbox', { name: 'Dàn ý', exact: true }) });
+  const enabled = outline.getByRole('checkbox');
+  const connection = outline.getByLabel('Kết nối chính');
+  const model = outline.getByPlaceholder('Model chính');
+  const complaint = field => field.evaluate(element => element.validationMessage);
+
+  await panel.getByRole('button', { name: 'Thêm kết nối' }).click();
+  await enabled.check();
+  await connection.selectOption({ index: 1 });
+  await save.click();
+  await expect(model).toBeFocused();
+  expect(await complaint(model)).toContain('Gõ model chính');
+  await expect(enabled).toBeChecked();
+  await expect(enabled).toBeInViewport(); // tên nhiệm vụ nằm trên ô thiếu, không bị cuộn khuất
+  expect(sent).toEqual([]);
+
+  await model.fill('openai/gpt-oss-120b');
+  await save.click();
+  await expect(save).toBeEnabled();
+  expect(sent).toHaveLength(1);
+  expect(sent[0].assignments).toMatchObject([{ task: 'outline', primary_model: 'openai/gpt-oss-120b', enabled: true }]);
+  await expect(model).toHaveValue('openai/gpt-oss-120b');
+
+  // Xóa kết nối đang dùng: nhiệm vụ không lặng lẽ mất theo mà đòi chọn kết nối khác.
+  await panel.getByRole('button', { name: 'Xoá' }).click();
+  await save.click();
+  await expect(connection).toBeFocused();
+  expect(await complaint(connection)).toContain('Chọn kết nối chính');
+  expect(sent).toHaveLength(1);
+
+  await enabled.uncheck(); // để trống cả dòng thì lưu được; máy chủ thử cũng về như cũ
+  await model.fill('');
+  await save.click();
+  await expect(save).toBeEnabled();
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toMatchObject({ connections: [], assignments: [] });
+});
+
+test('Cài đặt: đóng hộp khi phần kết nối chưa lưu thì hỏi trước, không bỏ mất thứ vừa nhập', async ({ page }) => {
+  await openWorkbench(page);
+  const panel = await openSettings(page);
+  const dialog = page.getByRole('dialog', { name: 'Cài đặt' });
+  const question = panel.getByRole('alert');
+  const connections = panel.getByRole('button', { name: 'Xoá' });
+  const press = name => page.getByRole('button', { name, exact: true }).click();
+
+  await press('Thêm kết nối');
+  const waysOut = [
+    () => press('Lưu cài đặt'),
+    () => press('Đóng cài đặt'),
+    async () => { // Esc hai lần liền ở cuối khung, khi không ô nào giữ con trỏ (như ngay sau một lần lưu hỏng)
+      await panel.getByRole('button', { name: 'Tải lại' }).scrollIntoViewIfNeeded();
+      await page.evaluate(() => document.activeElement.blur());
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+    },
+  ];
+  for (const leave of waysOut) {
+    await leave();
+    await expect(question).toContainText('còn thay đổi chưa lưu');
+    await expect(question).toBeInViewport();
+    await press('Ở lại');
+    await expect(question).toBeHidden();
+    await expect(connections).toHaveCount(1);
+  }
+
+  await press('Đóng cài đặt');
+  await press('Lưu phần này rồi đóng');
+  await expect(dialog).toBeHidden();
+  await openSettings(page);
+  await expect(connections).toHaveCount(1); // đã lưu thật
+
+  await press('Xoá');
+  await press('Đóng cài đặt');
+  await press('Không lưu, đóng');
+  await expect(dialog).toBeHidden();
+  await openSettings(page);
+  await expect(connections).toHaveCount(1); // lần xóa vừa rồi bị bỏ, đúng như đã chọn
+
+  await press('Xoá'); // trả máy chủ thử về như cũ
+  await press('Lưu định tuyến nhà cung cấp');
+  await expect(panel.getByRole('button', { name: 'Lưu định tuyến nhà cung cấp' })).toBeEnabled();
+  await expect(panel.getByText('Chưa có kết nối nào.')).toBeVisible();
+
+  const task = panel.getByRole('checkbox', { name: 'Trợ giảng AI' });
+  await task.check(); // dòng điền dở cũng là thay đổi chưa lưu
+  await press('Đóng cài đặt');
+  await expect(question).toBeVisible();
+  await task.uncheck();
+  await expect(question).toBeHidden();
+  await press('Đóng cài đặt'); // không còn gì chưa lưu thì đóng luôn
+  await expect(dialog).toBeHidden();
 });

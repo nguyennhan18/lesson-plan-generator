@@ -906,6 +906,7 @@ export default function Workbench({ session, actions, onOpenSelfStudy }) {
 
   const dialog = useRef(null);
   const settingsDialog = useRef(null);
+  const routingPanel = useRef(null);
   const analyticsDialog = useRef(null);
   const qualityDialog = useRef(null);
   const preflightDialog = useRef(null);
@@ -1071,6 +1072,15 @@ export default function Workbench({ session, actions, onOpenSelfStudy }) {
     analyticsDialog.current?.showModal?.();
   };
 
+  const closeSettings = () => {
+    settingsDialog.current?.close?.();
+    setSettingsOpen(false);
+  };
+
+  // «Lưu cài đặt», «Đóng cài đặt» và Esc đều đóng cả hộp, nên phần kết nối còn thay đổi chưa lưu thì phải hỏi trước.
+  const leaveSettings = () => { if (!routingPanel.current?.keepsOpen()) closeSettings(); };
+  const holdSettings = event => { if (routingPanel.current?.keepsOpen()) event.preventDefault(); };
+
   const saveSettingsForm = event => {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
@@ -1078,8 +1088,7 @@ export default function Workbench({ session, actions, onOpenSelfStudy }) {
       model_provider: formData.get('model_provider') || '',
       model_id: formData.get('model_id') || '',
     });
-    settingsDialog.current?.close?.();
-    setSettingsOpen(false);
+    leaveSettings();
   };
 
   const handleCanvasDrop = async event => {
@@ -1330,7 +1339,8 @@ export default function Workbench({ session, actions, onOpenSelfStudy }) {
         )}
       </dialog>
 
-      <dialog ref={settingsDialog} className="wb-dialog" aria-labelledby="wb-settings-title" onClose={() => setSettingsOpen(false)}>
+      <dialog ref={settingsDialog} className="wb-dialog" aria-labelledby="wb-settings-title" onClose={() => setSettingsOpen(false)}
+        onCancel={holdSettings} onKeyDown={event => { if (event.key === 'Escape') holdSettings(event); }}>
         <h2 id="wb-settings-title" className="wb-h3">Cài đặt</h2>
         {settingsOpen && (
           <form className="wb-form" onSubmit={saveSettingsForm}>
@@ -1346,11 +1356,11 @@ export default function Workbench({ session, actions, onOpenSelfStudy }) {
             </label>
             <div className="wb-form-row">
               <button type="submit" className="wb-btn wb-btn--primary">Lưu cài đặt</button>
-              <button type="button" className="wb-btn" onClick={() => { settingsDialog.current?.close?.(); setSettingsOpen(false); }}>Đóng cài đặt</button>
+              <button type="button" className="wb-btn" onClick={leaveSettings}>Đóng cài đặt</button>
             </div>
           </form>
         )}
-        {settingsOpen && <WorkbenchProviderSettings />}
+        {settingsOpen && <WorkbenchProviderSettings ref={routingPanel} onClose={closeSettings} />}
       </dialog>
 
       <dialog ref={analyticsDialog} className="wb-dialog wb-dialog--wide" aria-labelledby="wb-analytics-title" onClose={() => setAnalyticsOpen(false)}>
