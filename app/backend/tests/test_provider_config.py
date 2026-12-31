@@ -93,6 +93,17 @@ def test_a_valid_assignment_round_trips(owner_client):
     assert response.json()["assignments"][0]["task"] == "chat"
 
 
+@pytest.mark.parametrize("half", [{"fallback_connection_id": "c1"}, {"fallback_model": "gpt-4o-mini"}])
+def test_half_a_fallback_is_refused_instead_of_being_left_out_of_every_call(owner_client, half):
+    response = owner_client.post("/api/v1/providers/config", json={
+        "expected_revision": 0, "connections": [connection()],
+        "assignments": [{"task": "chat", "primary_connection_id": "c1", "primary_model": "gpt-4o-mini", **half}],
+    })
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "provider_config_invalid"
+    assert "cả kết nối dự phòng và model dự phòng" in response.json()["detail"]["message"]
+
+
 def test_a_stale_expected_revision_is_a_409_conflict_and_does_not_overwrite(owner_client):
     owner_client.post("/api/v1/providers/config", json={
         "expected_revision": 0, "connections": [connection()], "assignments": []})
