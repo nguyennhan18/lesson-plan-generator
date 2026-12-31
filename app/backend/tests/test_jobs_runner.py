@@ -16,6 +16,7 @@ import pytest
 import job_entries
 from lessonai.services import jobs
 from lessonai.services.jobs import JobError, JobRunner
+from process_groups import kill_group
 
 DERIVATIVE = {"function": "x^2", "label": "2*x", "variable": "x", "parameters": []}
 
@@ -600,6 +601,18 @@ LEAVES_WHILE_A_START_IS_IN_FLIGHT = textwrap.dedent("""
 
 
 @needs_forkserver
+def test_clearing_away_a_group_whose_only_member_has_already_exited_is_not_an_error():
+    """The cleanup after a green assertion must not turn the test red: until its parent collects it, an exited process still counts as the group's member, and macOS then answers EPERM."""
+    process = subprocess.Popen([sys.executable, "-c", "pass"], start_new_session=True)
+    os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)  # it has exited and nobody has collected it
+    try:
+        kill_group(process)
+    finally:
+        process.wait()
+    kill_group(process)  # collected: the group is gone
+
+
+@needs_forkserver
 def test_the_interpreter_can_still_exit_when_it_leaves_while_a_start_the_job_gave_up_on_is_in_flight():
     """The job gave up at its deadline but the start goes on in its helper thread. If the interpreter leaves now, that thread stops half-way:
     the server's worker waits for data nobody writes and holds multiprocessing's resource tracker open, so finalization never ends.
@@ -611,10 +624,7 @@ def test_the_interpreter_can_still_exit_when_it_leaves_while_a_start_the_job_gav
     except subprocess.TimeoutExpired:
         pytest.fail("the interpreter never exited: it is waiting on a worker that is waiting on it")
     finally:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)  # nothing of this may outlive the test, whatever happened
-        except ProcessLookupError:
-            pass
+        kill_group(process)  # nothing of this may outlive the test, whatever happened
 
 
 LEAVES_WHILE_THE_SERVER_NEVER_ANSWERS = textwrap.dedent("""
@@ -643,8 +653,5 @@ def test_the_interpreter_does_not_wait_for_ever_on_a_server_that_never_answers()
     except subprocess.TimeoutExpired:
         pytest.fail("the interpreter is still waiting on a start the server never answered")
     finally:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        kill_group(process)
     assert time.monotonic() - began < 10  # the bound is a couple of seconds; the server would have kept it for a minute
