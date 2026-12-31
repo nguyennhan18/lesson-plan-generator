@@ -15,6 +15,7 @@ import pytest
 
 from lessonai.services import jobs
 from lessonai.services.jobs import JobRunner
+from process_groups import kill_group
 
 import multiprocessing as mp
 
@@ -52,7 +53,7 @@ def leave(script, timeout):
     try:
         out, err = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
-        os.killpg(process.pid, signal.SIGKILL)
+        kill_group(process)
         out, err = process.communicate()
         for word in out.split()[:1]:
             try:
@@ -61,10 +62,7 @@ def leave(script, timeout):
                 pass
         pytest.fail(f"the interpreter did not leave within {timeout} s (stdout={out!r}); stderr={err[-500:]!r}")
     finally:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        kill_group(process)
     return process.returncode, out, err, time.monotonic() - began
 
 

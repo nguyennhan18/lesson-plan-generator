@@ -70,9 +70,9 @@ export function updateLessonInfo(record, { title, goals, prerequisite_notes, dur
   return next;
 }
 
-export function addOutlineItem(record, { title = '', points = [] } = {}) {
+export function addOutlineItem(record, { title = '', points = [], item_id = newId() } = {}) {
   return withDraft(record, version => {
-    version.items.push({ item_id: newId(), title: String(title), points: cleanList(points), source_refs: [], input_fingerprint: '' });
+    version.items.push({ item_id, title: String(title), points: cleanList(points), source_refs: [], input_fingerprint: '' });
   });
 }
 
@@ -100,6 +100,19 @@ export function moveOutlineItem(record, itemId, toIndex) {
     const [item] = version.items.splice(from, 1);
     version.items.splice(Math.max(0, Math.min(toIndex, version.items.length)), 0, item);
   });
+}
+
+/**
+ * A write brings back the copy it stored. `edits`, the operations made on screen while it was running, go on top of that copy in the same order.
+ * One whose target is gone (an AI result took its place) is left out and `refused` says so; '' when every edit is kept.
+ */
+export function withLateEdits(stored, edits) {
+  let record = stored;
+  let refused = '';
+  for (const edit of edits) {
+    try { record = edit(record); } catch (failure) { refused = `Một chỗ vừa sửa lúc đang lưu không giữ được: ${failure.message}`; }
+  }
+  return { record, refused };
 }
 
 /** Why the Dàn ý cannot be confirmed yet, or null. */

@@ -84,6 +84,9 @@ def _validate(connections: list[ConnectionInput], assignments: list[Assignment])
             raise ProviderConfigInvalid(
                 f"Assignment '{assignment.task}' trỏ tới connection dự phòng "
                 f"'{assignment.fallback_connection_id}' không tồn tại")
+        if bool(assignment.fallback_connection_id) != bool((assignment.fallback_model or "").strip()):
+            raise ProviderConfigInvalid(  # the gateway leaves half a fallback out of the routes without a word
+                f"Assignment '{assignment.task}' cần cả kết nối dự phòng và model dự phòng, hoặc bỏ trống cả hai")
 
 
 def update_provider_config(payload: ProviderConfigUpdateRequest) -> ProviderConfigResponse:

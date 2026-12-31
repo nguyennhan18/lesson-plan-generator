@@ -13,7 +13,6 @@ RuntimeError; Linux không có bước xác nhận đó (chưa đo ở đây).
 import json
 import multiprocessing as mp
 import os
-import signal
 import subprocess
 import sys
 import textwrap
@@ -24,6 +23,7 @@ import pytest
 import job_entries
 from lessonai.services import jobs
 from lessonai.services.jobs import JobRunner
+from process_groups import kill_group
 
 pytestmark = pytest.mark.skipif(
     "forkserver" not in mp.get_all_start_methods(),
@@ -43,14 +43,11 @@ def run_driver(script, *args, timeout):
     try:
         out, err = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
-        os.killpg(process.pid, signal.SIGKILL)
+        kill_group(process)
         out, err = process.communicate()
         pytest.fail(f"the driver did not finish within {timeout} s (stdout={out!r}); stderr={err[-500:]!r}")
     finally:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        kill_group(process)
     return process.returncode, out, err
 
 

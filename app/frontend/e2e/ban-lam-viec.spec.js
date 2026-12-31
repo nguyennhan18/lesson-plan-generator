@@ -915,6 +915,8 @@ test('Định tuyến nhà cung cấp: dòng nhiệm vụ điền dở không b�
   const enabled = outline.getByRole('checkbox');
   const connection = outline.getByLabel('Kết nối chính');
   const model = outline.getByPlaceholder('Model chính');
+  const backup = outline.getByLabel('Kết nối dự phòng');
+  const backupModel = outline.getByPlaceholder('Model dự phòng');
   const complaint = field => field.evaluate(element => element.validationMessage);
 
   await panel.getByRole('button', { name: 'Thêm kết nối' }).click();
@@ -934,19 +936,38 @@ test('Định tuyến nhà cung cấp: dòng nhiệm vụ điền dở không b�
   expect(sent[0].assignments).toMatchObject([{ task: 'outline', primary_model: 'openai/gpt-oss-120b', enabled: true }]);
   await expect(model).toHaveValue('openai/gpt-oss-120b');
 
+  // Phần dự phòng cũng cần đủ đôi: máy chủ bỏ qua một nửa, nên điền dở thì chưa lưu.
+  await backup.selectOption({ index: 1 });
+  await save.click();
+  await expect(backupModel).toBeFocused();
+  expect(await complaint(backupModel)).toContain('Gõ model dự phòng');
+  await expect(enabled).toBeInViewport(); // ô cuối của dòng: vẫn phải thấy nó thuộc nhiệm vụ nào
+  await backup.selectOption('');
+  await backupModel.fill('qwen/qwen3.8-27b');
+  await save.click();
+  await expect(backup).toBeFocused();
+  expect(await complaint(backup)).toContain('Chọn kết nối dự phòng');
+  expect(sent).toHaveLength(1);
+  await backup.selectOption({ index: 1 });
+  await save.click();
+  await expect(save).toBeEnabled();
+  expect(sent).toHaveLength(2);
+  expect(sent[1].assignments).toMatchObject([{ fallback_connection_id: sent[1].connections[0].id, fallback_model: 'qwen/qwen3.8-27b' }]);
+
   // Xóa kết nối đang dùng: nhiệm vụ không lặng lẽ mất theo mà đòi chọn kết nối khác.
   await panel.getByRole('button', { name: 'Xoá' }).click();
   await save.click();
   await expect(connection).toBeFocused();
   expect(await complaint(connection)).toContain('Chọn kết nối chính');
-  expect(sent).toHaveLength(1);
+  expect(sent).toHaveLength(2);
 
   await enabled.uncheck(); // để trống cả dòng thì lưu được; máy chủ thử cũng về như cũ
   await model.fill('');
+  await backupModel.fill('');
   await save.click();
   await expect(save).toBeEnabled();
-  expect(sent).toHaveLength(2);
-  expect(sent[1]).toMatchObject({ connections: [], assignments: [] });
+  expect(sent).toHaveLength(3);
+  expect(sent[2]).toMatchObject({ connections: [], assignments: [] });
 });
 
 test('Cài đặt: đóng hộp khi phần kết nối chưa lưu thì hỏi trước, không bỏ mất thứ vừa nhập', async ({ page }) => {

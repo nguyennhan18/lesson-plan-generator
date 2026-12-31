@@ -49,8 +49,9 @@ function toPayload(connections, assignments) {
 }
 const snapshot = (connections, assignments) => JSON.stringify(toPayload(connections, assignments));
 
-// Nhiệm vụ cần cả kết nối chính và model chính. Dòng điền dở thì trình duyệt không cho lưu và đưa con trỏ tới ô còn thiếu.
-const required = (a, field, message) => element => element?.setCustomValidity(isBlank(a) || a[field] ? '' : message);
+// Nhiệm vụ cần cả kết nối chính và model chính; dự phòng thì có đủ đôi hoặc bỏ trống cả đôi, vì máy chủ bỏ qua một nửa.
+// Dòng điền dở thì trình duyệt không cho lưu và đưa con trỏ tới ô còn thiếu.
+const required = (needed, value, message) => element => element?.setCustomValidity(needed && !value?.trim() ? message : '');
 
 // Khung dài hơn màn hình: thông báo vừa hiện thì cuộn tới, để người bấm nút ở cuối khung cũng thấy.
 const intoView = element => element?.scrollIntoView({ block: 'nearest' });
@@ -251,7 +252,7 @@ export default function WorkbenchProviderSettings({ ref, onClose }) {
               value={a.primary_connection_id}
               onChange={e => updateAssignment(a.task, { primary_connection_id: e.target.value })}
               aria-label="Kết nối chính"
-              ref={required(a, 'primary_connection_id', 'Chọn kết nối chính, hoặc bỏ tích và để trống cả dòng này.')}
+              ref={required(!isBlank(a), a.primary_connection_id, 'Chọn kết nối chính, hoặc bỏ tích và để trống cả dòng này.')}
             >
               <option value="">— chọn kết nối chính —</option>
               {connections.map(c => (
@@ -262,12 +263,13 @@ export default function WorkbenchProviderSettings({ ref, onClose }) {
               placeholder="Model chính"
               value={a.primary_model}
               onChange={e => updateAssignment(a.task, { primary_model: e.target.value })}
-              ref={required(a, 'primary_model', 'Gõ model chính, hoặc bỏ tích và để trống cả dòng này.')}
+              ref={required(!isBlank(a), a.primary_model, 'Gõ model chính, hoặc bỏ tích và để trống cả dòng này.')}
             />
             <select
               value={a.fallback_connection_id || ''}
               onChange={e => updateAssignment(a.task, { fallback_connection_id: e.target.value || null })}
               aria-label="Kết nối dự phòng"
+              ref={required(a.fallback_model, a.fallback_connection_id, 'Chọn kết nối dự phòng, hoặc xóa model dự phòng.')}
             >
               <option value="">— không có dự phòng —</option>
               {connections.map(c => (
@@ -278,6 +280,7 @@ export default function WorkbenchProviderSettings({ ref, onClose }) {
               placeholder="Model dự phòng"
               value={a.fallback_model || ''}
               onChange={e => updateAssignment(a.task, { fallback_model: e.target.value || null })}
+              ref={required(a.fallback_connection_id, a.fallback_model, 'Gõ model dự phòng, hoặc chọn «không có dự phòng».')}
             />
           </div>
         ))}
