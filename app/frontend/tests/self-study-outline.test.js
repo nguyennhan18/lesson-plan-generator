@@ -12,6 +12,7 @@ import {
   reopenOutline,
   updateLessonInfo,
   updateOutlineItem,
+  withLateEdits,
 } from '../src/shared/storage/selfStudy.js';
 import { importSelfStudyBackup, listSelfStudyLessons, loadSelfStudyLesson, saveSelfStudyLesson } from '../src/shared/storage/selfStudyStore.js';
 import { convertLegacyProjectToV3, listLessons, loadLesson, readLessonFile, saveLesson } from '../src/shared/storage/lessonProject.js';
@@ -199,6 +200,30 @@ test('hai tab cùng sửa một Bài học: tab lưu sau bị báo xung đột v
   assert.equal(activeVersion(late).items[0].title, 'Tab B sửa');
   const stored = await loadSelfStudyLesson(saved.lesson.lesson_id);
   assert.equal(activeVersion(stored).items[0].title, 'Tab A sửa');
+});
+
+test('sửa lúc đang lưu: thay đổi nằm trên bản vừa lưu, kể cả Mục vừa thêm, và lưu tiếp không bị báo xung đột', async () => {
+  const stored = await saveSelfStudyLesson(draftWithThreeItems());
+  const { record, refused } = withLateEdits(stored, [
+    current => updateLessonInfo(current, { title: 'Tên gõ lúc đang lưu' }),
+    current => addOutlineItem(current, { item_id: 'muc-moi' }), // the Mục keeps the ID it already has on screen, so the next edit finds it
+    current => updateOutlineItem(current, 'muc-moi', { title: 'Mục thêm lúc đang lưu' }),
+  ]);
+  assert.equal(refused, '');
+  await saveSelfStudyLesson(record);
+  const reopened = await loadSelfStudyLesson(stored.lesson.lesson_id);
+  assert.equal(reopened.lesson.title, 'Tên gõ lúc đang lưu');
+  assert.deepEqual(titles(reopened), ['Khái niệm hàm hợp', 'Quy tắc dây chuyền', 'Luyện tập', 'Mục thêm lúc đang lưu']);
+});
+
+test('sửa lúc đang lưu vào một Mục mà kết quả vừa lưu đã thay: nói rõ thay đổi đó không giữ được, các thay đổi khác vẫn còn', () => {
+  const { record, refused } = withLateEdits(draftWithThreeItems(), [
+    current => updateOutlineItem(current, 'muc-da-bi-thay', { title: 'Không còn chỗ' }),
+    current => updateLessonInfo(current, { title: 'Vẫn giữ' }),
+  ]);
+  assert.match(refused, /lúc đang lưu không giữ được: Không tìm thấy Mục cần sửa/);
+  assert.equal(record.lesson.title, 'Vẫn giữ');
+  assert.equal(titles(record).length, 3);
 });
 
 test('danh sách chỉ gồm Bài học tự học, mở lại theo tiêu đề và trạng thái Dàn ý', async () => {

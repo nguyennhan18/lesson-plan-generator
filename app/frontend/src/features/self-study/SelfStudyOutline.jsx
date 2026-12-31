@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   activeVersion, addOutlineItem, applyFactDecisions, confirmOutline, confirmScene, moveOutlineItem, newSelfStudyLesson,
-  outlineProblem, removeItemSources, removeOutlineItem, reopenOutline, sourceChangeNotice, updateLessonInfo, updateOutlineItem,
+  outlineProblem, removeItemSources, removeOutlineItem, reopenOutline, sourceChangeNotice, updateLessonInfo, updateOutlineItem, withLateEdits,
 } from '../../shared/storage/selfStudy.js';
 import { buildBackup, importSelfStudyBackup, listCourses, listSelfStudyLessons, loadCourse, loadSelfStudyLesson, saveSelfStudyLesson } from '../../shared/storage/selfStudyStore.js';
 import { buildBackupBundle } from '../../shared/storage/selfStudyBackup.js';
@@ -111,6 +111,7 @@ async function lessonBackup(record) {
 function Editor({ initial, onBack }) {
   const [record, setRecord] = useState(initial);
   const [saveState, setSaveState] = useState(initial.lesson.revision === 0 ? 'unsaved' : 'saved'); // saved | saving | unsaved
+  const [confirming, setConfirming] = useState(false); // the Dàn ý is being written as confirmed: its fields close at once, a change typed now could not be kept
   const [error, setError] = useState('');
   const [learning, setLearning] = useState(false);
   const [chosenVersionId, setChosenVersionId] = useState(null); // null: the newest confirmed version
@@ -125,6 +126,7 @@ function Editor({ initial, onBack }) {
   const [leaving, setLeaving] = useState(false); // "Danh sách" pressed over unsaved work: ask first
   const touched = useRef(false); // typed or pressed anything below the header, in the lesson or in an AI form
   const recordRef = useRef(record);
+  const writing = useRef(null); // the write that is running: { edits: operations made on screen since it began, done }
   const mainRef = useRef(null);
   recordRef.current = record;
   const [offerBackup, backupDialog] = useBackupDownload(setNotice);
@@ -132,6 +134,7 @@ function Editor({ initial, onBack }) {
 
   const version = activeVersion(record);
   const locked = version.outline_status === 'confirmed';
+  const closed = locked || confirming;
   const problem = outlineProblem(version);
 
   useEffect(() => {
@@ -141,75 +144,92 @@ function Editor({ initial, onBack }) {
     return () => window.removeEventListener('beforeunload', handler);
   }, [saveState]);
 
-  // Every edit keeps the open record; a failed operation never drops what is on screen.
+  // Every edit keeps the open record; a failed operation never drops what is on screen. While a write is running the edit is also handed to
+  // `save`, which runs it a second time: an ID a later edit refers to must come from outside the operation (see "Thêm Mục").
   const apply = useCallback(operation => {
     try {
-      setRecord(operation(recordRef.current));
-      setSaveState('unsaved');
-      setError('');
+      recordRef.current = operation(recordRef.current);
     } catch (failure) {
-      setError(messageOf(failure));
-    }
-  }, []);
-
-  const save = useCallback(async candidate => {
-    setSaveState('saving');
-    try {
-      const saved = await saveSelfStudyLesson(candidate);
-      persistedVersionIds.current = new Set(saved.versions.map(entry => entry.version_id));
-      setRecord(saved);
-      setSaveState('saved');
-      setError('');
-      return true;
-    } catch (failure) {
-      setSaveState('unsaved');
       setError(messageOf(failure));
       return false;
     }
+    setRecord(recordRef.current);
+    setError('');
+    if (writing.current) writing.current.edits.push(operation); else setSaveState('unsaved');
+    return true;
+  }, []);
+  const editInfo = changes => apply(current => updateLessonInfo(current, changes));
+
+  // The stored copy replaces the one on screen, because it may bring what the screen does not show yet (an AI result, a confirmation).
+  // What was edited meanwhile goes on top of it, and the status says "Chưa lưu" again.
+  const save = useCallback(candidate => {
+    const edits = [];
+    const store = async () => {
+      setSaveState('saving');
+      try {
+        const saved = await saveSelfStudyLesson(candidate);
+        persistedVersionIds.current = new Set(saved.versions.map(entry => entry.version_id));
+        const { record: next, refused } = withLateEdits(saved, edits);
+        recordRef.current = next;
+        setRecord(next);
+        setSaveState(edits.length ? 'unsaved' : 'saved');
+        setError(refused);
+        return true;
+      } catch (failure) {
+        setSaveState('unsaved');
+        setError(messageOf(failure));
+        return false;
+      } finally {
+        writing.current = null;
+      }
+    };
+    writing.current = { edits, done: store() };
+    return writing.current.done;
+  }, []);
+
+  // One write at a time: what is built to be written next starts from here, or it would be refused as a change made in another tab.
+  const settled = useCallback(async () => {
+    while (writing.current) await writing.current.done;
+    return recordRef.current;
   }, []);
 
   // An applied AI result is stored in this browser first, with its "applied" mark in the same write (#78);
   // the server hears about it only after that succeeds. build(payload, record) returns the next record.
-  const deliver = useCallback((task, step, build, expectedKind) => deliverStep(task, step, () => recordRef.current, build, async next => {
+  const deliver = useCallback((task, step, build, expectedKind) => deliverStep(task, step, settled, build, async next => {
     if (!(await save(next))) throw new Error('Chưa lưu được vào trình duyệt nên chưa áp dụng. Kết quả AI vẫn còn trên máy chủ.');
-  }, expectedKind), [save]);
+  }, expectedKind), [save, settled]);
 
   const confirmSceneContent = useCallback(async (sceneId, signed) => {
     try {
-      return await save(confirmScene(recordRef.current, sceneId, signed));
+      return await save(confirmScene(await settled(), sceneId, signed));
     } catch (failure) {
       setError(messageOf(failure));
       return false;
     }
-  }, [save]);
+  }, [save, settled]);
 
   const confirm = async () => {
+    setConfirming(true);
     try {
       if (await save(confirmOutline(recordRef.current))) setNotice('');
     } catch (failure) {
       setError(messageOf(failure));
+    } finally {
+      setConfirming(false);
     }
   };
 
   // W9: the sources of one Mục change and are written at once. `save` seals the fingerprints and writes `source_refs` with them in ONE
   // transaction; if the write fails the change stays on screen, marked unsaved, and nothing half-written is in the store.
   const changeSources = useCallback(async (itemId, operation, what) => {
-    let next;
-    try {
-      next = operation(recordRef.current);
-    } catch (failure) {
-      setError(messageOf(failure));
-      return false;
-    }
-    recordRef.current = next;
-    setRecord(next);
-    setSaveState('unsaved');
+    if (!apply(operation)) return false;
+    const next = await settled();
     if (!(await save(next))) return false;
     setRejections(current => Object.fromEntries(Object.entries(current).filter(([id]) => id !== itemId)));
     setHandled(current => ({ ...current, [itemId]: rejectedBy.current }));
     setNotice(sourceChangeNotice(next, itemId, what));
     return true;
-  }, [save]);
+  }, [apply, save, settled]);
   const onRejected = useCallback((entries, taskId) => {
     rejectedBy.current = taskId;
     const dealt = entry => handledRef.current[entry.item_id] && handledRef.current[entry.item_id] === taskId; // already updated here after this very request
@@ -261,19 +281,19 @@ function Editor({ initial, onBack }) {
         <section className="ss-form" aria-label="Thông tin Bài học">
           <h2>Thông tin Bài học</h2>
           <label className="ss-field">Tên Bài học
-            <input value={record.lesson.title} disabled={locked} onChange={event => apply(current => updateLessonInfo(current, { title: event.target.value }))} />
+            <input value={record.lesson.title} disabled={closed} onChange={event => editInfo({ title: event.target.value })} />
           </label>
-          <ListField label="Mục tiêu (mỗi dòng một mục tiêu)" values={record.lesson.goals} disabled={locked} onChange={goals => apply(current => updateLessonInfo(current, { goals }))} />
-          <ListField label="Trình độ / kiến thức đầu vào (mỗi dòng một ý)" values={record.lesson.prerequisite_notes} disabled={locked} onChange={notes => apply(current => updateLessonInfo(current, { prerequisite_notes: notes }))} />
+          <ListField label="Mục tiêu (mỗi dòng một mục tiêu)" values={record.lesson.goals} disabled={closed} onChange={goals => editInfo({ goals })} />
+          <ListField label="Trình độ / kiến thức đầu vào (mỗi dòng một ý)" values={record.lesson.prerequisite_notes} disabled={closed} onChange={notes => editInfo({ prerequisite_notes: notes })} />
           <div className="ss-row">
             <label className="ss-field">Ngôn ngữ (có thể bỏ trống)
-              <input value={record.lesson.language ?? ''} disabled={locked} onChange={event => apply(current => updateLessonInfo(current, { language: event.target.value }))} />
+              <input value={record.lesson.language ?? ''} disabled={closed} onChange={event => editInfo({ language: event.target.value })} />
             </label>
             <label className="ss-field">Thời lượng, phút (có thể bỏ trống)
-              <input inputMode="numeric" value={record.lesson.duration_minutes ?? ''} disabled={locked}
+              <input inputMode="numeric" value={record.lesson.duration_minutes ?? ''} disabled={closed}
                 onChange={event => {
                   const raw = event.target.value.trim();
-                  apply(current => updateLessonInfo(current, { duration_minutes: raw === '' ? null : Number(raw) }));
+                  editInfo({ duration_minutes: raw === '' ? null : Number(raw) });
                 }} />
             </label>
           </div>
@@ -283,7 +303,7 @@ function Editor({ initial, onBack }) {
           <h2>Các Mục của Dàn ý</h2>
           <ol className="ss-items">
             {version.items.map((item, index) => (
-              <ItemEditor key={item.item_id} item={item} index={index} count={version.items.length} disabled={locked} rejection={rejections[item.item_id]}
+              <ItemEditor key={item.item_id} item={item} index={index} count={version.items.length} disabled={closed} rejection={rejections[item.item_id]}
                 onApplySources={decisions => changeSources(item.item_id, current => applyFactDecisions(current, item.item_id, decisions), 'Đã cập nhật dữ kiện của')}
                 onRemoveSources={() => changeSources(item.item_id, current => removeItemSources(current, item.item_id), 'Đã gỡ nguồn khỏi')}
                 onChange={changes => apply(current => updateOutlineItem(current, item.item_id, changes))}
@@ -292,7 +312,7 @@ function Editor({ initial, onBack }) {
             ))}
           </ol>
           {version.items.length === 0 && <p className="ss-note">Chưa có Mục nào. Thêm Mục đầu tiên cho Dàn ý.</p>}
-          <button type="button" className="wb-btn" disabled={locked} onClick={() => apply(current => addOutlineItem(current, {}))}>Thêm Mục</button>
+          <button type="button" className="wb-btn" disabled={closed} onClick={() => { const item_id = crypto.randomUUID(); apply(current => addOutlineItem(current, { item_id })); }}>Thêm Mục</button>
         </section>
         {locked && <SelfStudyScenes record={record} saved={saveState === 'saved'} onEdit={apply} onDeliver={deliver} onConfirmScene={confirmSceneContent} onRejected={onRejected} onReopen={() => apply(reopenOutline)} fixedItems={handled} />}
         {locked && <SelfStudySources record={record} onEdit={apply} />}
