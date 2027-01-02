@@ -856,6 +856,60 @@ for (const [marked, warning, reminder, finding] of [
   });
 }
 
+test('«Áp dụng» đề xuất của Trợ giảng AI theo cùng quy tắc sửa tay: bài chưa lưu được thì đề xuất còn chờ, phiếu của câu hỏi cũ bị bỏ, phần tử vừa kéo giữ nguyên chỗ (#45)', async ({ page }) => {
+  const problems = watch(page);
+  // As the server answers: what changes in each element, and the whole slide as it was when the teacher asked.
+  await page.route('**/api/v1/chat/workbench/assistant', route => {
+    const { slide } = route.request().postDataJSON(), [title, quiz] = slide.elements;
+    const before = { question: quiz.question, options: quiz.options }, after = { ...before, question: 'Hàm số $y = x^3 - 3x + 1$ đạt cực tiểu tại điểm nào?' };
+    return route.fulfill({ json: {
+      ai_response: 'Đã đổi câu hỏi.', slide_id: slide.slide_id,
+      diffs: [{ element_id: quiz.element_id, type: 'quiz', before, after }],
+      patched_slide: { ...slide, edited: true, elements: [title, { ...quiz, ...after }] },
+    } });
+  });
+  const { props, presenter } = await openQuestion(page, ['B']);
+  const present = () => page.getByRole('banner').getByRole('button', { name: 'Trình chiếu' }).click();
+  await present();
+  await presenter.getByRole('button', { name: 'Tăng phiếu B' }).click();
+  await expect(presenter.getByTestId('wb-quiz-count-B')).toHaveText('1');
+  await page.keyboard.press('Escape');
+
+  const canvas = page.getByTestId('wb-canvas'), proposal = props.getByTestId('wb-assistant-proposal'), ask = props.getByRole('button', { name: 'Gửi yêu cầu' });
+  await props.getByRole('tab', { name: 'Trợ giảng AI' }).click();
+  await props.getByLabel('Yêu cầu cho slide đang chọn').fill('Hỏi về điểm cực tiểu');
+  await ask.click();
+  await expect(proposal).toContainText('cực tiểu tại điểm nào');
+
+  // The teacher moves the title while reading the proposal, and that one save fails.
+  await page.evaluate(() => {
+    const { put } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.put = () => { IDBObjectStore.prototype.put = put; throw new DOMException('quota test', 'QuotaExceededError'); };
+  });
+  const title = canvas.locator('[data-element-id="e3-title"]'), leftOfTitle = () => title.evaluate(element => element.style.left);
+  const box = await title.boundingBox(), start = await leftOfTitle();
+  await page.mouse.move(box.x + 20, box.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 220, box.y + 10, { steps: 5 });
+  await page.mouse.up();
+  const moved = await leftOfTitle();
+  expect(moved).not.toBe(start);
+  await expect(page.getByRole('alert')).toContainText('Chưa lưu');
+  await proposal.getByRole('button', { name: 'Áp dụng' }).click();
+  await expect(page.getByRole('alert')).toContainText('Bản soạn đang mở chưa được lưu.');
+  await expect(proposal).toBeVisible();
+
+  await page.getByRole('alert').getByRole('button', { name: 'Lưu lại' }).click();
+  await expect(ask).toBeEnabled();
+  await proposal.getByRole('button', { name: 'Áp dụng' }).click();
+  await expect(canvas.locator('[data-element-id="e3-quiz"]')).toContainText('cực tiểu tại điểm nào');
+  await expect(proposal).toHaveCount(0);
+  expect(await leftOfTitle()).toBe(moved);
+  await present();
+  await expect(presenter.getByTestId('wb-quiz-count-B')).toHaveText('0');
+  expect(problems).toEqual([]);
+});
+
 test('Kiểm tra bài, Xác nhận chuyên môn, nhắc trước khi chiếu, Trợ giảng AI, Kế hoạch bài dạy và Xuất PPTX (#44, #45, #49, #50)', async ({ page }) => {
   const problems = watch(page);
   await openWorkbench(page);

@@ -678,8 +678,7 @@ function AssistantPanel({ activeSlide, actions, disabled }) {
   };
 
   const handleApply = async () => {
-    if (!proposal?.patched_slide) return;
-    await actions.applyAssistantPatch(proposal.patched_slide);
+    if (!await actions.applyAssistantPatch(proposal)) return;
     setProposal(null);
     setMessage('');
   };

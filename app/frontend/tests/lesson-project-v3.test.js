@@ -659,6 +659,58 @@ test('sửa chữ, công thức, bảng hay câu hỏi trên slide đưa hình �
   }
 });
 
+// A Bài giảng open on the desk whose last slide is a voted question, in the Mục that holds the confirmed graph.
+async function deskWithVotedQuestion() {
+  const database = installFakeIndexedDB(), desk = workbench(), file = newFile({ polls: { 's-quiz': { A: 3, B: 18, C: 2, D: 1 } } });
+  const options = ['A', 'B', 'C', 'D'].map((label, i) => ({ label, text: `$x = ${i - 2}$`, correct: label === 'B', why: 'Lời giải thích cũ' }));
+  file.deck.review_token = 'token-chuyen-mon';
+  file.deck.slides.push({
+    slide_id: 's-quiz', item_id: 'm3', layout: 'Câu hỏi trắc nghiệm',
+    elements: [
+      { element_id: 'el-t', type: 'title', x: 100, y: 80, w: 1400, h: 100, text: 'Luyện tập' },
+      { element_id: 'el-q', type: 'quiz', x: 100, y: 200, w: 1400, h: 640, question: 'Cực đại tại đâu?', options },
+    ],
+  });
+  await desk.actions.importFile(JSON.stringify(file));
+  return { database, desk, options, apply: diffs => desk.actions.applyAssistantPatch({ slide_id: 's-quiz', diffs }) };
+}
+
+test('«Áp dụng» đề xuất của Trợ giảng AI theo cùng quy tắc sửa tay, và giữ chỗ phần tử giáo viên vừa kéo (#45)', async () => {
+  const { desk, options, apply } = await deskWithVotedQuestion();
+  const state = () => {
+    const { polls, outline, deck } = desk.session.lesson, [title, quiz] = deck.slides.at(-1).elements;
+    return { votes: polls['s-quiz']?.B, graph: outline.items[2].visuals[0].status, confirmed: deck.review_token, titleX: title.x, question: quiz.question, why: quiz.options[0].why };
+  };
+  // Clearer reasons for the same question: votes and figure still hold, only Xác nhận chuyên môn has to be given again.
+  await apply([{ element_id: 'el-q', after: { question: 'Cực đại tại đâu?', options: options.map(option => ({ ...option, why: 'Lời giải thích rõ hơn' })) } }]);
+  assert.deepEqual(state(), { votes: 18, graph: 'confirmed', confirmed: undefined, titleX: 100, question: 'Cực đại tại đâu?', why: 'Lời giải thích rõ hơn' });
+
+  await desk.actions.changeElement('s-quiz', 'el-t', { x: 200 }); // while the next proposal is open
+  await apply([{ element_id: 'el-t', after: { text: 'Luyện tập nhanh' } }, { element_id: 'el-q', after: { question: 'Cực tiểu tại đâu?', options } }]);
+  assert.deepEqual(state(), { votes: undefined, graph: 'proposed', confirmed: undefined, titleX: 200, question: 'Cực tiểu tại đâu?', why: 'Lời giải thích cũ' });
+  assert.equal(desk.session.lesson.deck.slides.at(-1).elements[0].text, 'Luyện tập nhanh');
+  assert.deepEqual(await loadLesson(desk.session.lesson.project_id), desk.session.lesson);
+});
+
+test('Trợ giảng AI không đề xuất thay đổi nào thì «Áp dụng» không đụng tới bài, Xác nhận chuyên môn còn nguyên (#45)', async () => {
+  const { desk, apply } = await deskWithVotedQuestion(), before = desk.session.lesson;
+  assert.equal(await apply([]), true);
+  assert.equal(desk.session.lesson, before);
+  assert.equal(before.deck.review_token, 'token-chuyen-mon');
+});
+
+test('Bản soạn chưa lưu được thì «Áp dụng» báo là chưa áp dụng, lưu lại xong mới áp dụng được (#45)', async () => {
+  const { database, desk, apply } = await deskWithVotedQuestion();
+  const proposal = [{ element_id: 'el-t', after: { text: 'Luyện tập nhanh' } }], title = () => desk.session.lesson.deck.slides.at(-1).elements[0];
+  database.failNextCommit(quotaExceeded());
+  await desk.actions.changeElement('s-quiz', 'el-t', { x: 200 });
+  assert.equal(await apply(proposal), false);
+  assert.equal(title().text, 'Luyện tập');
+  await desk.actions.retrySave();
+  assert.equal(await apply(proposal), true);
+  assert.deepEqual([title().text, title().x], ['Luyện tập nhanh', 200]);
+});
+
 test('thêm và xóa phần tử trên canvas tăng revision, xóa review_token và đánh dấu slide đã sửa tay (#48)', () => {
   const base = normalizeLesson({
     ...newFile(),

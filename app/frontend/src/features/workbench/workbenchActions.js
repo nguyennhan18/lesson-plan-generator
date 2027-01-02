@@ -524,21 +524,16 @@ export function createWorkbenchActions({ getSession, setSession, download = down
     }));
   }
 
-  async function applyAssistantPatch(patchedSlide) {
+  /**
+   * Applies an accepted proposal by the rules of an edit by hand (#45), writing only the words it changes: what the teacher moved meanwhile stays.
+   * Returns true once the proposal has been dealt with; until then the panel keeps it.
+   */
+  async function applyAssistantPatch({ slide_id, diffs }) {
     if (holdUnsaved()) return false;
     const { lesson } = getSession();
-    if (!lesson?.deck || !patchedSlide?.slide_id) return false;
-    const slides = lesson.deck.slides.map(s => (s.slide_id === patchedSlide.slide_id ? { ...patchedSlide, edited: true } : s));
-    const { review_token, ...restDeck } = lesson.deck;
-    const updated = normalizeLesson({
-      ...lesson,
-      deck: {
-        ...restDeck,
-        revision: (lesson.deck.revision ?? 0) + 1,
-        slides,
-      },
-    });
-    await persist(updated);
+    if (!lesson?.deck) return false;
+    const updated = diffs.reduce((draft, { element_id, after }) => updateSlideElement(draft, slide_id, element_id, after), lesson);
+    if (updated !== lesson) await persist(updated);
     return true;
   }
 
