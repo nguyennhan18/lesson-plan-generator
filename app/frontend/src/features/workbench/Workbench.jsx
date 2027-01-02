@@ -1077,6 +1077,8 @@ export default function Workbench({ session, actions, onOpenSelfStudy }) {
     }
   };
 
+  const unclearQuestions = (qualityReport?.issues || []).filter(issue => issue.code === 'quiz_answer_unclear');
+
   const openQualityModal = async () => {
     setQualityOpen(true);
     setQualityAck(false);
@@ -1302,6 +1304,17 @@ export default function Workbench({ session, actions, onOpenSelfStudy }) {
                       ))}
                     </ul>
                   ) : <p className="wb-meta">Không có hình chờ xác nhận.</p>}
+                </section>
+                <section aria-label="Câu trắc nghiệm chưa rõ đáp án">
+                  <h3 className="wb-label">Câu trắc nghiệm chưa rõ đáp án ({unclearQuestions.length})</h3>
+                  {unclearQuestions.length > 0 ? (
+                    <>
+                      <ul className="wb-points">
+                        {unclearQuestions.map(issue => <li key={issue.issue_id}>{issue.message}</li>)}
+                      </ul>
+                      <p className="wb-meta">Bấm vào câu hỏi trên slide để chọn đáp án đúng ở cột «Thuộc tính».</p>
+                    </>
+                  ) : <p className="wb-meta">Không có câu nào chưa rõ đáp án.</p>}
                 </section>
                 <section aria-label="Phần tử tràn chữ">
                   <h3 className="wb-label">Phần tử tràn chữ ({qualityReport.overflow_elements?.length || 0})</h3>

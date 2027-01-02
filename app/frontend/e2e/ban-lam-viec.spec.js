@@ -811,11 +811,11 @@ test('chọn lại đáp án đúng của câu trắc nghiệm và sửa lời g
   expect(problems).toEqual([]);
 });
 
-for (const [marked, warning, reminder] of [
-  [[], 'Chưa chọn đáp án đúng.', 'Hãy xem lại lời giải thích C trước khi lưu.'],
-  [['A', 'C'], 'Đang ghi 2 đáp án đúng: A, C. Hãy chọn một.', 'Hãy xem lại lời giải thích A trước khi lưu.'],
+for (const [marked, warning, reminder, finding] of [
+  [[], 'Chưa chọn đáp án đúng.', 'Hãy xem lại lời giải thích C trước khi lưu.', 'Slide 3: câu trắc nghiệm chưa chọn đáp án đúng.'],
+  [['A', 'C'], 'Đang ghi 2 đáp án đúng: A, C. Hãy chọn một.', 'Hãy xem lại lời giải thích A trước khi lưu.', 'Slide 3: câu trắc nghiệm đang ghi 2 đáp án đúng (A, C).'],
 ]) {
-  test(`câu trắc nghiệm ghi ${marked.length} đáp án đúng: nói rõ, không chọn thay, và sửa chữ không đổi đáp án đã ghi`, async ({ page }) => {
+  test(`câu trắc nghiệm ghi ${marked.length} đáp án đúng: nói rõ ở ô sửa và ở «Kiểm tra bài», không chọn thay, và sửa chữ không đổi đáp án đã ghi`, async ({ page }) => {
     const problems = watch(page);
     await page.setViewportSize({ width: 1280, height: 720 }); // a small laptop, where the right column has to scroll
     const { key, field, save, select, answersShown, props } = await openQuestion(page, marked);
@@ -828,6 +828,13 @@ for (const [marked, warning, reminder] of [
     await expect.poll(scrolled).toBe(0);
     await expect(key.getByRole('status')).toHaveText(warning);
     await expect(key.getByRole('radio', { checked: true })).toHaveCount(0);
+
+    const unclear = page.getByRole('region', { name: 'Câu trắc nghiệm chưa rõ đáp án' });
+    const checkLesson = () => page.getByRole('banner').getByRole('button', { name: 'Kiểm tra bài' }).click();
+    await checkLesson();
+    await expect(unclear.getByRole('heading')).toHaveText('Câu trắc nghiệm chưa rõ đáp án (1)');
+    await expect(unclear.getByRole('listitem')).toHaveText(finding);
+    await page.keyboard.press('Escape');
 
     await field('Phương án D').fill('$x = 5$');
     await save();
@@ -842,6 +849,9 @@ for (const [marked, warning, reminder] of [
     await save();
     await expect(key.getByRole('status')).toBeEmpty();
     expect(await answersShown()).toEqual(['C']);
+    await page.keyboard.press('Escape');
+    await checkLesson();
+    await expect(unclear.getByRole('heading')).toHaveText('Câu trắc nghiệm chưa rõ đáp án (0)');
     expect(problems).toEqual([]);
   });
 }

@@ -81,7 +81,7 @@ def workbench_deck_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def evaluate_workbench_deck(payload: dict[str, Any]) -> dict[str, Any]:
-    """Inspect a v3 Bài giảng for unconfirmed figures, overflowing elements, manual edits, and formula checks (#49)."""
+    """Inspect a v3 Bài giảng for unconfirmed figures, questions without one right answer, overflowing elements, manual edits, and formula checks (#49)."""
     issues: list[dict[str, Any]] = []
     checks: list[dict[str, Any]] = []
     unconfirmed_visuals: list[dict[str, Any]] = []
@@ -148,7 +148,7 @@ def evaluate_workbench_deck(payload: dict[str, Any]) -> dict[str, Any]:
                     **({"code": code} if code else {}),
                 })
 
-    # 2. Inspect slides for overflow, manual edits, and math equalities
+    # 2. Inspect slides for overflow, manual edits, questions without one right answer, and math equalities
     for s_idx, slide in enumerate(slides, 1):
         sid = slide.get("slide_id") or str(s_idx)
         if slide.get("edited"):
@@ -183,6 +183,18 @@ def evaluate_workbench_deck(payload: dict[str, Any]) -> dict[str, Any]:
                     "severity": "warning",
                     "message": f"Slide {s_idx}: phần tử «{etype}» bị tràn chữ.",
                 })
+            if etype == "quiz":
+                marked = [option.get("label") for option in el.get("options") or [] if option.get("correct")]
+                if len(marked) != 1:
+                    state = f"đang ghi {len(marked)} đáp án đúng ({', '.join(marked)})" if marked else "chưa chọn đáp án đúng"
+                    issues.append({
+                        "slide_id": sid,
+                        "slide_index": s_idx,
+                        "field": f"elements.{eid}.options",
+                        "severity": "warning",
+                        "message": f"Slide {s_idx}: câu trắc nghiệm {state}.",
+                        "code": "quiz_answer_unclear",
+                    })
             # Check math formulas inside elements
             for field_name in ("text", "items", "latex", "question"):
                 val = el.get(field_name)
@@ -220,7 +232,7 @@ def evaluate_workbench_deck(payload: dict[str, Any]) -> dict[str, Any]:
         "overflow_elements": overflow_elements,
         "edited_slides": edited_slides,
         "content_fingerprint": fingerprint(snapshot),
-        "scope": "Hình chưa xác nhận dữ kiện, phần tử tràn chữ, slide đã sửa tay và đẳng thức số học.",
+        "scope": "Hình chưa xác nhận dữ kiện, câu trắc nghiệm chưa rõ đáp án, phần tử tràn chữ, slide đã sửa tay và đẳng thức số học.",
     }
 
 
