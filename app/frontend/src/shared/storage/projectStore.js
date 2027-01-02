@@ -1,4 +1,6 @@
 /** Durable project envelopes; failures are surfaced to the editor, never seeded. */
+import { settle } from './storageFull.js';
+
 export const newId = () => crypto.randomUUID();
 
 export const LEGACY_SCHEMA_VERSION = 2; // projects of the old studio
@@ -99,7 +101,8 @@ async function transaction(mode, action) {
   });
 }
 
-// Observed versions belong to this tab; compare and write in one IDB transaction.
+// Observed versions belong to this tab; compare and write in one IDB transaction. A refused write because the stored copy is newer carries
+// `code: 'conflict'`, so the editor can offer both copies instead of a retry that can never succeed.
 const observedVersions = new Map();
 export async function saveProject(project) {
   const db = await openDatabase();
@@ -117,15 +120,15 @@ export async function saveProject(project) {
         return;
       }
       if ((stored?._storage_revision ?? 0) !== expected) {
-        failure = new Error('Dự án đã được sửa ở tab khác. Tải JSON dự phòng trước khi mở lại dự án.');
+        failure = Object.assign(new Error('Dự án đã được sửa ở tab khác. Tải JSON dự phòng trước khi mở lại dự án.'), { code: 'conflict' });
         tx.abort();
         return;
       }
       try {store.put({...structuredClone(project), _storage_revision: expected + 1});}
       catch(error) {failure = error;tx.abort();}
     };
-    tx.oncomplete = () => {observedVersions.set(project.project_id, expected + 1);db.close();resolve(project.project_id);};
-    tx.onabort = tx.onerror = () => {db.close();reject(failure || tx.error || new Error('Không lưu được dự án'));};
+    settle(tx, () => {observedVersions.set(project.project_id, expected + 1);db.close();resolve(project.project_id);},
+      cause => {db.close();reject(failure || cause || new Error('Không lưu được dự án'));});
   });
 }
 export const listProjects = () => transaction('readonly', store => store.getAll());

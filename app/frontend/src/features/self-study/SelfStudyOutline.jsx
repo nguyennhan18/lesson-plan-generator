@@ -3,7 +3,7 @@ import {
   activeVersion, addOutlineItem, applyFactDecisions, confirmOutline, confirmScene, moveOutlineItem, newSelfStudyLesson,
   outlineProblem, removeItemSources, removeOutlineItem, reopenOutline, sourceChangeNotice, updateLessonInfo, updateOutlineItem, withLateEdits,
 } from '../../shared/storage/selfStudy.js';
-import { buildBackup, importSelfStudyBackup, listCourses, listSelfStudyLessons, loadCourse, loadSelfStudyLesson, saveSelfStudyLesson } from '../../shared/storage/selfStudyStore.js';
+import { buildBackup, importSelfStudyBackup, listCourses, listSelfStudyLessons, loadCourse, loadSelfStudyLesson, saveSelfStudyLesson, separateCopy } from '../../shared/storage/selfStudyStore.js';
 import { buildBackupBundle } from '../../shared/storage/selfStudyBackup.js';
 import { buildSourcePack, describeLeftOutSources, SelfStudyOversizedPackError } from '../../shared/storage/selfStudySources.js';
 import { deliverStep } from '../../shared/storage/selfStudyResults.js';
@@ -108,11 +108,12 @@ async function lessonBackup(record) {
   }
 }
 
-function Editor({ initial, onBack }) {
+function Editor({ initial, said, onSeparate, onBack }) {
   const [record, setRecord] = useState(initial);
   const [saveState, setSaveState] = useState(initial.lesson.revision === 0 ? 'unsaved' : 'saved'); // saved | saving | unsaved
   const [confirming, setConfirming] = useState(false); // the Dàn ý is being written as confirmed: its fields close at once, a change typed now could not be kept
   const [error, setError] = useState('');
+  const [conflict, setConflict] = useState(''); // the refusal of a write because another tab stored a newer copy: it comes with a way to keep both
   const [learning, setLearning] = useState(false);
   const [chosenVersionId, setChosenVersionId] = useState(null); // null: the newest confirmed version
   // Versions already written to this browser. A confirmed version never changes, so one of them can be learnt while the draft on top of it is unsaved.
@@ -122,7 +123,7 @@ function Editor({ initial, onBack }) {
   const rejectedBy = useRef(null);
   const handledRef = useRef(handled);
   handledRef.current = handled;
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(said);
   const [leaving, setLeaving] = useState(false); // "Danh sách" pressed over unsaved work: ask first
   const touched = useRef(false); // typed or pressed anything below the header, in the lesson or in an AI form
   const recordRef = useRef(record);
@@ -178,6 +179,7 @@ function Editor({ initial, onBack }) {
       } catch (failure) {
         setSaveState('unsaved');
         setError(messageOf(failure));
+        setConflict(failure?.reason === 'conflict' ? messageOf(failure) : '');
         return false;
       } finally {
         writing.current = null;
@@ -214,6 +216,17 @@ function Editor({ initial, onBack }) {
       if (await save(confirmOutline(recordRef.current))) setNotice('');
     } catch (failure) {
       setError(messageOf(failure));
+    } finally {
+      setConfirming(false);
+    }
+  };
+
+  // Another tab stored a newer copy: this one becomes a lesson of its own, so both stay. The editor then starts again on it, since the panels below
+  // belong to one lesson ID; its fields are closed meanwhile, like while the Dàn ý is being confirmed.
+  const saveSeparately = async () => {
+    setConfirming(true);
+    try {
+      if (await save(separateCopy(await settled()))) onSeparate(recordRef.current);
     } finally {
       setConfirming(false);
     }
@@ -272,7 +285,8 @@ function Editor({ initial, onBack }) {
         <DemoBanner />
         {error && (
           <div className="ss-error" role="alert">
-            <p>{error}</p>
+            <p>{error}{error === conflict && ' Chọn "Lưu thành Bài học riêng" để giữ cả hai bản. Muốn lấy bản ở tab kia thì về danh sách mà không lưu, rồi mở lại Bài học.'}</p>
+            {error === conflict && <button type="button" className="wb-btn wb-btn--primary" disabled={saveState === 'saving'} onClick={saveSeparately}>Lưu thành Bài học riêng</button>}
             <button type="button" className="wb-btn" onClick={downloadLesson}>Tải bản sao lưu</button>
             <button type="button" className="wb-btn wb-btn--quiet" onClick={() => setError('')}>Đóng</button>
           </div>
@@ -330,6 +344,7 @@ export default function SelfStudyOutline({ onClose }) {
   const [confirmedRecords, setConfirmedRecords] = useState([]); // full records of the lessons the multi-lesson run can use (T12)
   const [courses, setCourses] = useState([]); // full Khóa học (#81, #74)
   const [open, setOpen] = useState(null); // a record in the editor
+  const [said, setSaid] = useState(''); // what the editor says when it opens on a copy saved as a lesson of its own
   const [converting, setConverting] = useState(false);
   const [error, setError] = useState('');
   const [readError, setReadError] = useState(''); // only a failed read of the list; refresh() never touches `error` (#97)
@@ -428,7 +443,10 @@ export default function SelfStudyOutline({ onClose }) {
     try { await runImport(text, filename, { leaveOutOversizedSources: true }); } finally { setImporting(false); setHeldImport(null); }
   };
 
-  if (open) return <Editor initial={open} onBack={() => { setOpen(null); refresh(); }} />;
+  if (open) {
+    return <Editor key={open.lesson.lesson_id} initial={open} said={said} onBack={() => { setOpen(null); setSaid(''); refresh(); }}
+      onSeparate={copy => { setSaid(`Đã lưu thành Bài học riêng «${copy.lesson.title}». Bài học ở tab kia và lịch sử học của nó không đổi.`); setOpen(copy); }} />;
+  }
   return (
     <div className="wb ss ss-studio">
       <header className="ss-bar">
@@ -447,7 +465,7 @@ export default function SelfStudyOutline({ onClose }) {
         {readError && <div className="ss-error" role="alert"><p>{readError}</p></div>}
         {notice && <p className="ss-note" role="status">{notice}</p>}
         {lessons === null && <p className="ss-note">Đang đọc các Bài học đã lưu…</p>}
-        {lessons?.length === 0 && <p className="ss-note">Chưa có Bài học tự học nào trên máy này.</p>}
+        {lessons?.length === 0 && !readError && <p className="ss-note">Chưa có Bài học tự học nào trên máy này.</p>}
         {converting && <SelfStudyConvert onCreated={refresh} onClose={() => setConverting(false)} />}
         {lessons?.length > 0 && <SelfStudyCourses lessons={lessons} courses={courses} onChanged={refresh} />}
         {(confirmedRecords.length > 1 || (courses.length > 0 && confirmedRecords.length > 0)) && <SelfStudyCourse records={confirmedRecords} courses={courses} onApplied={refresh} />}

@@ -315,6 +315,12 @@ function SlideProperties({ lesson, slide, actions, disabled, showDetails = false
   );
 }
 
+/**
+ * What the form of an element was filled with. Changed elsewhere (on the canvas, in the formula editor, by taking the copy of another tab), the form
+ * is filled again: saving it must never put old text back on the slide. Position and size are left out, so moving the element keeps what is being typed.
+ */
+const contentOf = ({ text, items, latex, headers, rows, question, options }) => JSON.stringify([text, items, latex, headers, rows, question, options]);
+
 function ElementProperties({ lesson, slide, element, actions, onOpenMathModal, disabled }) {
   const fit = measureElementTextFit(element);
   const isOverflow = Boolean(element.overflow || fit.overflow);
@@ -364,9 +370,9 @@ function ElementProperties({ lesson, slide, element, actions, onOpenMathModal, d
       </dl>
 
       {visual && ownerItem ? (
-        <VisualConfirmCard lesson={lesson} item={ownerItem} visual={visual} actions={actions} disabled={disabled} />
+        <VisualConfirmCard key={JSON.stringify(visual)} lesson={lesson} item={ownerItem} visual={visual} actions={actions} disabled={disabled} />
       ) : (
-        <form className="wb-form" onSubmit={saveElementContent}>
+        <form key={contentOf(element)} className="wb-form" onSubmit={saveElementContent}>
           <fieldset disabled={disabled}>
             {(element.type === 'title' || element.type === 'paragraph' || element.type === 'caption') && (
               <label>Nội dung chữ
@@ -515,7 +521,7 @@ function ItemProperties({ lesson, itemId, activeSlideId, actions, disabled }) {
         <>
           <ul className="wb-chips">{item.visuals.map(visual => <li key={visual.visual_id}><VisualChip visual={visual} /></li>)}</ul>
           {item.visuals.map(visual => (
-            <VisualConfirmCard key={visual.visual_id} lesson={lesson} item={item} visual={visual} actions={actions} disabled={disabled} />
+            <VisualConfirmCard key={JSON.stringify(visual)} lesson={lesson} item={item} visual={visual} actions={actions} disabled={disabled} />
           ))}
         </>
       )}
@@ -862,23 +868,24 @@ function SecondaryMenu({ onOpenSettings, onOpenAnalytics }) {
   );
 }
 
+/** What each kind of notice offers: [label, action]; the first one is the primary button. Any other kind only needs closing. */
+const NOTICE_BUTTONS = {
+  'save-failed': [['Lưu lại', 'retrySave'], ['Xuất tệp JSON dự phòng', 'exportLesson']],
+  'unsaved-hold': [['Lưu lại', 'retrySave'], ['Xuất tệp JSON dự phòng', 'exportLesson'], ['Bỏ bản đang mở', 'dropDraft']],
+  'save-conflict': [['Xuất tệp JSON dự phòng', 'exportLesson'], ['Ghi đè bằng bản ở tab này', 'overwriteStored'], ['Lấy bản đã lưu ở tab kia', 'takeStored']],
+  conflict: [['Thay bằng bản trong tệp', 'replaceStored'], ['Giữ bản trên máy', 'keepStored']],
+};
+
 function Notice({ notice, actions }) {
+  const buttons = NOTICE_BUTTONS[notice.kind];
   return (
     <div className="wb-notice" role="alert">
       <p>{notice.message}</p>
       <div className="wb-notice-actions">
-        {notice.kind === 'save-failed' && (
-          <>
-            <button type="button" className="wb-btn wb-btn--primary" onClick={actions.retrySave}>Lưu lại</button>
-            <button type="button" className="wb-btn" onClick={actions.exportLesson}>Xuất tệp JSON dự phòng</button>
-          </>
-        )}
-        {notice.kind === 'conflict' ? (
-          <>
-            <button type="button" className="wb-btn wb-btn--primary" onClick={actions.replaceStored}>Thay bằng bản trong tệp</button>
-            <button type="button" className="wb-btn" onClick={actions.keepStored}>Giữ bản trên máy</button>
-          </>
-        ) : <button type="button" className="wb-btn wb-btn--quiet" onClick={actions.dismissNotice}>Đóng</button>}
+        {buttons?.map(([label, action], index) => (
+          <button key={action} type="button" className={index === 0 ? 'wb-btn wb-btn--primary' : 'wb-btn'} onClick={() => actions[action]()}>{label}</button>
+        ))}
+        {!buttons && <button type="button" className="wb-btn wb-btn--quiet" onClick={actions.dismissNotice}>Đóng</button>}
       </div>
     </div>
   );

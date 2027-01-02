@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   addLessonToCourse, addPrerequisite, moveLessonInCourse, newCourse, prerequisiteView, removeLessonFromCourse, removePrerequisite,
 } from '../../shared/storage/courseModel.js';
 import { saveCourse } from '../../shared/storage/selfStudyStore.js';
 
 const messageOf = error => error?.message || 'Có lỗi không xác định.';
+/** The chosen ID is read at once: the change may wait for an earlier one, and the list is back on its first option by then. */
+const picked = act => event => { const id = event.target.value; if (id) act(id); };
 
 /** One lesson's prerequisites inside one Khóa học. They only inform: nothing is locked. */
 function Prerequisites({ course, lessonId, titleOf, change }) {
@@ -20,7 +22,7 @@ function Prerequisites({ course, lessonId, titleOf, change }) {
           </span>
         ))}
         {choices.length > 0 && (
-          <select value="" aria-label={`Thêm bài tiên quyết cho ${title} trong ${course.title}`} onChange={event => event.target.value && change(course, current => addPrerequisite(current, lessonId, event.target.value))}>
+          <select value="" aria-label={`Thêm bài tiên quyết cho ${title} trong ${course.title}`} onChange={picked(id => change(course, current => addPrerequisite(current, lessonId, id)))}>
             <option value="">Thêm bài tiên quyết…</option>
             {choices.map(({ lesson_id: id, blocked }) => <option key={id} value={id} disabled={blocked}>{blocked ? `${titleOf(id)} (đang cần học sau bài này)` : titleOf(id)}</option>)}
           </select>
@@ -37,9 +39,24 @@ export default function SelfStudyCourses({ lessons, courses, onChanged }) {
   const [error, setError] = useState('');
   const titleOf = id => lessons.find(entry => entry.lesson_id === id)?.title || 'Bài học chưa đặt tên';
 
-  // each change is saved at once; a refused save (conflict, full storage, broken link) keeps what is stored and says why
-  const change = async (course, operation) => {
-    try { await saveCourse(operation(course)); setError(''); await onChanged(); } catch (failure) { setError(messageOf(failure)); }
+  // Each change is saved at once, one after another: a second press starts from the copy the first one stored, or it would be refused as a change made
+  // in another tab. A refused save (conflict, full storage, broken link) keeps what is stored and says why; after a conflict the list shows the newer copy.
+  const stored = useRef(new Map()); // course_id -> the copy this screen stored last
+  const queue = useRef(Promise.resolve());
+  const change = (course, operation) => {
+    queue.current = queue.current.then(async () => {
+      const mine = stored.current.get(course.course_id);
+      try {
+        const saved = await saveCourse(operation(mine?.revision > course.revision ? mine : course));
+        stored.current.set(saved.course_id, saved);
+        setError('');
+      } catch (failure) {
+        setError(messageOf(failure));
+        if (failure?.reason !== 'conflict') return;
+      }
+      await onChanged();
+    });
+    return queue.current;
   };
   const create = async () => {
     try { await saveCourse(newCourse({ title: title.trim() })); setTitle(''); setError(''); await onChanged(); } catch (failure) { setError(messageOf(failure)); }
@@ -61,15 +78,15 @@ export default function SelfStudyCourses({ lessons, courses, onChanged }) {
             {course.lesson_ids.map((id, index) => (
               <li key={id}>
                 <span>{titleOf(id)}</span>
-                <button type="button" className="wb-btn wb-btn--quiet" disabled={index === 0} aria-label={`Đưa ${titleOf(id)} lên trong ${course.title}`} onClick={() => change(course, current => moveLessonInCourse(current, id, index - 1))}>Lên</button>
-                <button type="button" className="wb-btn wb-btn--quiet" disabled={index === course.lesson_ids.length - 1} aria-label={`Đưa ${titleOf(id)} xuống trong ${course.title}`} onClick={() => change(course, current => moveLessonInCourse(current, id, index + 1))}>Xuống</button>
+                <button type="button" className="wb-btn wb-btn--quiet" disabled={index === 0} aria-label={`Đưa ${titleOf(id)} lên trong ${course.title}`} onClick={() => change(course, current => moveLessonInCourse(current, id, current.lesson_ids.indexOf(id) - 1))}>Lên</button>
+                <button type="button" className="wb-btn wb-btn--quiet" disabled={index === course.lesson_ids.length - 1} aria-label={`Đưa ${titleOf(id)} xuống trong ${course.title}`} onClick={() => change(course, current => moveLessonInCourse(current, id, current.lesson_ids.indexOf(id) + 1))}>Xuống</button>
                 <button type="button" className="wb-btn wb-btn--quiet" aria-label={`Bỏ ${titleOf(id)} khỏi ${course.title}`} onClick={() => change(course, current => removeLessonFromCourse(current, id))}>Bỏ</button>
                 <Prerequisites course={course} lessonId={id} titleOf={titleOf} change={change} />
               </li>
             ))}
           </ol>
           <label className="ss-field">{`Thêm Bài học vào ${course.title}`}
-            <select value="" onChange={event => event.target.value && change(course, current => addLessonToCourse(current, event.target.value))}>
+            <select value="" onChange={picked(id => change(course, current => addLessonToCourse(current, id)))}>
               <option value="">Chọn Bài học…</option>
               {lessons.filter(entry => !course.lesson_ids.includes(entry.lesson_id)).map(entry => <option key={entry.lesson_id} value={entry.lesson_id}>{entry.title || 'Bài học chưa đặt tên'}</option>)}
             </select>
