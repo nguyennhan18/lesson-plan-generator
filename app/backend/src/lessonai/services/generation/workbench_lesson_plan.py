@@ -17,6 +17,9 @@ ACTIVITY_NUM_BY_NAME = {
     "Vận dụng": 4,
 }
 
+# Nhãn mở đầu goal của từng hoạt động: validate_5512_lesson_plan đòi goal mang tên giai đoạn 5512.
+ACTIVITY_GOAL_LABELS = {number: f"Hoạt động {number} ({name}):" for name, number in ACTIVITY_NUM_BY_NAME.items()}
+
 
 class WorkbenchLessonPlanResponse(BaseModel):
     plan: LessonPlanSchema
@@ -112,11 +115,16 @@ def generate_workbench_lesson_plan(request: WorkbenchSlidesRequest) -> Workbench
             "hoạt động (activity_number = 1, 2, 3, 4: Khởi động, Hình thành kiến thức, Luyện tập, Vận "
             "dụng) với tổng time_minutes bằng 45 phút và đủ 4 bước tổ chức (step_1_assign, "
             "step_2_excute, step_3_report, step_4_conclusion), mỗi bước đủ chi tiết để giáo viên thực "
-            "hiện được. Giữ đầy đủ tiêu đề và các ý (points) của từng Mục dàn ý theo đúng thứ tự trong "
-            "Hoạt động tương ứng, và triển khai points thành nội dung dạy học thật — không chép nguyên "
-            "văn points vào goal/expected_product. Ví dụ: nếu points là 'Công thức nghiệm phương trình "
-            "bậc hai', expected_product nên viết đầy đủ như 'x = (-b ± √(b²-4ac)) / (2a), áp dụng với "
-            "phương trình cụ thể để ra nghiệm số.' " + MATH_CONCEPT_CLARITY_NOTE
+            "hiện được. goal của mỗi hoạt động mở đầu bằng nhãn của hoạt động đó, viết đúng dạng: "
+            + "; ".join(f"{label} <mục tiêu>" for label in ACTIVITY_GOAL_LABELS.values())
+            + ". Mỗi Mục dàn ý thuộc Hoạt động ghi ở activity của nó. Trong step_1_assign của Hoạt động "
+            "đó, lần lượt theo thứ tự của Dàn ý, với từng Mục: chép nguyên văn tiêu đề Mục (title, kể cả "
+            "phần trước dấu hai chấm nếu có), rồi chép nguyên văn từng ý (points) của Mục, đúng từng ký "
+            "tự: giữ nguyên ký hiệu Toán và lệnh LaTeX như \\frac{a}{b}, không đổi sang cách viết khác "
+            "như a/b. Sau đó, ở các bước còn lại và expected_product, triển khai mỗi ý thành nội dung dạy "
+            "học thật: goal/expected_product không được chỉ là bản chép lại points. Ví dụ: với ý 'Công "
+            "thức nghiệm phương trình bậc hai', expected_product viết đầy đủ 'x = (-b ± √(b²-4ac)) / (2a), "
+            "áp dụng với phương trình cụ thể để ra nghiệm số.' " + MATH_CONCEPT_CLARITY_NOTE
         ),
         response_schema=LessonPlanSchema,
         **build_call_options(request.model_provider, request.model_id, task_type="lesson_plan"),
