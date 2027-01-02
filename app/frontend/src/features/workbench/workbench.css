@@ -105,13 +105,18 @@
 .wb-glyphs i { display: block; width: 14px; height: 8px; border: 1.5px solid var(--ink); border-radius: 1.5px; }
 .wb-review-mark { padding-left: 6px; border-left: 2px solid var(--ink); font: 500 12px/1.2 var(--font-tool); white-space: nowrap; }
 
-/* Thanh trên */
-.wb-top { display: flex; align-items: center; gap: 16px; min-height: 52px; padding: 8px 16px; border-bottom: 1px solid var(--ink); }
-.wb-crumbs { display: flex; align-items: baseline; gap: 10px; min-width: 0; font: 500 14px/1.3 var(--font-tool); }
+/* Thanh trên: thiếu chỗ thì tên bài rút ngắn trước, rồi nhóm nút bên phải xuống hàng thứ hai; không nút nào bị che hay ra ngoài cửa sổ. */
+.wb-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 52px; padding: 8px 16px; border-bottom: 1px solid var(--ink); }
+.wb-crumbs { display: flex; flex: 1 1 130px; align-items: baseline; gap: 10px; min-width: 0; max-width: max-content; font: 500 14px/1.3 var(--font-tool); }
+.wb-crumbs .wb-link { white-space: nowrap; }
 .wb-crumb-sep { color: var(--pencil); }
-.wb-crumb-title { overflow: hidden; min-width: 0; font: 600 16px/1.3 var(--font-content); white-space: nowrap; text-overflow: ellipsis; }
+/* Tên bài bị cắt thì mờ dần ở mép phải: dấu ba chấm của text-overflow in đè lên công thức. */
+.wb-crumb-title {
+  overflow: hidden; min-width: 0; padding-right: 16px; font: 600 16px/1.3 var(--font-content); white-space: nowrap;
+  mask-image: linear-gradient(to left, transparent, #000 16px);
+}
 .wb-unsaved { flex-shrink: 0; font: 600 12px/1 var(--font-tool); white-space: nowrap; }
-.wb-top-end { display: flex; align-items: center; gap: 14px; margin-left: auto; }
+.wb-top-end { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 /* Màn mở đầu: hero, ô nhập kiểu trò chuyện, dải công thức, thẻ gợi ý. */
 /* Chưa mở Bài giảng thì bỏ hẳn cột bên phải: ẩn phần tử thôi vẫn chừa lại rãnh 300px. */
 /* Hai lớp: .wb-body khai báo sau trong tệp này, cùng độ ưu tiên thì nó sẽ thắng. */
@@ -540,7 +545,7 @@ button.wb-chip:hover { background: #f0f0f0; }
 }
 .wb-s-list li {
   position: relative;
-  margin-bottom: 16px;
+  margin-bottom: 0.444em;
   padding-left: 44px;
 }
 .wb-s-list li::before {
@@ -560,11 +565,12 @@ button.wb-chip:hover { background: #f0f0f0; }
   counter-reset: wbstep;
   font: 400 34px/1.42 var(--font-content);
 }
+/* Vòng tròn đánh số và các khoảng cách tính theo cỡ chữ: slide nhiều bước thì chúng nhỏ lại cùng chữ (measureElementTextFit tính đúng các số này). */
 .wb-s-steps li {
   display: grid;
-  grid-template-columns: 72px 1fr;
+  grid-template-columns: 2.12em 1fr;
   align-items: start;
-  margin-bottom: 18px;
+  margin-bottom: 0.53em;
   counter-increment: wbstep;
 }
 .wb-s-steps li::before {
@@ -572,12 +578,12 @@ button.wb-chip:hover { background: #f0f0f0; }
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 50px;
-  height: 50px;
-  margin-top: 2px;
+  width: 1.923em;
+  height: 1.923em;
+  margin-top: 0.077em;
   border: 2.5px solid var(--ink);
   border-radius: 50%;
-  font: 600 26px/1 var(--font-tool);
+  font: 600 0.765em/1 var(--font-tool);
 }
 .wb-s-formula {
   display: flex;

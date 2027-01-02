@@ -1405,6 +1405,7 @@ export default function Workbench({ session, actions, onOpenSelfStudy }) {
             : (
               <Sidebar
                 lessons={session.lessons}
+                listFailed={session.listFailed}
                 legacyCount={session.legacyCount}
                 legacyProjects={session.legacyProjects}
                 onOpen={actions.openLesson}

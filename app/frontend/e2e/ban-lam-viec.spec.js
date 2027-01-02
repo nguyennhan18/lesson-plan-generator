@@ -216,14 +216,103 @@ test('Bàn làm việc là giao diện mặc định duy nhất và tự động
           bullet_points: ['Dãy số'],
           chart_spec: { kind: 'arithmetic_sequence', first_term: 1, common_difference: 2, count: 5 },
         },
+        {
+          slide_id: 'v2-s4',
+          type: 'EXERCISE_SLIDE',
+          layout: 'QUIZ_OPTION',
+          title: 'Câu hỏi năm phương án',
+          question: 'Hàm số nào có đúng một cực trị?',
+          quiz_options: ['bậc nhất', 'bậc hai', 'bậc ba', 'phân thức', 'mũ'].map((text, i) => ({ text, is_correct: i === 1 })),
+        },
       ],
     },
   });
 
   await expect(page.getByRole('alert')).toContainText('Đã chuyển dự án bản 2 sang Bài giảng bản 3');
   await expect(page.getByRole('alert')).toContainText('Slide cấp số cộng cũ');
-  await expect(outlineTree(page).getByRole('listitem')).toHaveCount(3);
+  await expect(page.getByRole('alert')).toContainText('Câu hỏi năm phương án');
+  await expect(outlineTree(page).getByRole('listitem')).toHaveCount(4);
   await expect(page.getByTestId('wb-canvas')).toContainText('Mở đầu bản 2');
+  await page.getByRole('region', { name: 'Dải slide' }).getByRole('button', { name: 'Slide 4' }).click();
+  await expect(page.getByTestId('wb-canvas')).toContainText('Hàm số nào có đúng một cực trị?');
+  await expect(page.getByTestId('wb-canvas').locator('.wb-s-list li')).toHaveText(['A. bậc nhất', 'B. bậc hai', 'C. bậc ba', 'D. phân thức', 'E. mũ']);
+  expect(problems).toEqual([]);
+});
+
+test('thanh trên: từ 1024 px trở lên không nhãn hay nút nào che nhau hoặc ra ngoài cửa sổ, «Bài giảng» nằm trên một dòng, tên bài dài rút ngắn trước khi nút phải xuống hàng', async ({ page }) => {
+  const problemsOnBar = () => page.getByRole('banner').evaluate(bar => {
+    const shown = [...bar.querySelectorAll('button, .wb-tag, .wb-crumb-title')].map(element => ({ name: element.textContent.trim(), box: element.getBoundingClientRect() }));
+    const clash = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+    return [
+      ...shown.filter(({ box }) => box.left < 0 || box.right > window.innerWidth).map(({ name }) => `${name}: ra ngoài cửa sổ`),
+      ...shown.flatMap((a, i) => shown.slice(i + 1).filter(b => clash(a.box, b.box)).map(b => `${a.name} và ${b.name}: che nhau`)),
+      ...shown.filter(({ name, box }) => name === 'Bài giảng' && box.height > 30).map(() => 'Bài giảng: gãy thành hai dòng'),
+      ...shown.filter(({ name, box }) => name.startsWith('Khảo sát') && box.width < 40).map(() => 'Tên bài: không đọc được'),
+    ];
+  });
+  const lesson = lessonFile();
+  lesson.outline.items.length = 1;
+  lesson.deck = { revision: 1, slides: [{ slide_id: 's1', item_id: 'm1', layout: 'Mở đầu', elements: [{ element_id: 'e1', type: 'title', x: 120, y: 280, w: 1360, h: 220, text: 'Khảo sát hàm số bậc ba' }] }] };
+  await openWorkbench(page);
+  for (const [project_id, oneRowFrom, more] of [
+    ['e2e-thanh-nhap', 1280, { title: 'Khảo sát sự biến thiên và vẽ đồ thị của hàm số bậc ba $y = x^3 - 3x + 1$, hàm số phân thức và ứng dụng vào bài toán thực tế' }],
+    ['e2e-thanh-xac-nhan', 1440, { deck: { ...lesson.deck, review_token: 'e2e' }, plan: { lesson_title: 'Khảo sát', needs_review: true } }],
+  ]) {
+    await importLesson(page, { ...lesson, project_id, ...more });
+    await expect(page.getByRole('banner').getByRole('button', { name: 'Trình chiếu' })).toBeVisible();
+    await expect(page.getByRole('banner').getByText(more.plan ? 'Đã xác nhận chuyên môn' : 'Bản nháp', { exact: true })).toBeVisible();
+    for (const width of [1024, 1100, 1180, 1280, 1366, 1440]) {
+      await page.setViewportSize({ width, height: 768 });
+      expect(await problemsOnBar(), `${project_id} ở ${width} px`).toEqual([]);
+      if (width >= oneRowFrom) expect((await page.getByRole('banner').boundingBox()).height, `${project_id} ở ${width} px: một hàng`).toBeLessThan(60);
+    }
+  }
+});
+
+test('slide nhiều bước giải: chữ ra khỏi ô thì luôn có nhãn «Tràn chữ», lúc soạn cũng như lúc chiếu; hiện đáp án thì không phương án nào bị cắt', async ({ page }) => {
+  const problems = watch(page);
+  const box = (element_id, type, y, h, more) => ({ element_id, type, x: 100, y, w: 1400, h, reveal: 0, parts: more.items?.length ?? 1, ...more });
+  const steps = count => Array.from({ length: count }, (_, i) => `Bước ${i + 1}: xét dấu đạo hàm`);
+  const options = ['A', 'B', 'C', 'D'].map((label, i) => ({ label, text: `$x = ${i}$`, correct: i === 2, why: 'Đạo hàm đổi dấu từ dương sang âm khi đi qua điểm này nên hàm số đạt cực đại tại đó' }));
+  const lesson = lessonFile();
+  lesson.outline.items.length = 1;
+  lesson.outline.items[0].slide_count = 3;
+  lesson.deck = { revision: 1, slides: [
+    ['vua', [box('vua-y', 'text', 200, 120, { items: ['Khảo sát hàm số', 'Vẽ đồ thị'] }), box('vua-buoc', 'steps', 340, 320, { items: steps(6) }), box('vua-ct', 'formula', 680, 100, { latex: 'y = x^3' })]],
+    // Too full by 19 px: only an estimate that counts the circles sees it.
+    ['tran', [box('tran-buoc', 'steps', 200, 660, { items: steps(14) })]],
+    ['hoi', [box('hoi-cau', 'quiz', 200, 300, { question: 'Hàm số đạt cực đại tại điểm nào?', options })]],
+  ].map(([slide_id, elements]) => ({ slide_id, item_id: 'm1', layout: 'Nội dung', notes: '', elements: [box(`${slide_id}-td`, 'title', 80, 100, { text: 'Lời giải' }), ...elements] })) };
+  // How far the content of each box runs below it, in px of the 1600 × 900 slide, and the boxes marked as overflowing.
+  const look = stage => stage.evaluate(node => {
+    const px = 1600 / (node.querySelector('.wb-stage') ?? node).getBoundingClientRect().width, boxes = [...node.querySelectorAll('.wb-el')];
+    const below = element => Math.round((Math.max(...[...element.querySelectorAll('li, p, .katex-display')].map(part => part.getBoundingClientRect().bottom), 0) - element.getBoundingClientRect().bottom) * px);
+    return { spilling: boxes.filter(element => below(element) > 2).map(element => element.dataset.elementId), marked: boxes.filter(element => element.dataset.overflow).map(element => element.dataset.elementId) };
+  });
+  await openWorkbench(page);
+  await importLesson(page, lesson);
+  const canvas = page.getByTestId('wb-canvas'), strip = page.getByRole('region', { name: 'Dải slide' });
+  await expect(canvas.locator('[data-element-id="vua-buoc"]')).toContainText('Bước 6');
+  expect(await look(canvas)).toEqual({ spilling: [], marked: [] });
+  await strip.getByRole('button', { name: 'Slide 2' }).click();
+  await expect(canvas.locator('[data-element-id="tran-buoc"]')).toContainText('Tràn chữ');
+  expect(await look(canvas)).toEqual({ spilling: ['tran-buoc'], marked: ['tran-buoc'] });
+
+  await strip.getByRole('button', { name: 'Slide 1' }).click();
+  await page.getByRole('banner').getByRole('button', { name: 'Trình chiếu' }).click();
+  const presenter = page.getByRole('region', { name: 'Màn trình chiếu' });
+  const next = async times => { for (let i = 0; i < times; i += 1) await page.keyboard.press('ArrowRight'); };
+  await next(5);
+  await expect(presenter.locator('[data-element-id="vua-buoc"]')).toContainText('Bước 6');
+  expect(await look(presenter)).toEqual({ spilling: [], marked: [] });
+  await next(1 + 13 + 1); // the next slide, its fourteen steps, and the slide after it
+  await expect(presenter.locator('[data-quiz-option="D"]')).toBeVisible();
+  expect(await look(presenter)).toEqual({ spilling: [], marked: [] });
+  await presenter.getByRole('button', { name: 'Hiện đáp án' }).click();
+  await expect(presenter.getByTestId('wb-quiz-why-D')).toContainText('cực đại tại đó');
+  expect(await look(presenter)).toEqual({ spilling: [], marked: [] });
+  await presenter.getByRole('button', { name: 'Ẩn đáp án' }).click();
+  await expect(presenter.locator('.wb-s-quiz')).toHaveCSS('zoom', '1');
   expect(problems).toEqual([]);
 });
 

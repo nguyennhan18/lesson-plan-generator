@@ -128,6 +128,10 @@ test('ổ đầy tới mức không mở được kho: nói các Bài giảng đ
   disk.closed = true;
   await desk.actions.refreshLessons();
   assert.match(desk.session.notice.message, /^Không đọc được danh sách Bài giảng: bộ nhớ trình duyệt đã hết dung lượng\. Các Bài giảng đã lưu vẫn còn/);
+  assert.deepEqual([desk.session.lessons, desk.session.listFailed], [null, true], 'cột trái biết là đọc hỏng, không phải đang đọc');
+  disk.closed = false;
+  await desk.actions.refreshLessons();
+  assert.deepEqual([desk.session.lessons, desk.session.listFailed], [[], false]);
 });
 
 test('chuyển dự án bản 2 khi bộ nhớ đầy: báo chưa lưu chứ không báo đã chuyển; lưu được rồi mới báo', async () => {

@@ -7,12 +7,14 @@ import { cn } from './cn.js';
 /**
  * "Studio" sidebar — ported layout from the reference design, but data-driven:
  * no hardcoded sample history. `lessons` comes from the real saved list
- * (`listLessons`): `null` while it is still being read, `[]` when this browser
- * holds none. `legacyProjects` keeps the bản 2 -> bản 3 conversion entry (#58).
+ * (`listLessons`): `null` while it is still being read (or when reading it failed:
+ * `listFailed`), `[]` when this browser holds none. `legacyProjects` keeps the
+ * bản 2 -> bản 3 conversion entry (#58).
  * `onOpenSelfStudy` is the entry point of the self-study line (Soạn Dàn ý tự học, #66).
  */
 export function Sidebar({
   lessons,
+  listFailed = false,
   legacyCount = 0,
   legacyProjects = [],
   activeId,
@@ -69,7 +71,9 @@ export function Sidebar({
 
       <div className="flex-1 overflow-y-auto px-3 py-2">
         {lessons === null && (
-          <p className="px-2.5 py-2 text-sm text-studio-muted-foreground">Đang đọc các Bài giảng đã lưu…</p>
+          <p className="px-2.5 py-2 text-sm text-studio-muted-foreground">
+            {listFailed ? 'Chưa đọc được các Bài giảng đã lưu. Hãy tải lại trang để đọc lại.' : 'Đang đọc các Bài giảng đã lưu…'}
+          </p>
         )}
         {lessons?.length === 0 && (
           <p className="px-2.5 py-2 text-sm text-studio-muted-foreground">
