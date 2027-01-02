@@ -47,6 +47,31 @@ function readStoredSettings() {
   }
 }
 
+/** The words of an element, part by part; a part is named as in the form that edits it, the main wording has no name of its own. */
+const partsOf = ({ text, latex, question, items, headers, rows, options }) => new Map([
+  ['', latex || text || question],
+  ...(items || []).map((line, i) => [`Dòng ${i + 1}`, line]),
+  ...(headers || []).map((cell, c) => [`Tiêu đề cột ${c + 1}`, cell]),
+  ...(rows || []).flatMap((row, r) => row.map((cell, c) => [`Hàng ${r + 1}, cột ${c + 1}`, cell])),
+  ...(options || []).map(option => [`Phương án ${option.label}`, option.text]),
+  ['Đáp án đúng', (options || []).filter(option => option.correct).map(option => option.label).join(', ')],
+  ...(options || []).map(option => [`Giải thích ${option.label}`, option.why]),
+]);
+
+/**
+ * What applying a proposal of Trợ giảng AI would change on its slide, part by part (#45). Read against the slide as it stands now:
+ * the teacher can rewrite a formula on the canvas while the proposal is open.
+ */
+export function proposedChanges(slide, diffs) {
+  return slide.elements.flatMap(element => {
+    const { element_id, type } = element;
+    const now = partsOf(element), next = partsOf(Object.assign({}, element, ...diffs.filter(diff => diff.element_id === element_id).map(diff => diff.after)));
+    return [...new Set([...now.keys(), ...next.keys()])]
+      .map(part => ({ element_id, type, part, before: now.get(part) || '', after: next.get(part) || '' }))
+      .filter(({ before, after }) => before !== after);
+  });
+}
+
 export const emptyWorkbench = () => ({
   lesson: null,        // Bản soạn đang mở (Bài giảng bản 3 đã chuẩn hóa)
   lessons: null,       // Bài giảng đã lưu trên máy; null khi chưa đọc được lần nào
@@ -524,21 +549,16 @@ export function createWorkbenchActions({ getSession, setSession, download = down
     }));
   }
 
-  async function applyAssistantPatch(patchedSlide) {
+  /**
+   * Applies an accepted proposal by the rules of an edit by hand (#45), writing only the words it changes: what the teacher moved meanwhile stays.
+   * Returns true once the proposal has been dealt with; until then the panel keeps it.
+   */
+  async function applyAssistantPatch({ slide_id, diffs }) {
     if (holdUnsaved()) return false;
     const { lesson } = getSession();
-    if (!lesson?.deck || !patchedSlide?.slide_id) return false;
-    const slides = lesson.deck.slides.map(s => (s.slide_id === patchedSlide.slide_id ? { ...patchedSlide, edited: true } : s));
-    const { review_token, ...restDeck } = lesson.deck;
-    const updated = normalizeLesson({
-      ...lesson,
-      deck: {
-        ...restDeck,
-        revision: (lesson.deck.revision ?? 0) + 1,
-        slides,
-      },
-    });
-    await persist(updated);
+    if (!lesson?.deck) return false;
+    const updated = diffs.reduce((draft, { element_id, after }) => updateSlideElement(draft, slide_id, element_id, after), lesson);
+    if (updated !== lesson) await persist(updated);
     return true;
   }
 

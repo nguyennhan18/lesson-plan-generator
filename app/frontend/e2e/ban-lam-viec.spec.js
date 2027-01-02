@@ -811,11 +811,11 @@ test('chọn lại đáp án đúng của câu trắc nghiệm và sửa lời g
   expect(problems).toEqual([]);
 });
 
-for (const [marked, warning, reminder] of [
-  [[], 'Chưa chọn đáp án đúng.', 'Hãy xem lại lời giải thích C trước khi lưu.'],
-  [['A', 'C'], 'Đang ghi 2 đáp án đúng: A, C. Hãy chọn một.', 'Hãy xem lại lời giải thích A trước khi lưu.'],
+for (const [marked, warning, reminder, finding] of [
+  [[], 'Chưa chọn đáp án đúng.', 'Hãy xem lại lời giải thích C trước khi lưu.', 'Slide 3: câu trắc nghiệm chưa chọn đáp án đúng.'],
+  [['A', 'C'], 'Đang ghi 2 đáp án đúng: A, C. Hãy chọn một.', 'Hãy xem lại lời giải thích A trước khi lưu.', 'Slide 3: câu trắc nghiệm đang ghi 2 đáp án đúng (A, C).'],
 ]) {
-  test(`câu trắc nghiệm ghi ${marked.length} đáp án đúng: nói rõ, không chọn thay, và sửa chữ không đổi đáp án đã ghi`, async ({ page }) => {
+  test(`câu trắc nghiệm ghi ${marked.length} đáp án đúng: nói rõ ở ô sửa và ở «Kiểm tra bài», không chọn thay, và sửa chữ không đổi đáp án đã ghi`, async ({ page }) => {
     const problems = watch(page);
     await page.setViewportSize({ width: 1280, height: 720 }); // a small laptop, where the right column has to scroll
     const { key, field, save, select, answersShown, props } = await openQuestion(page, marked);
@@ -828,6 +828,13 @@ for (const [marked, warning, reminder] of [
     await expect.poll(scrolled).toBe(0);
     await expect(key.getByRole('status')).toHaveText(warning);
     await expect(key.getByRole('radio', { checked: true })).toHaveCount(0);
+
+    const unclear = page.getByRole('region', { name: 'Câu trắc nghiệm chưa rõ đáp án' });
+    const checkLesson = () => page.getByRole('banner').getByRole('button', { name: 'Kiểm tra bài' }).click();
+    await checkLesson();
+    await expect(unclear.getByRole('heading')).toHaveText('Câu trắc nghiệm chưa rõ đáp án (1)');
+    await expect(unclear.getByRole('listitem')).toHaveText(finding);
+    await page.keyboard.press('Escape');
 
     await field('Phương án D').fill('$x = 5$');
     await save();
@@ -842,9 +849,170 @@ for (const [marked, warning, reminder] of [
     await save();
     await expect(key.getByRole('status')).toBeEmpty();
     expect(await answersShown()).toEqual(['C']);
+    await page.keyboard.press('Escape');
+    await checkLesson();
+    await expect(unclear.getByRole('heading')).toHaveText('Câu trắc nghiệm chưa rõ đáp án (0)');
     expect(problems).toEqual([]);
   });
 }
+
+test('«Áp dụng» đề xuất của Trợ giảng AI theo cùng quy tắc sửa tay: bài chưa lưu được thì đề xuất còn chờ, phiếu của câu hỏi cũ bị bỏ, phần tử vừa kéo giữ nguyên chỗ (#45)', async ({ page }) => {
+  const problems = watch(page);
+  // As the server answers: what changes in each element, and the whole slide as it was when the teacher asked.
+  await page.route('**/api/v1/chat/workbench/assistant', route => {
+    const { slide } = route.request().postDataJSON(), [title, quiz] = slide.elements;
+    const before = { question: quiz.question, options: quiz.options }, after = { ...before, question: 'Hàm số $y = x^3 - 3x + 1$ đạt cực tiểu tại điểm nào?' };
+    return route.fulfill({ json: {
+      ai_response: 'Đã đổi câu hỏi.', slide_id: slide.slide_id,
+      diffs: [{ element_id: quiz.element_id, type: 'quiz', before, after }],
+      patched_slide: { ...slide, edited: true, elements: [title, { ...quiz, ...after }] },
+    } });
+  });
+  const { props, presenter } = await openQuestion(page, ['B']);
+  const present = () => page.getByRole('banner').getByRole('button', { name: 'Trình chiếu' }).click();
+  await present();
+  await presenter.getByRole('button', { name: 'Tăng phiếu B' }).click();
+  await expect(presenter.getByTestId('wb-quiz-count-B')).toHaveText('1');
+  await page.keyboard.press('Escape');
+
+  const canvas = page.getByTestId('wb-canvas'), proposal = props.getByTestId('wb-assistant-proposal'), ask = props.getByRole('button', { name: 'Gửi yêu cầu' });
+  await props.getByRole('tab', { name: 'Trợ giảng AI' }).click();
+  await props.getByLabel('Yêu cầu cho slide đang chọn').fill('Hỏi về điểm cực tiểu');
+  await ask.click();
+  await expect(proposal).toContainText('cực tiểu tại điểm nào');
+
+  // The teacher moves the title while reading the proposal, and that one save fails.
+  await page.evaluate(() => {
+    const { put } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.put = () => { IDBObjectStore.prototype.put = put; throw new DOMException('quota test', 'QuotaExceededError'); };
+  });
+  const title = canvas.locator('[data-element-id="e3-title"]'), leftOfTitle = () => title.evaluate(element => element.style.left);
+  const box = await title.boundingBox(), start = await leftOfTitle();
+  await page.mouse.move(box.x + 20, box.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 220, box.y + 10, { steps: 5 });
+  await page.mouse.up();
+  const moved = await leftOfTitle();
+  expect(moved).not.toBe(start);
+  await expect(page.getByRole('alert')).toContainText('Chưa lưu');
+  await proposal.getByRole('button', { name: 'Áp dụng' }).click();
+  await expect(page.getByRole('alert')).toContainText('Bản soạn đang mở chưa được lưu.');
+  await expect(proposal).toBeVisible();
+
+  await page.getByRole('alert').getByRole('button', { name: 'Lưu lại' }).click();
+  await expect(ask).toBeEnabled();
+  await proposal.getByRole('button', { name: 'Áp dụng' }).click();
+  await expect(canvas.locator('[data-element-id="e3-quiz"]')).toContainText('cực tiểu tại điểm nào');
+  await expect(proposal).toHaveCount(0);
+  expect(await leftOfTitle()).toBe(moved);
+  await present();
+  await expect(presenter.getByTestId('wb-quiz-count-B')).toHaveText('0');
+  expect(problems).toEqual([]);
+});
+
+test('đề xuất của Trợ giảng AI: chỉ nêu phần đổi, công thức hiện như trên slide, ghi rõ của slide nào và không theo sang bài khác (#45)', async ({ page }) => {
+  const problems = watch(page);
+  // As the server answers: on the question, another right option with a formula wider than the column; on the slide before it, another formula.
+  await page.route('**/api/v1/chat/workbench/assistant', route => {
+    const { slide } = route.request().postDataJSON(), element = slide.elements.at(-1);
+    const wide = '$x = \\frac{(2^3 - 3 \\cdot 2^2 + 2) + (3^3 - 3 \\cdot 3^2 + 2) + (4^3 - 3 \\cdot 4^2 + 2) + \\sqrt{16}}{4}$';
+    const [before, after] = element.type === 'quiz'
+      ? [element.options, element.options.map(option => ({ ...option, correct: option.label === 'C', text: option.label === 'C' ? wide : option.text }))].map(options => ({ question: element.question, options }))
+      : [{ latex: element.latex }, { latex: "f'(x) = 3(x^2 - 1)" }];
+    return route.fulfill({ json: {
+      ai_response: "Đã sửa theo yêu cầu, $f'(x)$ giữ nguyên.", slide_id: slide.slide_id,
+      diffs: [{ element_id: element.element_id, type: element.type, before, after }],
+      patched_slide: { ...slide, edited: true, elements: [...slide.elements.slice(0, -1), { ...element, ...after }] },
+    } });
+  });
+  const { props } = await openQuestion(page, ['B']);
+  const canvas = page.getByTestId('wb-canvas'), proposal = props.getByTestId('wb-assistant-proposal'), rows = proposal.getByRole('listitem');
+  const openSlide = n => page.getByRole('region', { name: 'Dải slide' }).getByRole('button', { name: `Slide ${n}` }).click();
+  const ask = async () => {
+    await props.getByLabel('Yêu cầu cho slide đang chọn').fill('Xem lại giúp tôi');
+    await props.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+  };
+  await props.getByRole('tab', { name: 'Trợ giảng AI' }).click();
+  await ask();
+  await expect(proposal.getByRole('heading')).toHaveText('Đề xuất cho Slide 3');
+  await expect(proposal.getByRole('paragraph').filter({ hasText: 'Phản hồi AI' }).locator('.katex')).toHaveCount(1);
+  await expect(rows).toHaveCount(2); // not the question and the other options, which stay as they are
+  await expect(rows.nth(0)).toContainText('Câu hỏi trắc nghiệm: Phương án C');
+  await expect(rows.nth(0).locator('.katex')).toHaveCount(2);
+  await expect(rows.nth(1)).toHaveText('Câu hỏi trắc nghiệm: Đáp án đúngTrướcBSauC');
+  expect(await proposal.evaluate(box => box.scrollWidth - box.clientWidth)).toBe(0);
+
+  // The proposal stays while another slide is open, and still says which slide it changes.
+  await openSlide(1);
+  await expect(proposal.getByRole('heading')).toHaveText('Đề xuất cho Slide 3');
+  await expect(proposal).toContainText('Bạn đang mở Slide 1; «Áp dụng» sẽ sửa Slide 3.');
+  const slide1 = await canvas.innerText();
+  await proposal.getByRole('button', { name: 'Áp dụng' }).click();
+  await expect(proposal).toHaveCount(0);
+  expect(await canvas.innerText()).toBe(slide1);
+  await openSlide(3);
+  await expect(canvas.locator('[data-quiz-option="C"] .katex .sqrt')).toBeVisible();
+
+  // Another lesson can hold slides with the same ids: a copy, or an older version of this file.
+  await openSlide(2);
+  await ask();
+  await expect(proposal.getByRole('heading')).toHaveText('Đề xuất cho Slide 2');
+  await expect(rows.locator('.katex')).toHaveCount(2); // the formula before and after, drawn as on the slide
+  await importLesson(page, { ...lessonFileWithSlides(), project_id: 'e2e-bai-khac', title: 'Bài giảng khác' });
+  await expect(page.getByRole('navigation', { name: 'Đường dẫn' })).toContainText('Bài giảng khác');
+  await expect(proposal).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
+test('«Kiểm tra bài» nói rõ đẳng thức nào sai, ở slide nào khi khóa nút Xác nhận chuyên môn, sửa xong thì nút mở (#49)', async ({ page }) => {
+  const problems = watch(page), file = lessonFileWithSlides();
+  file.deck.slides[1].elements[1].items[1] = 'Bước 2: $2 + 2 = 5$';
+  file.deck.slides[1].elements[2].latex = '\\frac{1}{2} = 0.6';
+  await openWorkbench(page);
+  await importLesson(page, file);
+  const dialog = page.getByRole('dialog', { name: 'Kiểm tra bài & Xác nhận chuyên môn' });
+  const errors = dialog.getByRole('region', { name: 'Lỗi phải sửa trước khi xác nhận' }), save = dialog.getByRole('button', { name: 'Lưu Xác nhận chuyên môn' });
+  const locked = dialog.getByText('Nút này còn khóa');
+  // The server proves the equalities in its own worker, so the report can take as long as a figure it computes.
+  const acknowledge = () => dialog.getByLabel('Tôi đã đối chiếu đề, điều kiện, lời giải, nguồn và tiến trình của phiên bản này').check({ timeout: SERVER_FIGURE_TIMEOUT });
+  const check = () => page.getByRole('banner').getByRole('button', { name: 'Kiểm tra bài' }).click();
+  await check();
+  await acknowledge();
+  await expect(errors.getByRole('heading')).toHaveText('Lỗi phải sửa trước khi xác nhận (2)');
+  await expect(errors.getByRole('listitem')).toHaveCount(2);
+  for (const line of await errors.getByRole('listitem').all()) {
+    await expect(line).toContainText('Slide 2: đẳng thức');
+    await expect(line.locator('.katex')).toHaveCount(1);
+  }
+  await expect(save).toBeDisabled();
+  await expect(locked).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  const props = page.getByRole('complementary', { name: 'Thuộc tính' }), canvas = page.getByTestId('wb-canvas');
+  await page.getByRole('region', { name: 'Dải slide' }).getByRole('button', { name: 'Slide 2' }).click();
+  for (const [element, field, value] of [
+    ['e2-steps', 'Các dòng (mỗi dòng một ý)', 'Bước 1: Tìm tập xác định\nBước 2: $2 + 2 = 4$\nBước 3: Vẽ đồ thị'],
+    ['e2-formula', 'Công thức LaTeX', '\\frac{1}{2} = 0.5'],
+  ]) {
+    await canvas.locator(`[data-element-id="${element}"]`).click();
+    await props.getByLabel(field).fill(value);
+    await props.getByRole('button', { name: 'Lưu nội dung phần tử' }).click();
+  }
+  // While the corrected lesson is being checked, the list of the version before it is gone.
+  let answer;
+  const held = new Promise(resolve => { answer = resolve; });
+  await page.route('**/api/v1/quality/workbench/check', async route => { await held; await route.continue(); });
+  await check();
+  await expect(dialog.getByText('Đang kiểm tra Bộ slide…')).toBeVisible();
+  await expect(errors).toHaveCount(0);
+  answer();
+  await acknowledge();
+  await expect(errors).toHaveCount(0);
+  await expect(locked).toHaveCount(0);
+  await save.click();
+  await expect(page.getByRole('banner').getByText('Đã xác nhận chuyên môn', { exact: true })).toBeVisible();
+  expect(problems).toEqual([]);
+});
 
 test('Kiểm tra bài, Xác nhận chuyên môn, nhắc trước khi chiếu, Trợ giảng AI, Kế hoạch bài dạy và Xuất PPTX (#44, #45, #49, #50)', async ({ page }) => {
   const problems = watch(page);

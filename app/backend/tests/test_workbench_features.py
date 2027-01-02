@@ -101,6 +101,49 @@ def test_quality_check_and_expert_confirmation_for_workbench_deck(api):
     assert stale["status"] == "needs_review"
 
 
+def test_quality_check_names_each_question_without_exactly_one_right_answer(api):
+    payload = _sample_lesson_payload()
+    payload["deck"]["slides"] = [
+        {"slide_id": f"q{n}", "item_id": "m3", "layout": "Câu hỏi trắc nghiệm", "elements": [{
+            "element_id": f"e{n}", "type": "quiz", "x": 100, "y": 200, "w": 1400, "h": 640, "question": "Hàm số đạt cực đại tại đâu?",
+            "options": [{"label": label, "text": f"$x = {i}$", "correct": label in marked, "why": "Lời giải thích"} for i, label in enumerate("ABCD")],
+        }]}
+        for n, marked in enumerate(["B", "", "AC"], 1)
+    ]
+    report = api.post("/api/v1/quality/workbench/check", json=payload).json()
+    unclear = [issue for issue in report["issues"] if issue.get("code") == "quiz_answer_unclear"]
+    assert [(issue["slide_id"], issue["severity"], issue["message"]) for issue in unclear] == [
+        ("q2", "warning", "Slide 2: câu trắc nghiệm chưa chọn đáp án đúng."),
+        ("q3", "warning", "Slide 3: câu trắc nghiệm đang ghi 2 đáp án đúng (A, C)."),
+    ]
+
+    # A warning, not a block: the teacher can still confirm this version, but only after going through every warning.
+    def approve(reviewed):
+        return api.post("/api/v1/quality/workbench/approve", json={
+            **payload, "acknowledged": True, "content_fingerprint": report["content_fingerprint"], "reviewed_issue_ids": [issue["issue_id"] for issue in reviewed],
+        }).status_code
+
+    warnings = [issue for issue in report["issues"] if issue["severity"] == "warning"]
+    assert approve([issue for issue in warnings if issue not in unclear]) == 409
+    assert approve(warnings) == 200
+
+
+def test_quality_check_says_which_equality_is_wrong_and_on_which_slide(api):
+    payload = _sample_lesson_payload()
+    payload["deck"]["slides"][0]["elements"][1]["latex"] = r"\frac{1}{2} = 0.6"
+    payload["deck"]["slides"][1]["elements"].append({
+        "element_id": "e6", "type": "steps", "x": 100, "y": 200, "w": 560, "h": 400, "items": ["Kiểm tra: $10 - 4 = 6$", "Vậy $2 + 2\n= 5$ nên $x^2 = 4$"],
+    })
+    report = api.post("/api/v1/quality/workbench/check", json=payload).json()
+    assert report["status"] == "blocked"
+    assert [(issue["slide_id"], issue["message"]) for issue in report["issues"] if issue["severity"] == "error"] == [
+        ("s1", r"Slide 1: đẳng thức $\frac{1}{2} = 0.6$ không đúng."),
+        ("s2", "Slide 2: đẳng thức $2 + 2 = 5$ không đúng."),
+    ]
+    refused = api.post("/api/v1/quality/workbench/approve", json={**payload, "acknowledged": True, "content_fingerprint": report["content_fingerprint"]})
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (409, "content_blocked")
+
+
 def test_pptx_export_from_workbench_canvas_omml_table_visuals_and_draft_stamp(api):
     payload = _sample_lesson_payload()
     # 1. Export without expert confirmation and with unconfirmed visual -> has Bản nháp stamp, no picture for unconfirmed graph

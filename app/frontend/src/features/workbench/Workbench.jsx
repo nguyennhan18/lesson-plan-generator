@@ -14,6 +14,7 @@ import SlideCanvas, { ELEMENT_TYPE_LABELS, findSlideVisual, quizOptions } from '
 import WorkbenchPresenter from './WorkbenchPresenter.jsx';
 import { AddVisualForm, VisualConfirmCard } from './WorkbenchVisuals.jsx';
 import WorkbenchProviderSettings from './WorkbenchProviderSettings.jsx';
+import { proposedChanges } from './workbenchActions.js';
 import AnalyticsScreen from '../analytics/AnalyticsScreen.jsx';
 import LessonPlanEditor from '../lesson-plan/LessonPlanEditor.jsx';
 import MathText from '../../shared/math/MathText';
@@ -652,7 +653,7 @@ function AddItem({ actions, onSelect, disabled }) {
   </form>;
 }
 
-function AssistantPanel({ activeSlide, actions, disabled }) {
+function AssistantPanel({ slides, activeSlide, actions, disabled }) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -677,9 +678,13 @@ function AssistantPanel({ activeSlide, actions, disabled }) {
     }
   };
 
+  // The slide that was asked about, which need not be the one now open.
+  const target = proposal && slides.find(slide => slide.slide_id === proposal.slide_id);
+  const numberOf = slide => slides.indexOf(slide) + 1;
+  const changes = target ? proposedChanges(target, proposal.diffs) : [];
+
   const handleApply = async () => {
-    if (!proposal?.patched_slide) return;
-    await actions.applyAssistantPatch(proposal.patched_slide);
+    if (!await actions.applyAssistantPatch(proposal)) return;
     setProposal(null);
     setMessage('');
   };
@@ -705,15 +710,26 @@ function AssistantPanel({ activeSlide, actions, disabled }) {
         </fieldset>
       </form>
       {error && <p role="alert" className="wb-error-text">{error}</p>}
-      {proposal && (
+      {target && (
         <div className="wb-assistant-proposal" data-testid="wb-assistant-proposal">
-          <p><strong>Phản hồi AI:</strong> {proposal.ai_response}</p>
-          {proposal.diffs?.length > 0 ? (
-            <ul className="wb-points">
-              {proposal.diffs.map(diff => (
-                <li key={diff.element_id}>
-                  <strong>{ELEMENT_TYPE_LABELS[diff.type] || diff.type}:</strong>{' '}
-                  <code>{JSON.stringify(diff.before)}</code> → <code>{JSON.stringify(diff.after)}</code>
+          <h4 className="wb-h3">Đề xuất cho Slide {numberOf(target)}</h4>
+          {target !== activeSlide && (
+            <p className="wb-review-mark">Bạn đang mở Slide {numberOf(activeSlide)}; «Áp dụng» sẽ sửa Slide {numberOf(target)}.</p>
+          )}
+          <p><strong>Phản hồi AI:</strong> <MathText text={proposal.ai_response} /></p>
+          {changes.length > 0 ? (
+            <ul className="wb-changes">
+              {changes.map(({ element_id, type, part, before, after }) => (
+                <li key={`${element_id}/${part}`}>
+                  <strong>{ELEMENT_TYPE_LABELS[type] || type}{part && `: ${part}`}</strong>
+                  <dl>
+                    {[['Trước', before], ['Sau', after]].map(([when, words]) => (
+                      <React.Fragment key={when}>
+                        <dt>{when}</dt>
+                        <dd>{words ? <MathText text={words} block={type === 'formula'} /> : '(không có)'}</dd>
+                      </React.Fragment>
+                    ))}
+                  </dl>
                 </li>
               ))}
             </ul>
@@ -1077,8 +1093,12 @@ export default function Workbench({ session, actions, onOpenSelfStudy }) {
     }
   };
 
+  const unclearQuestions = (qualityReport?.issues || []).filter(issue => issue.code === 'quiz_answer_unclear');
+  const blockingErrors = (qualityReport?.issues || []).filter(issue => issue.severity === 'error');
+
   const openQualityModal = async () => {
     setQualityOpen(true);
+    setQualityReport(null); // never show what was found in an earlier version as if it still stood
     setQualityAck(false);
     setQualityError('');
     qualityDialog.current?.showModal?.();
@@ -1293,6 +1313,14 @@ export default function Workbench({ session, actions, onOpenSelfStudy }) {
             {qualityError && <p role="alert" className="wb-error-text">{qualityError}</p>}
             {qualityReport && (
               <>
+                {blockingErrors.length > 0 && (
+                  <section aria-label="Lỗi phải sửa trước khi xác nhận">
+                    <h3 className="wb-label">Lỗi phải sửa trước khi xác nhận ({blockingErrors.length})</h3>
+                    <ul className="wb-points">
+                      {blockingErrors.map(issue => <li key={issue.issue_id}><MathText text={issue.message} /></li>)}
+                    </ul>
+                  </section>
+                )}
                 <section aria-label="Hình chưa xác nhận dữ kiện">
                   <h3 className="wb-label">Hình chưa xác nhận dữ kiện ({qualityReport.unconfirmed_visuals?.length || 0})</h3>
                   {qualityReport.unconfirmed_visuals?.length > 0 ? (
@@ -1302,6 +1330,17 @@ export default function Workbench({ session, actions, onOpenSelfStudy }) {
                       ))}
                     </ul>
                   ) : <p className="wb-meta">Không có hình chờ xác nhận.</p>}
+                </section>
+                <section aria-label="Câu trắc nghiệm chưa rõ đáp án">
+                  <h3 className="wb-label">Câu trắc nghiệm chưa rõ đáp án ({unclearQuestions.length})</h3>
+                  {unclearQuestions.length > 0 ? (
+                    <>
+                      <ul className="wb-points">
+                        {unclearQuestions.map(issue => <li key={issue.issue_id}>{issue.message}</li>)}
+                      </ul>
+                      <p className="wb-meta">Bấm vào câu hỏi trên slide để chọn đáp án đúng ở cột «Thuộc tính».</p>
+                    </>
+                  ) : <p className="wb-meta">Không có câu nào chưa rõ đáp án.</p>}
                 </section>
                 <section aria-label="Phần tử tràn chữ">
                   <h3 className="wb-label">Phần tử tràn chữ ({qualityReport.overflow_elements?.length || 0})</h3>
@@ -1349,6 +1388,9 @@ export default function Workbench({ session, actions, onOpenSelfStudy }) {
                       Đóng kiểm tra
                     </button>
                   </div>
+                  {blockingErrors.length > 0 && (
+                    <p className="wb-error-text">Nút này còn khóa vì có {blockingErrors.length} lỗi phải sửa, ghi ở đầu bảng. Sửa xong, bấm «Kiểm tra bài» lại.</p>
+                  )}
                 </form>
               </>
             )}
@@ -1569,7 +1611,7 @@ export default function Workbench({ session, actions, onOpenSelfStudy }) {
             )}
           </div>
           {rightTab === 'assistant' && activeSlide ? (
-            <AssistantPanel activeSlide={activeSlide} actions={actions} disabled={disabled} />
+            <AssistantPanel key={lesson.project_id} slides={slides} activeSlide={activeSlide} actions={actions} disabled={disabled} />
           ) : (
             <>
               {selectedElement ? (

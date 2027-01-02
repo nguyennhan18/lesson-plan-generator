@@ -984,6 +984,16 @@ button.wb-chip:hover { background: #f0f0f0; }
   border-radius: 6px;
   background: #fafafa;
 }
+/* Đề xuất của Trợ giảng AI: mỗi phần đổi là một cụm «Trước» trên, «Sau» dưới. Công thức dài xuống dòng sau dấu = để giáo viên thấy hết trước khi áp dụng. */
+.wb-assistant-proposal { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; overflow-wrap: anywhere; }
+.wb-assistant-proposal .wb-review-mark { white-space: normal; }
+.wb-changes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.wb-changes dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; align-items: baseline; margin-top: 4px; }
+.wb-changes dt, .wb-changes dt + dd:not(:last-child) { color: var(--pencil); }
+.wb-changes dd { overflow: auto hidden; }
+.wb-changes .katex-display { margin: 0; }
+.wb-changes .katex-display > .katex { text-align: left; white-space: normal; }
+.wb-changes .katex-display .katex-base { margin-block: 3px; }
 .wb-check-label {
   display: flex !important;
   align-items: flex-start;
