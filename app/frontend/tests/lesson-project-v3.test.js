@@ -620,6 +620,45 @@ test('bỏ phiếu trắc nghiệm lưu vào polls[slide_id] và tự xóa khi s
   assert.equal(editedQ.polls['s-quiz'], undefined);
 });
 
+test('chọn lại đáp án đúng hay sửa lời giải thích giữ số phiếu và hình đã xác nhận, chỉ Xác nhận chuyên môn phải làm lại; sửa chữ phương án thì mất cả ba', () => {
+  const file = lessonFile();
+  file.deck.review_token = 'token-chuyen-mon';
+  file.deck.slides.push({
+    slide_id: 's-quiz', item_id: 'm3', layout: 'Câu hỏi trắc nghiệm', // the Mục that holds the confirmed graph
+    elements: [{
+      element_id: 'el-q', type: 'quiz', x: 100, y: 200, w: 1400, h: 640, question: 'Cực đại tại đâu?',
+      options: ['A', 'B', 'C', 'D'].map((label, i) => ({ label, text: `$x = ${i - 2}$`, correct: label === 'A', why: 'Lời giải thích cũ' })),
+    }],
+  });
+  const lesson = updateSlidePoll(normalizeLesson(file), 's-quiz', { A: 3, B: 18, C: 2, D: 1 });
+  const edit = change => updateSlideElement(lesson, 's-quiz', 'el-q', { options: lesson.deck.slides.at(-1).elements[0].options.map(option => ({ ...option, ...change(option) })) });
+  const state = ({ polls, outline, deck }) => ({ votes: polls['s-quiz'], graph: outline.items[2].visuals[0].status, confirmed: deck.review_token, edited: deck.slides.at(-1).edited });
+
+  const votes = { A: 3, B: 18, C: 2, D: 1 };
+  assert.deepEqual(state(lesson), { votes, graph: 'confirmed', confirmed: 'token-chuyen-mon', edited: undefined });
+  for (const change of [option => ({ correct: option.label === 'B' }), () => ({ why: 'Lời giải thích mới' })]) {
+    assert.deepEqual(state(edit(change)), { votes, graph: 'confirmed', confirmed: undefined, edited: true });
+  }
+  assert.deepEqual(state(edit(option => ({ text: `${option.text}.` }))), { votes: undefined, graph: 'proposed', confirmed: undefined, edited: true });
+});
+
+test('sửa chữ, công thức, bảng hay câu hỏi trên slide đưa hình đã xác nhận của Mục về đề xuất; kéo thả thì không (#51)', () => {
+  for (const [type, content, change] of [
+    ['paragraph', { text: 'Cho hàm số bậc ba' }, { text: 'Cho hàm số bậc bốn' }],
+    ['steps', { items: ['Tính đạo hàm'] }, { items: ['Tính đạo hàm', 'Xét dấu'] }],
+    ['formula', { latex: 'y = x^3' }, { latex: 'y = x^4' }],
+    ['table', { headers: ['x', 'y'], rows: [['0', '1']] }, { headers: ['t', 'y'] }],
+    ['table', { headers: ['x', 'y'], rows: [['0', '1']] }, { rows: [['0', '2']] }],
+    ['quiz', { question: 'Cực đại tại đâu?', options: [] }, { question: 'Cực tiểu tại đâu?' }],
+  ]) {
+    const file = lessonFile();
+    file.deck.slides.push({ slide_id: 's-sua', item_id: 'm3', layout: 'Nội dung', elements: [{ element_id: 'e-sua', type, x: 100, y: 200, w: 1400, h: 640, ...content }] });
+    const graph = changes => updateSlideElement(normalizeLesson(file), 's-sua', 'e-sua', changes).outline.items[2].visuals[0];
+    assert.equal(graph({ x: 120, h: 600 }).status, 'confirmed', type);
+    assert.deepEqual([graph(change).status, graph(change).requirement_token], ['proposed', undefined], `${type} ${Object.keys(change)}`);
+  }
+});
+
 test('thêm và xóa phần tử trên canvas tăng revision, xóa review_token và đánh dấu slide đã sửa tay (#48)', () => {
   const base = normalizeLesson({
     ...newFile(),

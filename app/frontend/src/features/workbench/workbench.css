@@ -337,6 +337,10 @@ button.wb-chip:hover { background: #f0f0f0; }
 .wb-form button { justify-self: start; }
 .wb-form [role="alert"] { color: #9d2626; overflow-wrap: anywhere; scroll-margin: 1.25rem; }
 .wb-form-row { display: flex; gap: .45rem; align-items: center; flex-wrap: wrap; }
+/* Đáp án đúng của câu trắc nghiệm: các chữ cái một hàng, lời nhắc ở hàng dưới. */
+.wb-form .wb-answer-key { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; }
+.wb-answer-key legend { margin-bottom: .25rem; font-weight: 600; font-size: .85rem; }
+.wb-answer-key .wb-review-mark { flex-basis: 100%; margin: 0; white-space: normal; }
 /* Bấm Lưu mà còn ô thiếu, trình duyệt cuộn tới ô đó: chừa chỗ để thấy cả tên dòng ở trên và lời nhắc ở dưới. */
 .wb-form-row > :invalid { scroll-margin-block: 12rem 8rem; }
 .wb-dialog {
@@ -986,7 +990,7 @@ button.wb-chip:hover { background: #f0f0f0; }
   gap: 8px !important;
   cursor: pointer;
 }
-.wb-check-label input[type='checkbox'] {
+.wb-check-label input:is([type='checkbox'], [type='radio']) {
   width: 16px;
   height: 16px;
   margin-top: 2px;

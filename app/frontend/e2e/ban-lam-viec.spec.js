@@ -746,6 +746,106 @@ test('sửa phần tử trên canvas, từ chối ảnh hỏng, bỏ phiếu tr�
   expect(problems).toEqual([]);
 });
 
+/** The open Bài giảng with one Câu hỏi trắc nghiệm on its third slide, whose options marked right are `marked`; the question is selected. */
+async function openQuestion(page, marked) {
+  const file = lessonFileWithSlides();
+  for (const option of file.deck.slides[2].elements[1].options) option.correct = marked.includes(option.label);
+  await openWorkbench(page);
+  await importLesson(page, file);
+  const props = page.getByRole('complementary', { name: 'Thuộc tính' }), presenter = page.getByRole('region', { name: 'Màn trình chiếu' });
+  const question = {
+    key: props.getByRole('group', { name: 'Đáp án đúng' }),
+    field: name => props.getByRole('textbox', { name, exact: true }),
+    save: () => props.getByRole('button', { name: 'Lưu nội dung phần tử' }).click(),
+    select: async () => {
+      await page.getByRole('region', { name: 'Dải slide' }).getByRole('button', { name: 'Slide 3' }).click();
+      await page.getByTestId('wb-canvas').locator('[data-element-id="e3-quiz"]').click();
+    },
+    /** Presents the slide, shows the answer and returns the options that light up. */
+    answersShown: async () => {
+      await page.getByRole('banner').getByRole('button', { name: 'Trình chiếu' }).click();
+      await presenter.getByRole('button', { name: 'Hiện đáp án' }).click();
+      await expect(presenter.getByTestId('wb-quiz-why-D')).toBeVisible();
+      return presenter.locator('[data-quiz-option].is-correct').evaluateAll(options => options.map(option => option.dataset.quizOption));
+    },
+  };
+  await question.select();
+  return { ...question, props, presenter };
+}
+
+test('chọn lại đáp án đúng của câu trắc nghiệm và sửa lời giải thích: «Hiện đáp án» theo lựa chọn mới, phiếu đã bỏ còn nguyên', async ({ page }) => {
+  const problems = watch(page);
+  const { key, field, save, select, answersShown, props, presenter } = await openQuestion(page, ['A']); // the AI marked the wrong option
+  expect(await answersShown()).toEqual(['A']);
+  for (const label of ['A', 'B', 'B']) await presenter.getByRole('button', { name: `Tăng phiếu ${label}` }).click();
+  await page.keyboard.press('Escape');
+
+  await select();
+  await expect(key.getByRole('radio', { name: 'A' })).toBeChecked();
+  await expect(field('Giải thích B')).toHaveValue('Đổi dấu từ + sang -');
+  await key.getByRole('radio', { name: 'B' }).check();
+  await expect(props.getByRole('status')).toHaveText('Hãy xem lại lời giải thích A, B trước khi lưu.'); // «Hiện đáp án» shows both
+  await field('Giải thích A').fill('Nhầm với điểm cực tiểu');
+  await field('Giải thích B').fill('Đạo hàm đổi dấu từ dương sang âm tại $x = -1$');
+  await save();
+  await expect(props.getByRole('status')).toBeEmpty();
+
+  // An explanation left blank would make the server refuse the whole Bộ slide, so it is not saved.
+  await field('Phương án D').fill('$x = 5$');
+  await field('Giải thích D').fill('  ');
+  await save();
+  await expect(field('Giải thích D')).toBeFocused();
+  await expect(page.getByTestId('wb-canvas').locator('[data-quiz-option="D"]')).not.toContainText('5');
+
+  await page.reload();
+  await page.getByRole('complementary', { name: 'Bài giảng đã lưu' }).getByRole('button', { name: /Khảo sát hàm số bậc ba/ }).click();
+  await select();
+  await expect(key.getByRole('radio', { name: 'B' })).toBeChecked();
+  expect(await answersShown()).toEqual(['B']);
+  await expect(presenter.getByTestId('wb-quiz-why-A')).toContainText('Nhầm với điểm cực tiểu');
+  await expect(presenter.getByTestId('wb-quiz-why-B')).toContainText('Đạo hàm đổi dấu từ dương sang âm');
+  await expect(presenter.getByTestId('wb-quiz-count-B')).toHaveText('2');
+  await page.keyboard.press('Escape');
+  await page.getByRole('banner').getByRole('button', { name: 'Kiểm tra bài' }).click();
+  await expect(page.getByRole('dialog', { name: 'Kiểm tra bài & Xác nhận chuyên môn' })).toContainText('Slide 3 (Câu hỏi trắc nghiệm)');
+  expect(problems).toEqual([]);
+});
+
+for (const [marked, warning, reminder] of [
+  [[], 'Chưa chọn đáp án đúng.', 'Hãy xem lại lời giải thích C trước khi lưu.'],
+  [['A', 'C'], 'Đang ghi 2 đáp án đúng: A, C. Hãy chọn một.', 'Hãy xem lại lời giải thích A trước khi lưu.'],
+]) {
+  test(`câu trắc nghiệm ghi ${marked.length} đáp án đúng: nói rõ, không chọn thay, và sửa chữ không đổi đáp án đã ghi`, async ({ page }) => {
+    const problems = watch(page);
+    await page.setViewportSize({ width: 1280, height: 720 }); // a small laptop, where the right column has to scroll
+    const { key, field, save, select, answersShown, props } = await openQuestion(page, marked);
+    // The column was scrolled down for another element: the question still opens at its top, where it says what is wrong with its answer.
+    const canvas = page.getByTestId('wb-canvas'), scrolled = () => props.evaluate(column => column.scrollTop);
+    await canvas.locator('[data-element-id="e3-title"]').click();
+    await props.getByRole('button', { name: 'Thêm Mục' }).scrollIntoViewIfNeeded();
+    expect(await scrolled()).toBeGreaterThan(0);
+    await canvas.locator('[data-element-id="e3-quiz"]').click();
+    await expect.poll(scrolled).toBe(0);
+    await expect(key.getByRole('status')).toHaveText(warning);
+    await expect(key.getByRole('radio', { checked: true })).toHaveCount(0);
+
+    await field('Phương án D').fill('$x = 5$');
+    await save();
+    await expect(canvas.locator('[data-quiz-option="D"]')).toContainText('5');
+    await expect(key.getByRole('status')).toHaveText(warning);
+    expect(await answersShown()).toEqual(marked);
+    await page.keyboard.press('Escape');
+
+    await select();
+    await key.getByRole('radio', { name: 'C' }).check();
+    await expect(key.getByRole('status')).toHaveText(reminder);
+    await save();
+    await expect(key.getByRole('status')).toBeEmpty();
+    expect(await answersShown()).toEqual(['C']);
+    expect(problems).toEqual([]);
+  });
+}
+
 test('Kiểm tra bài, Xác nhận chuyên môn, nhắc trước khi chiếu, Trợ giảng AI, Kế hoạch bài dạy và Xuất PPTX (#44, #45, #49, #50)', async ({ page }) => {
   const problems = watch(page);
   await openWorkbench(page);
