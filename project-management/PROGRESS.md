@@ -105,7 +105,6 @@
 ## In Progress (Đang làm dở)
 
 - Theo dõi & đánh giá thực nghiệm các chỉ số Langfuse (`Scores`, token usage, tỉ lệ kích hoạt `repair_reviewer`) trên `main` (`llm/tracing.py`).
-- Ngày 2027-01-02 có hai PR chờ gộp: [#119](https://github.com/nguyennhan18/lesson-plan-generator/pull/119) (prompt Kế hoạch bài dạy khớp với hai cổng kiểm, `fix/khbd-cong-5512`) và [#120](https://github.com/nguyennhan18/lesson-plan-generator/pull/120) (chọn lại đáp án đúng và sửa lời giải thích của câu trắc nghiệm, `feature/chon-lai-dap-an`). Trạng thái mới nhất xem bằng `gh pr list`.
 
 ## Next Steps (Việc tiếp theo)
 
