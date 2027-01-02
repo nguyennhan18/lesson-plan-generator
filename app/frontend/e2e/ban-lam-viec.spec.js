@@ -227,6 +227,36 @@ test('Bàn làm việc là giao diện mặc định duy nhất và tự động
   expect(problems).toEqual([]);
 });
 
+test('thanh trên: từ 1024 px trở lên không nhãn hay nút nào che nhau hoặc ra ngoài cửa sổ, «Bài giảng» nằm trên một dòng, tên bài dài rút ngắn trước khi nút phải xuống hàng', async ({ page }) => {
+  const problemsOnBar = () => page.getByRole('banner').evaluate(bar => {
+    const shown = [...bar.querySelectorAll('button, .wb-tag, .wb-crumb-title')].map(element => ({ name: element.textContent.trim(), box: element.getBoundingClientRect() }));
+    const clash = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+    return [
+      ...shown.filter(({ box }) => box.left < 0 || box.right > window.innerWidth).map(({ name }) => `${name}: ra ngoài cửa sổ`),
+      ...shown.flatMap((a, i) => shown.slice(i + 1).filter(b => clash(a.box, b.box)).map(b => `${a.name} và ${b.name}: che nhau`)),
+      ...shown.filter(({ name, box }) => name === 'Bài giảng' && box.height > 30).map(() => 'Bài giảng: gãy thành hai dòng'),
+      ...shown.filter(({ name, box }) => name.startsWith('Khảo sát') && box.width < 40).map(() => 'Tên bài: không đọc được'),
+    ];
+  });
+  const lesson = lessonFile();
+  lesson.outline.items.length = 1;
+  lesson.deck = { revision: 1, slides: [{ slide_id: 's1', item_id: 'm1', layout: 'Mở đầu', elements: [{ element_id: 'e1', type: 'title', x: 120, y: 280, w: 1360, h: 220, text: 'Khảo sát hàm số bậc ba' }] }] };
+  await openWorkbench(page);
+  for (const [project_id, oneRowFrom, more] of [
+    ['e2e-thanh-nhap', 1280, { title: 'Khảo sát sự biến thiên và vẽ đồ thị của hàm số bậc ba $y = x^3 - 3x + 1$, hàm số phân thức và ứng dụng vào bài toán thực tế' }],
+    ['e2e-thanh-xac-nhan', 1440, { deck: { ...lesson.deck, review_token: 'e2e' }, plan: { lesson_title: 'Khảo sát', needs_review: true } }],
+  ]) {
+    await importLesson(page, { ...lesson, project_id, ...more });
+    await expect(page.getByRole('banner').getByRole('button', { name: 'Trình chiếu' })).toBeVisible();
+    await expect(page.getByRole('banner').getByText(more.plan ? 'Đã xác nhận chuyên môn' : 'Bản nháp', { exact: true })).toBeVisible();
+    for (const width of [1024, 1100, 1180, 1280, 1366, 1440]) {
+      await page.setViewportSize({ width, height: 768 });
+      expect(await problemsOnBar(), `${project_id} ở ${width} px`).toEqual([]);
+      if (width >= oneRowFrom) expect((await page.getByRole('banner').boundingBox()).height, `${project_id} ở ${width} px: một hàng`).toBeLessThan(60);
+    }
+  }
+});
+
 test('màn soạn đủ ba cột ở độ rộng 1280 px, chữ dùng font đóng gói, hiệu ứng tắt khi giảm chuyển động', async ({ page }) => {
   const problems = watch(page), fonts = [];
   page.on('response', response => { if (/\.woff$/.test(new URL(response.url()).pathname)) fonts.push(new URL(response.url()).pathname); });
