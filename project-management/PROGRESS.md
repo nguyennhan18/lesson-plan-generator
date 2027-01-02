@@ -104,7 +104,7 @@
 
 ## In Progress (Đang làm dở)
 
-- Theo dõi & đánh giá thực nghiệm các chỉ số Langfuse (`Scores`, token usage, tỉ lệ kích hoạt `repair_reviewer`) trên `feature/ban-lam-viec`.
+- Theo dõi & đánh giá thực nghiệm các chỉ số Langfuse (`Scores`, token usage, tỉ lệ kích hoạt `repair_reviewer`) trên `main` (`llm/tracing.py`).
 
 ## Next Steps (Việc tiếp theo)
 
