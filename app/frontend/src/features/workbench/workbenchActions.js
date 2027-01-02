@@ -19,11 +19,13 @@ import {
   replaceItemSlides,
 } from '../../shared/storage/lessonProject.js';
 import { LEGACY_SCHEMA_VERSION, LESSON_SCHEMA_VERSION, UNSUPPORTED_VERSION, loadProject } from '../../shared/storage/projectStore.js';
+import { isStorageFull } from '../../shared/storage/storageFull.js';
 
 /**
  * Bàn làm việc: open, import, save and export a Bài giảng bản 3.
- * The session is App state (getSession/setSession); these actions never drop the Bản soạn. When a save
- * fails, the lesson stays open and marked unsaved, and nothing replaces it until it is saved.
+ * The session is App state (getSession/setSession); these actions never drop the Bản soạn on their own. When a
+ * save fails, the lesson stays open and marked unsaved, and nothing replaces it until it is saved or the teacher
+ * chooses to drop it.
  */
 export const CLASS_LEVEL_LABELS = { basic: 'Cơ bản', standard: 'Trung bình', advanced: 'Khá' };
 export const LEVEL_CODE_BY_LABEL = Object.fromEntries(
@@ -51,15 +53,27 @@ export const emptyWorkbench = () => ({
   legacyCount: 0,      // số dự án bản 2 trên máy
   legacyProjects: [],  // danh sách dự án bản 2 có thể chuyển sang bản 3 (#58)
   saveState: 'saved',  // 'saved' | 'saving' | 'unsaved' (lần lưu gần nhất thất bại)
-  notice: null,        // { kind: 'error' | 'save-failed', message } | { kind: 'conflict', message, lesson }
+  notice: null,        // { kind: 'info' | 'error' | 'save-failed' | 'save-conflict' | 'unsaved-hold', message } | { kind: 'conflict', message, lesson }
   settings: readStoredSettings(),
   preferredLevel: 'standard',
   analyticsData: null,
 });
 
+const STORAGE_FULL = 'bộ nhớ trình duyệt đã hết dung lượng';
+
 function storageProblem(error) {
-  if (error?.name === 'QuotaExceededError') return 'bộ nhớ trình duyệt đã hết dung lượng';
-  return error?.message || String(error);
+  return isStorageFull(error) ? STORAGE_FULL : error?.message || String(error);
+}
+
+/** Why the Bản soạn is not stored and what the teacher can do about it; `kind` picks the buttons beside it. */
+function saveRefusal(error) {
+  if (error?.code === 'conflict') {
+    return { kind: 'save-conflict', message: 'Chưa lưu: Bài giảng này đã được sửa ở tab khác. Bản soạn ở tab này vẫn đang mở; hãy chọn bản cần giữ. Muốn giữ cả hai thì xuất tệp JSON trước.' };
+  }
+  if (isStorageFull(error)) {
+    return { kind: 'save-failed', message: `Chưa lưu: ${STORAGE_FULL}. Bản soạn vẫn đang mở: hãy giữ tab này, giải phóng dung lượng ổ đĩa của máy rồi bấm "Lưu lại", hoặc xuất tệp JSON dự phòng. Đừng xóa dữ liệu duyệt web, vì các Bài giảng đã lưu nằm trong đó.` };
+  }
+  return { kind: 'save-failed', message: `Chưa lưu: ${storageProblem(error).replace(/[.\s]+$/, '')}. Bản soạn vẫn đang mở; hãy bấm "Lưu lại" hoặc xuất tệp JSON dự phòng.` };
 }
 
 /** The title without accents, signs or formula marks, so the file name is valid on every machine. */
@@ -86,7 +100,8 @@ function downloadFile(fileName, text) {
   URL.revokeObjectURL(url);
 }
 
-const UNSAVED_HOLD = 'Bản soạn đang mở chưa được lưu. Hãy bấm "Lưu lại" hoặc xuất tệp JSON dự phòng trước khi mở bài khác.';
+const UNSAVED_HOLD = 'Bản soạn đang mở chưa được lưu. Hãy bấm "Lưu lại"; nếu vẫn chưa lưu được thì xuất tệp JSON dự phòng rồi chọn "Bỏ bản đang mở".';
+const CONFLICT_HOLD = 'Bản soạn đang mở chưa được lưu vì Bài giảng này đã được sửa ở tab khác. Hãy chọn bản cần giữ trước khi mở bài khác; muốn giữ cả hai thì xuất tệp JSON trước.';
 const SAVING_HOLD = 'Bản soạn đang được lưu. Hãy thử lại sau giây lát.';
 
 export function createWorkbenchActions({ getSession, setSession, download = downloadFile }) {
@@ -99,43 +114,64 @@ export function createWorkbenchActions({ getSession, setSession, download = down
   };
   const patch = changes => setSession(previous => ({ ...previous, ...changes }));
   const report = (kind, message) => patch({ notice: { kind, message } });
-  const holdUnsaved = () => {
+  let refusal = null;   // why the last save failed (saveRefusal), while the Bản soạn is unsaved
+  let held = null;      // what the teacher asked for when the unsaved Bản soạn stopped it; it goes on if they drop that Bản soạn
+  let afterSave = null; // what a conversion has to tell: told once its Bài giảng is stored, not before
+  let newest = null;    // the last Bài giảng handed to the store
+  let writing = Promise.resolve(); // saves run one after another: a second one on top of the first would look like a change made in another tab
+  const holdUnsaved = (next = null) => {
     const { saveState } = getSession();
     if (saveState === 'saved') return false;
-    if (saveState === 'saving') report('error', SAVING_HOLD);
-    else report('save-failed', UNSAVED_HOLD);
+    if (saveState === 'saving') { report('error', SAVING_HOLD); return true; }
+    held = next;
+    if (refusal?.kind === 'save-conflict') report('save-conflict', CONFLICT_HOLD);
+    else report('unsaved-hold', UNSAVED_HOLD);
     return true;
+  };
+  /** Runs the action, or keeps it for dropDraft() while the open Bản soạn is unsaved. */
+  const guarded = action => async (...args) => {
+    if (!holdUnsaved(() => action(...args))) await action(...args);
   };
 
   async function refreshLessons() {
     try {
       patch(await listLessons());
     } catch (error) {
-      report('error', `Không đọc được danh sách Bài giảng: ${storageProblem(error)}`);
+      report('error', `Không đọc được danh sách Bài giảng: ${storageProblem(error)}${isStorageFull(error) ? '. Các Bài giảng đã lưu vẫn còn; hãy giải phóng dung lượng ổ đĩa của máy rồi tải lại trang.' : ''}`);
     }
   }
 
   async function persist(lesson, introducedId = null) {
+    newest = lesson;
     patch({ lesson, introducedId, saveState: 'saving', notice: null });
-    try {
-      await saveLesson(lesson);
-    } catch (error) {
-      patch({ saveState: 'unsaved' });
-      report('save-failed', `Chưa lưu: ${storageProblem(error)}. Bản soạn vẫn đang mở; hãy bấm "Lưu lại" hoặc xuất tệp JSON dự phòng.`);
-      return;
-    }
-    patch({ saveState: 'saved' });
+    const turn = writing.then(async () => {
+      if (newest === lesson) await saveLesson(lesson); // one that waited behind a newer state of the same lesson has nothing left to add
+    });
+    writing = turn.catch(() => {});
+    let failure = null;
+    try { await turn; } catch (error) { failure = error; }
+    if (newest !== lesson) return; // the newer save speaks for both
+    refusal = failure && saveRefusal(failure);
+    patch({ saveState: refusal ? 'unsaved' : 'saved', ...(refusal && { notice: refusal }) });
+    if (refusal) return;
+    held = null;
     await refreshLessons();
+    if (afterSave) { report('info', afterSave); afterSave = null; }
   }
 
   async function openLesson(projectId) {
-    if (holdUnsaved()) return;
     try {
       const record = await loadProject(projectId);
       if (record && record.schema_version === LEGACY_SCHEMA_VERSION) {
         const converted = convertLegacyProjectToV3(record);
+        // Converted before: that Bài giảng is the one the teacher has been editing since, and converting again would write over it.
+        if ((await storedCopy(converted.lesson)).version === LESSON_SCHEMA_VERSION) {
+          patch({ lesson: await loadLesson(converted.lesson.project_id), introducedId: null });
+          report('info', 'Dự án bản 2 này đã được chuyển từ trước. Đang mở Bài giảng bản 3 của nó, giữ nguyên những gì bạn đã sửa.');
+          return;
+        }
+        afterSave = converted.noticeMessage;
         await persist(converted.lesson);
-        report('info', converted.noticeMessage);
         return;
       }
       patch({ lesson: await loadLesson(projectId), introducedId: null, notice: null });
@@ -145,14 +181,12 @@ export function createWorkbenchActions({ getSession, setSession, download = down
   }
 
   async function closeLesson() {
-    if (holdUnsaved()) return;
     patch({ lesson: null, introducedId: null, notice: null });
     await refreshLessons();
   }
 
   /** `source` is the File the teacher picked, or its text. */
   async function importFile(source) {
-    if (holdUnsaved()) return;
     let text, incoming, stored, migrationNotice = null;
     try {
       text = typeof source === 'string' ? source : await source.text();
@@ -192,10 +226,8 @@ export function createWorkbenchActions({ getSession, setSession, download = down
         message: `Trên máy đã có Bài giảng «${stored.title}» cùng mã với tệp vừa nhập nhưng nội dung khác. Thay bản trên máy bằng bản trong tệp?` } });
       return;
     }
+    afterSave = migrationNotice;
     await persist(incoming);
-    if (migrationNotice) {
-      report('info', migrationNotice);
-    }
   }
 
   const pendingImport = () => {
@@ -211,12 +243,43 @@ export function createWorkbenchActions({ getSession, setSession, download = down
   async function keepStored() {
     const incoming = pendingImport();
     patch({ notice: null });
-    if (incoming) await openLesson(incoming.project_id);
+    if (incoming) await guarded(openLesson)(incoming.project_id);
   }
 
   async function retrySave() {
     const { lesson } = getSession();
     if (lesson) await persist(lesson);
+  }
+
+  /** The teacher lets the unsaved Bản soạn go: the lesson or file they asked for opens, otherwise the list. */
+  async function dropDraft() {
+    if (getSession().saveState !== 'unsaved') return;
+    const next = held;
+    held = refusal = afterSave = null;
+    patch({ lesson: null, introducedId: null, saveState: 'saved', notice: null });
+    if (next) await next(); else await refreshLessons();
+  }
+
+  /** Another tab changed this Bài giảng: keep the Bản soạn of this tab in its place. */
+  async function overwriteStored() {
+    const { lesson, saveState } = getSession();
+    if (!lesson || saveState !== 'unsaved') return;
+    try { await loadProject(lesson.project_id); } catch { /* unreadable storage: the save below says why */ } // from here the stored copy counts as seen
+    await persist(lesson);
+  }
+
+  /** Another tab changed this Bài giảng: take what it stored. The Bản soạn goes only after that copy has been read. */
+  async function takeStored() {
+    const { lesson, saveState } = getSession();
+    if (!lesson || saveState !== 'unsaved') return;
+    let stored;
+    try { stored = await loadLesson(lesson.project_id); } catch (error) {
+      report('save-conflict', `Chưa lấy được bản đã lưu: ${storageProblem(error).replace(/[.\s]+$/, '')}. Bản soạn ở tab này vẫn đang mở.`);
+      return;
+    }
+    held = refusal = afterSave = null;
+    patch({ lesson: stored, introducedId: null, saveState: 'saved', notice: null });
+    await refreshLessons();
   }
 
   function exportLesson() {
@@ -643,8 +706,9 @@ export function createWorkbenchActions({ getSession, setSession, download = down
   return {
     refreshLessons, exportLesson, dismissNotice, updateSettings, setAnalyticsResult, applyClassLevel,
     checkDeckQuality, askAssistant, exportPptx, exportDocx, exportZip, updatePoll,
-    openLesson: exclusive(openLesson), closeLesson: exclusive(closeLesson), importFile: exclusive(importFile),
+    openLesson: exclusive(guarded(openLesson)), closeLesson: exclusive(guarded(closeLesson)), importFile: exclusive(guarded(importFile)),
     replaceStored: exclusive(replaceStored), keepStored: exclusive(keepStored), retrySave: exclusive(retrySave),
+    dropDraft: exclusive(dropDraft), overwriteStored: exclusive(overwriteStored), takeStored: exclusive(takeStored),
     generateLesson: exclusive(generateLesson), buildSlides: exclusive(buildSlides),
     regenerateItemSlides: exclusive(regenerateItemSlides), changeElement: exclusive(changeElement),
     addElement: exclusive(addElement), removeElement: exclusive(removeElement),
