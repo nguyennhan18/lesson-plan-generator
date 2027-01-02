@@ -10,7 +10,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import OutlineRequest from './OutlineRequest.jsx';
 import WorkbenchHome from './WorkbenchHome.jsx';
-import SlideCanvas, { ELEMENT_TYPE_LABELS, findSlideVisual } from './SlideCanvas.jsx';
+import SlideCanvas, { ELEMENT_TYPE_LABELS, findSlideVisual, quizOptions } from './SlideCanvas.jsx';
 import WorkbenchPresenter from './WorkbenchPresenter.jsx';
 import { AddVisualForm, VisualConfirmCard } from './WorkbenchVisuals.jsx';
 import WorkbenchProviderSettings from './WorkbenchProviderSettings.jsx';
@@ -321,6 +321,49 @@ function SlideProperties({ lesson, slide, actions, disabled, showDetails = false
  */
 const contentOf = ({ text, items, latex, headers, rows, question, options }) => JSON.stringify([text, items, latex, headers, rows, question, options]);
 
+/**
+ * The fields of a Câu hỏi trắc nghiệm: its words, which option is right, and the explanation «Hiện đáp án» shows under each option.
+ * An answer is preselected only when the question marks exactly one; the app never picks one for the teacher.
+ */
+function QuizFields({ element }) {
+  const options = quizOptions(element), lettersOf = test => options.filter(test).map(option => option.label).join(', ');
+  const marked = options.filter(option => option.correct).length;
+  const [answer, setAnswer] = useState(marked === 1 ? options.findIndex(option => option.correct) : null);
+  const changed = lettersOf((option, i) => option.correct !== (i === answer));
+  let note = changed && `Hãy xem lại lời giải thích ${changed} trước khi lưu.`;
+  if (answer === null) note = marked ? `Đang ghi ${marked} đáp án đúng: ${lettersOf(option => option.correct)}. Hãy chọn một.` : 'Chưa chọn đáp án đúng.';
+  return (
+    <>
+      <label>Câu hỏi trắc nghiệm
+        <textarea name="question" rows={2} defaultValue={element.question || ''} required />
+      </label>
+      <fieldset className="wb-answer-key">
+        <legend>Đáp án đúng</legend>
+        {options.map(({ label }, i) => (
+          <label key={i} className="wb-check-label">
+            <input type="radio" name="answer" value={i} checked={answer === i} onChange={() => setAnswer(i)} />
+            {label}
+          </label>
+        ))}
+        <p role="status" className="wb-review-mark">{note}</p>
+      </fieldset>
+      {options.map(({ label, text, why }, i) => (
+        <React.Fragment key={i}>
+          <label>Phương án {label}
+            <input name={`text_${i}`} defaultValue={text || ''} required />
+          </label>
+          <label>Giải thích {label}
+            <textarea name={`why_${i}`} rows={2} defaultValue={why} required />
+          </label>
+        </React.Fragment>
+      ))}
+    </>
+  );
+}
+
+/** The panel of another element starts at its top, wherever the last one was scrolled to: that is where a question says it has no answer yet. */
+const startAtTop = panel => panel?.closest('.wb-right').scrollTo(0, 0);
+
 function ElementProperties({ lesson, slide, element, actions, onOpenMathModal, disabled }) {
   const fit = measureElementTextFit(element);
   const isOverflow = Boolean(element.overflow || fit.overflow);
@@ -332,6 +375,12 @@ function ElementProperties({ lesson, slide, element, actions, onOpenMathModal, d
 
   const saveElementContent = event => {
     event.preventDefault();
+    const blank = [...event.currentTarget.elements].find(field => field.required && !field.value.trim()); // spaces alone pass the browser's own check
+    if (blank) {
+      blank.value = '';
+      blank.reportValidity();
+      return;
+    }
     const fd = new FormData(event.currentTarget);
     if (element.type === 'title' || element.type === 'paragraph' || element.type === 'caption') {
       actions.changeElement(slide.slide_id, element.element_id, { text: String(fd.get('text') || '').trim() });
@@ -349,17 +398,21 @@ function ElementProperties({ lesson, slide, element, actions, onOpenMathModal, d
         actions.changeElement(slide.slide_id, element.element_id, { headers, rows });
       }
     } else if (element.type === 'quiz') {
-      const question = String(fd.get('question') || '').trim();
-      const nextOpts = (element.options || []).map((opt, idx) => ({
-        ...opt,
-        text: String(fd.get(`opt_${idx}`) ?? opt.text).trim(),
-      }));
-      actions.changeElement(slide.slide_id, element.element_id, { question, options: nextOpts });
+      const answer = fd.get('answer'); // null while none is chosen: the question keeps the marks it has
+      actions.changeElement(slide.slide_id, element.element_id, {
+        question: fd.get('question').trim(),
+        options: quizOptions(element).map((option, i) => ({
+          ...option,
+          text: fd.get(`text_${i}`).trim(),
+          correct: answer === null ? option.correct : answer === String(i),
+          why: fd.get(`why_${i}`).trim(),
+        })),
+      });
     }
   };
 
   return (
-    <div className="wb-panel wb-fade" key={element.element_id}>
+    <div className="wb-panel wb-fade" key={element.element_id} ref={startAtTop}>
       <h3 className="wb-h3">{typeLabel}</h3>
       <dl className="wb-props">
         <dt>Loại phần tử</dt><dd>{typeLabel}</dd>
@@ -404,18 +457,7 @@ function ElementProperties({ lesson, slide, element, actions, onOpenMathModal, d
                 </label>
               </>
             )}
-            {element.type === 'quiz' && (
-              <>
-                <label>Câu hỏi trắc nghiệm
-                  <textarea name="question" rows={2} defaultValue={element.question || ''} required />
-                </label>
-                {(element.options || []).map((opt, idx) => (
-                  <label key={opt.label || idx}>Phương án {opt.label}
-                    <input name={`opt_${idx}`} defaultValue={opt.text || ''} required />
-                  </label>
-                ))}
-              </>
-            )}
+            {element.type === 'quiz' && <QuizFields element={element} />}
             {element.type !== 'image' && (
               <button type="submit" className="wb-btn wb-btn--primary">Lưu nội dung phần tử</button>
             )}
