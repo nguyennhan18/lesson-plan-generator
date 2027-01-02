@@ -762,6 +762,29 @@ test('chuyển dự án bản 2 sang Bài giảng bản 3 giữ nguyên bản 2 
   assert.ok(rawList.legacyProjects.some(p => p.project_id === 'du-an-ban-2-goc'));
 });
 
+// How far a list runs out of its box, with the sizes of workbench.css, all in em: line height 1.42, the circle around the number of a step, the space after an entry.
+const runsOver = ({ type, w, h, items }, fontSize) => {
+  const [bullet, circle, gap] = type === 'steps' ? [84, 1.53, 0.53] : [52, 0, 0.444];
+  const perLine = Math.floor((w - bullet) / (fontSize * 0.54));
+  return items.reduce((sum, entry) => sum + Math.max(circle, Math.ceil(entry.length / perLine) * 1.42) + gap, -gap) * fontSize - h;
+};
+
+test('bước giải: vòng tròn đánh số và khoảng cách được tính vào chiều cao, nên danh sách không vừa ô luôn được báo «Tràn chữ»', () => {
+  for (const type of ['steps', 'text']) {
+    for (const length of [10, 40, 120]) {
+      for (let count = 1; count <= 12; count += 1) {
+        for (let h = 60; h <= 640; h += 20) {
+          const list = { type, w: 1400, h, items: Array.from({ length: count }, () => 'x'.repeat(length)) };
+          const { fontSize, overflow } = measureElementTextFit(list);
+          if (!overflow) assert.ok(runsOver(list, fontSize) <= 0.2 * fontSize, `${count} × ${length} chữ ${type}, ô cao ${h}: cỡ ${fontSize} mà tràn ${runsOver(list, fontSize)} px, không báo`);
+          else assert.ok(runsOver(list, 24) > -20, `${count} × ${length} chữ ${type}, ô cao ${h}: báo tràn dù còn thừa ${-runsOver(list, 24)} px`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(measureElementTextFit({ type: 'steps', w: 1400, h: 400, items: ['Tập xác định', 'Đạo hàm', 'Bảng biến thiên', 'Đồ thị'] }), { fontSize: 34, overflow: false });
+});
+
 test('tên tệp xuất không mang dấu tiếng Việt hay ký hiệu công thức', () => {
   assert.equal(exportFileName('Slide', { title: 'Khảo sát hàm số bậc ba $y = x^3 - 3x$' }, 'pptx'), 'Slide_Khao_sat_ham_so_bac_ba_y_x_3_3x.pptx');
   assert.equal(exportFileName('Giao_An_5512', { title: 'Đường tiệm cận: a/b?' }, 'docx'), 'Giao_An_5512_Duong_tiem_can_a_b.docx');

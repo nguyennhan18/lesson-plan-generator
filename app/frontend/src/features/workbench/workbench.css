@@ -545,7 +545,7 @@ button.wb-chip:hover { background: #f0f0f0; }
 }
 .wb-s-list li {
   position: relative;
-  margin-bottom: 16px;
+  margin-bottom: 0.444em;
   padding-left: 44px;
 }
 .wb-s-list li::before {
@@ -565,11 +565,12 @@ button.wb-chip:hover { background: #f0f0f0; }
   counter-reset: wbstep;
   font: 400 34px/1.42 var(--font-content);
 }
+/* Vòng tròn đánh số và các khoảng cách tính theo cỡ chữ: slide nhiều bước thì chúng nhỏ lại cùng chữ (measureElementTextFit tính đúng các số này). */
 .wb-s-steps li {
   display: grid;
-  grid-template-columns: 72px 1fr;
+  grid-template-columns: 2.12em 1fr;
   align-items: start;
-  margin-bottom: 18px;
+  margin-bottom: 0.53em;
   counter-increment: wbstep;
 }
 .wb-s-steps li::before {
@@ -577,12 +578,12 @@ button.wb-chip:hover { background: #f0f0f0; }
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 50px;
-  height: 50px;
-  margin-top: 2px;
+  width: 1.923em;
+  height: 1.923em;
+  margin-top: 0.077em;
   border: 2.5px solid var(--ink);
   border-radius: 50%;
-  font: 600 26px/1 var(--font-tool);
+  font: 600 0.765em/1 var(--font-tool);
 }
 .wb-s-formula {
   display: flex;

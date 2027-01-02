@@ -191,6 +191,8 @@ const KATEX_SCALE = 1.05;
 
 export const snapToGrid = (value, grid = SNAP_GRID) => Math.round(value / grid) * grid;
 
+const linesOf = (text, width, font) => Math.max(1, Math.ceil(text.length / Math.max(1, Math.floor(width / (font * 0.54)))));
+
 /**
  * Estimate optimal font size (down to MIN_FONT_PX = 24pt equivalent on 1600×900) and whether text still overflows (#42).
  */
@@ -213,19 +215,16 @@ export function measureElementTextFit(element) {
   const totalChars = lines.reduce((sum, line) => sum + (line || '').length, 0);
   if (totalChars === 0) return { fontSize: base, overflow: false };
 
+  // As in workbench.css, in em: a step is never lower than the circle around its number, and every entry is followed by a gap.
+  const [least, gap] = element.type === 'steps' ? [1.53, 0.53] : element.type === 'text' ? [0, 0.45] : [0, 0];
   const padX = element.type === 'steps' ? 84 : element.type === 'text' ? 52 : 16;
   const padY = 16;
   const availW = Math.max(40, (element.w || 160) - padX);
   const availH = Math.max(24, (element.h || 60) - padY);
 
   const fitsAt = size => {
-    const charW = size * 0.54;
-    const cols = Math.max(1, Math.floor(availW / charW));
-    const lineH = size * 1.38;
-    const gap = (element.type === 'text' || element.type === 'steps') ? size * 0.45 : 0;
-    const neededLines = lines.reduce((sum, line) => sum + Math.max(1, Math.ceil((line || '').length / cols)), 0);
-    const neededH = neededLines * lineH + Math.max(0, lines.length - 1) * gap;
-    return neededH <= availH;
+    const needed = lines.reduce((sum, line) => sum + Math.max(least, linesOf(line || '', availW, size) * 1.38) + gap, -gap);
+    return needed * size <= availH;
   };
 
   for (let size = base; size >= MIN_FONT_PX; size -= 2) {

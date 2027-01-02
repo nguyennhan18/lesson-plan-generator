@@ -130,13 +130,23 @@ function QuizBody({ element, lesson, slide, mode, onUpdatePoll }) {
   const poll = lesson?.polls?.[slide.slide_id] || { A: 0, B: 0, C: 0, D: 0 };
   const totalVotes = ['A', 'B', 'C', 'D'].reduce((sum, k) => sum + Number(poll[k] || 0), 0);
 
+  // The explanations shown with the answer need room the box may not have: then the whole question gets smaller, so that no option is cut off.
+  const quizRef = useRef(null);
+  useLayoutEffect(() => {
+    const quiz = quizRef.current;
+    for (let zoom = 1; zoom >= 0.5; zoom -= 0.05) {
+      quiz.style.zoom = zoom;
+      if (mode !== 'present' || quiz.scrollHeight <= quiz.clientHeight) break;
+    }
+  }, [mode, showAnswer, element]);
+
   const changeVote = (label, delta) => {
     const nextCount = Math.max(0, Number(poll[label] || 0) + delta);
     onUpdatePoll?.(slide.slide_id, { ...poll, [label]: nextCount });
   };
 
   return (
-    <div className="wb-s-quiz" onPointerDown={mode === 'present' ? e => e.stopPropagation() : undefined}>
+    <div ref={quizRef} className="wb-s-quiz" onPointerDown={mode === 'present' ? e => e.stopPropagation() : undefined}>
       <div className="wb-s-quiz-head">
         <p className="wb-s-quiz-q"><MathText text={element.question || ''} /></p>
         {mode === 'present' && (

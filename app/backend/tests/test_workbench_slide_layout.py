@@ -4,7 +4,7 @@ from itertools import combinations
 import pytest
 
 from lessonai.schemas.workbench_slides import GeneratedSlideContent
-from lessonai.services.generation.workbench_slides import LAYOUT_CATALOG, _assemble_slide_elements
+from lessonai.services.generation.workbench_slides import LAYOUT_CATALOG, MIN_FONT, _assemble_slide_elements
 
 SHORT = {
     "paragraph": "Hàm số bậc ba có dạng tổng quát.",
@@ -63,6 +63,20 @@ def test_no_combination_of_content_puts_one_element_on_top_of_another(layout, co
             if found:
                 problems["+".join(fields)] = found
     assert problems == {}
+
+
+@pytest.mark.parametrize("count", range(1, 9))
+@pytest.mark.parametrize("extra", ["formula", "table", "quiz"])
+def test_steps_get_room_for_the_circles_around_their_numbers(extra, count):
+    # Canvas vẽ mỗi bước cao ít nhất bằng vòng tròn đánh số (1,53 lần cỡ chữ) và cách bước sau 0,53 lần (workbench.css, measureElementTextFit).
+    # Ước lượng của máy chủ phải chừa đủ chừng đó ở cỡ chữ nhỏ nhất, nếu không slide nhiều bước bị báo «Tràn chữ» oan.
+    raw = GeneratedSlideContent(
+        item_id="m1", layout="Nội dung", title="Lời giải", list_style="steps", items=["Xét dấu"] * count, **{extra: SHORT[extra]},
+    )
+    steps = next(el for el in _assemble_slide_elements(raw, {}) if el.type == "steps")
+    needed = 16 + (count * 1.53 + (count - 1) * 0.53) * MIN_FONT
+    left = 680 - 20 - {"formula": 100, "table": 200, "quiz": 280}[extra]  # phần thân trừ khoảng cách và chiều cao ít nhất của ô kia
+    assert steps.h >= min(needed, left)
 
 
 def test_opening_slide_with_a_list_keeps_title_paragraph_and_list_in_reading_order():

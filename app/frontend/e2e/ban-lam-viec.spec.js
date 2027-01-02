@@ -257,6 +257,53 @@ test('thanh trên: từ 1024 px trở lên không nhãn hay nút nào che nhau h
   }
 });
 
+test('slide nhiều bước giải: chữ ra khỏi ô thì luôn có nhãn «Tràn chữ», lúc soạn cũng như lúc chiếu; hiện đáp án thì không phương án nào bị cắt', async ({ page }) => {
+  const problems = watch(page);
+  const box = (element_id, type, y, h, more) => ({ element_id, type, x: 100, y, w: 1400, h, reveal: 0, parts: more.items?.length ?? 1, ...more });
+  const steps = count => Array.from({ length: count }, (_, i) => `Bước ${i + 1}: xét dấu đạo hàm`);
+  const options = ['A', 'B', 'C', 'D'].map((label, i) => ({ label, text: `$x = ${i}$`, correct: i === 2, why: 'Đạo hàm đổi dấu từ dương sang âm khi đi qua điểm này nên hàm số đạt cực đại tại đó' }));
+  const lesson = lessonFile();
+  lesson.outline.items.length = 1;
+  lesson.outline.items[0].slide_count = 3;
+  lesson.deck = { revision: 1, slides: [
+    ['vua', [box('vua-y', 'text', 200, 120, { items: ['Khảo sát hàm số', 'Vẽ đồ thị'] }), box('vua-buoc', 'steps', 340, 320, { items: steps(6) }), box('vua-ct', 'formula', 680, 100, { latex: 'y = x^3' })]],
+    // Too full by 19 px: only an estimate that counts the circles sees it.
+    ['tran', [box('tran-buoc', 'steps', 200, 660, { items: steps(14) })]],
+    ['hoi', [box('hoi-cau', 'quiz', 200, 300, { question: 'Hàm số đạt cực đại tại điểm nào?', options })]],
+  ].map(([slide_id, elements]) => ({ slide_id, item_id: 'm1', layout: 'Nội dung', notes: '', elements: [box(`${slide_id}-td`, 'title', 80, 100, { text: 'Lời giải' }), ...elements] })) };
+  // How far the content of each box runs below it, in px of the 1600 × 900 slide, and the boxes marked as overflowing.
+  const look = stage => stage.evaluate(node => {
+    const px = 1600 / (node.querySelector('.wb-stage') ?? node).getBoundingClientRect().width, boxes = [...node.querySelectorAll('.wb-el')];
+    const below = element => Math.round((Math.max(...[...element.querySelectorAll('li, p, .katex-display')].map(part => part.getBoundingClientRect().bottom), 0) - element.getBoundingClientRect().bottom) * px);
+    return { spilling: boxes.filter(element => below(element) > 2).map(element => element.dataset.elementId), marked: boxes.filter(element => element.dataset.overflow).map(element => element.dataset.elementId) };
+  });
+  await openWorkbench(page);
+  await importLesson(page, lesson);
+  const canvas = page.getByTestId('wb-canvas'), strip = page.getByRole('region', { name: 'Dải slide' });
+  await expect(canvas.locator('[data-element-id="vua-buoc"]')).toContainText('Bước 6');
+  expect(await look(canvas)).toEqual({ spilling: [], marked: [] });
+  await strip.getByRole('button', { name: 'Slide 2' }).click();
+  await expect(canvas.locator('[data-element-id="tran-buoc"]')).toContainText('Tràn chữ');
+  expect(await look(canvas)).toEqual({ spilling: ['tran-buoc'], marked: ['tran-buoc'] });
+
+  await strip.getByRole('button', { name: 'Slide 1' }).click();
+  await page.getByRole('banner').getByRole('button', { name: 'Trình chiếu' }).click();
+  const presenter = page.getByRole('region', { name: 'Màn trình chiếu' });
+  const next = async times => { for (let i = 0; i < times; i += 1) await page.keyboard.press('ArrowRight'); };
+  await next(5);
+  await expect(presenter.locator('[data-element-id="vua-buoc"]')).toContainText('Bước 6');
+  expect(await look(presenter)).toEqual({ spilling: [], marked: [] });
+  await next(1 + 13 + 1); // the next slide, its fourteen steps, and the slide after it
+  await expect(presenter.locator('[data-quiz-option="D"]')).toBeVisible();
+  expect(await look(presenter)).toEqual({ spilling: [], marked: [] });
+  await presenter.getByRole('button', { name: 'Hiện đáp án' }).click();
+  await expect(presenter.getByTestId('wb-quiz-why-D')).toContainText('cực đại tại đó');
+  expect(await look(presenter)).toEqual({ spilling: [], marked: [] });
+  await presenter.getByRole('button', { name: 'Ẩn đáp án' }).click();
+  await expect(presenter.locator('.wb-s-quiz')).toHaveCSS('zoom', '1');
+  expect(problems).toEqual([]);
+});
+
 test('màn soạn đủ ba cột ở độ rộng 1280 px, chữ dùng font đóng gói, hiệu ứng tắt khi giảm chuyển động', async ({ page }) => {
   const problems = watch(page), fonts = [];
   page.on('response', response => { if (/\.woff$/.test(new URL(response.url()).pathname)) fonts.push(new URL(response.url()).pathname); });
