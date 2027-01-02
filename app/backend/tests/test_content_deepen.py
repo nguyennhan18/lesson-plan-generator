@@ -232,6 +232,96 @@ def test_a_per_minute_rate_limit_is_still_retried_after_a_backoff(monkeypatch):
     assert sleeps == [4.0]
 
 
+# ---------------------------------------------------------------- thời gian cho model dự phòng
+
+# Đo thật 2027-01-02 (Langfuse): ở chế độ Tự động, gemini-4-hydrogen trả 504 DEADLINE_EXCEEDED sau đúng 45 giây,
+# lượt thử lại hết giờ đọc sau 41 giây, thế là hết 90 giây trước khi flash-lite được gọi, dù flash-lite dựng
+# xong trong 3,5–4,6 giây. Cả 8 lượt hydrogen hôm đó đều lỗi.
+DEADLINE_EXCEEDED = RuntimeError(
+    "504 DEADLINE_EXCEEDED. {'error': {'code': 504, 'message': 'Deadline expired before operation could complete.', "
+    "'status': 'DEADLINE_EXCEEDED'}}"
+)
+WHOLE_CALL = None  # lượt chạy hết đúng số giây gateway cho phép
+
+
+class ClockedGoogleModels(FakeGoogleModels):
+    """Như FakeGoogleModels, nhưng mỗi lượt là (số giây, kết quả) và tiêu đúng số giây đó trên đồng hồ giả."""
+
+    def __init__(self, outcomes, clock):
+        super().__init__({model: [outcome for _, outcome in queue] for model, queue in outcomes.items()})
+        self.seconds = {model: [seconds for seconds, _ in queue] for model, queue in outcomes.items()}
+        self.clock = clock
+
+    def generate_content(self, *, model, config, **kwargs):
+        seconds = self.seconds[model].pop(0)
+        self.clock[0] += config.http_options.timeout / 1000 if seconds is WHOLE_CALL else seconds
+        return super().generate_content(model=model, config=config, **kwargs)
+
+
+def clocked_gateway(monkeypatch, outcomes):
+    gateway, _, sleeps = deepen_gateway(monkeypatch, {})
+    clock = [1000.0]
+    models = ClockedGoogleModels(outcomes, clock)
+    gateway.google_client = SimpleNamespace(models=models)
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        clock[0] += seconds
+
+    monkeypatch.setattr("lessonai.llm.gateway.time.monotonic", lambda: clock[0])
+    monkeypatch.setattr("lessonai.llm.gateway.time.sleep", sleep)
+    return gateway, models, sleeps
+
+
+def call_build_automatic(gateway, route_used=None):
+    # Chế độ Tự động: đúng tham số build_call_options(None, None, ...) trả về.
+    return gateway.generate_structured(
+        prompt="p", system_prompt="s", response_schema=EnrichedOutline, route_used=route_used,
+        **content_deepen.build_call_options(None, None, task_type="lesson_plan"))
+
+
+def test_a_main_model_that_runs_out_of_time_leaves_the_fallback_time_to_answer(monkeypatch):
+    gateway, models, sleeps = clocked_gateway(monkeypatch, {
+        GEMINI_BUILD_MODEL: [(WHOLE_CALL, DEADLINE_EXCEEDED), (WHOLE_CALL, DEADLINE_EXCEEDED)],
+        GEMINI_BUILD_FALLBACK_MODEL: [(4.6, GOOD)],
+    })
+    route_used = []
+
+    assert call_build_automatic(gateway, route_used).items[0].item_id == "m2"
+    assert route_used == [{"provider": "google", "model": GEMINI_BUILD_FALLBACK_MODEL, "fallback": True}]
+    # Thử lại hydrogen chỉ còn 41 giây cho một lượt vừa hết 45 giây: bỏ, đỡ tốn một trong 20 lượt/ngày của nó.
+    assert models.calls == [GEMINI_BUILD_MODEL, GEMINI_BUILD_FALLBACK_MODEL]
+    assert sleeps == []
+    assert models.timeouts == [GEMINI_CALL_TIMEOUT_SEC * 1000, GEMINI_CALL_TIMEOUT_SEC * 1000]
+
+
+def test_a_fast_503_is_still_retried_and_the_fallback_keeps_its_time(monkeypatch):
+    gateway, models, sleeps = clocked_gateway(monkeypatch, {
+        GEMINI_BUILD_MODEL: [(7.7, UNAVAILABLE), (WHOLE_CALL, DEADLINE_EXCEEDED)],
+        GEMINI_BUILD_FALLBACK_MODEL: [(4.6, GOOD)],
+    })
+
+    assert call_build_automatic(gateway).items[0].item_id == "m2"
+    assert models.calls == [GEMINI_BUILD_MODEL, GEMINI_BUILD_MODEL, GEMINI_BUILD_FALLBACK_MODEL]
+    assert sleeps == [4.0]
+    assert models.timeouts[:2] == [GEMINI_CALL_TIMEOUT_SEC * 1000] * 2
+    assert models.timeouts[2] >= 30_000  # 90 - 7,7 - 4 - 45 = 33,3 giây
+
+
+def test_a_retry_of_the_main_model_is_never_cut_short(monkeypatch):
+    # Lượt hydrogen thành công có thể mất ~37 giây (ADR 0014): thử lại với ít giờ hơn thì tự hủy đúng lượt đó.
+    # 503 sau 20 giây: một lượt thử lại trọn 45 giây sẽ ăn vào phần giờ của model dự phòng, nên chuyển luôn.
+    gateway, models, sleeps = clocked_gateway(monkeypatch, {
+        GEMINI_BUILD_MODEL: [(20, UNAVAILABLE), (WHOLE_CALL, DEADLINE_EXCEEDED)],
+        GEMINI_BUILD_FALLBACK_MODEL: [(4.6, GOOD)],
+    })
+
+    assert call_build_automatic(gateway).items[0].item_id == "m2"
+    assert models.calls == [GEMINI_BUILD_MODEL, GEMINI_BUILD_FALLBACK_MODEL]
+    assert sleeps == []
+    assert models.timeouts == [GEMINI_CALL_TIMEOUT_SEC * 1000, GEMINI_CALL_TIMEOUT_SEC * 1000]
+
+
 def test_an_exhausted_model_comes_back_when_its_quota_reopens(monkeypatch):
     gateway, models, _ = deepen_gateway(monkeypatch, {
         GEMINI_DEEPEN_MODEL: [DAILY_QUOTA, GOOD], GEMINI_DEEPEN_FALLBACK_MODEL: [GOOD]})

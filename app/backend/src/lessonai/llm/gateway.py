@@ -72,6 +72,10 @@ SELF_STUDY_GEMINI_FALLBACK_MODEL = "gemini-3.1-flash-lite"
 # hủy cả lượt đang trả lời. Thời hạn tổng đủ cho một lần thử lại hoặc một tuyến dự phòng sau lượt chậm.
 GEMINI_CALL_TIMEOUT_SEC = 45
 GENERATION_DEADLINE_SEC = 90
+# Tuyến còn tuyến dự phòng phía sau phải chừa lại chừng này giây cho tuyến đó. flash-lite dựng Bộ slide hay Kế hoạch
+# bài dạy trong 3,5–4,6 giây (đo 2027-01-02). Trước đây hai lượt hydrogen hết giờ (45 + 4 + 41 giây) ăn hết 90 giây,
+# nên chế độ Tự động báo lỗi mà model dự phòng chưa hề được gọi.
+FALLBACK_RESERVE_SEC = 30
 
 # Hết hạn mức theo NGÀY (429 với quotaId "...PerDay...") khác hẳn quá tốc độ theo phút: thử lại sau vài
 # giây chắc chắn hỏng tiếp. Model đó bị bỏ qua tới lúc Google báo mở lại (retryDelay), không biết thì 1 giờ.
@@ -495,6 +499,7 @@ class LLMGateway:
 
         for idx, route in enumerate(routes):
             attempt_start = time.time()
+            reserve = FALLBACK_RESERVE_SEC if idx + 1 < len(routes) else 0
 
             # Hỗ trợ tối đa 2 lần thử nội bộ trên từng route có kèm Exponential Backoff nếu chạm trần 429
             max_route_attempts = 2 if route.provider_id == "google" and not single_attempt else 1
@@ -502,6 +507,10 @@ class LLMGateway:
             for route_attempt in range(max_route_attempts):
                 remaining=deadline-time.monotonic()
                 if remaining<=0:raise TimeoutError(f"Tác vụ AI vượt thời hạn {GENERATION_DEADLINE_SEC} giây")
+                budget = remaining - reserve  # giờ của tuyến này; phần còn lại để dành cho tuyến sau
+                if budget <= 0:
+                    print(f"[LLM Gateway] Hết giờ dành cho [{route.provider_id.upper()}: {route.model_name}], chuyển sang tuyến sau.")
+                    break
                 gen = tracing.start_generation(
                     name=gen_name,
                     provider=route.provider_id,
@@ -525,7 +534,7 @@ class LLMGateway:
                             system_prompt=system_prompt,
                             response_schema=response_schema,
                             temperature=temperature,
-                            timeout_ms=int(min(GEMINI_CALL_TIMEOUT_SEC, remaining) * 1000),
+                            timeout_ms=int(min(GEMINI_CALL_TIMEOUT_SEC, budget) * 1000),
                             single_attempt=single_attempt,
                             on_response=lambda response: log_usage(response, "google"),
                         )
@@ -577,7 +586,7 @@ class LLMGateway:
                             }
                         ]
                         try:
-                            completion = self.groq_client.with_options(timeout=min(20,remaining),max_retries=0).chat.completions.create(
+                            completion = self.groq_client.with_options(timeout=min(20,budget),max_retries=0).chat.completions.create(
                                 model=route.model_name,
                                 messages=messages,
                                 response_format={"type": "json_object"},
@@ -590,7 +599,7 @@ class LLMGateway:
                                 "failed to generate json", "failed_generation", "json_validate_failed",
                             )):
                                 print(f"[LLM Gateway] Groq json_object bị từ chối do thẻ suy luận/cú pháp, đang thử lại chế độ tự làm sạch JSON trên '{route.model_name}'...")
-                                completion = self.groq_client.with_options(timeout=min(20,remaining),max_retries=0).chat.completions.create(
+                                completion = self.groq_client.with_options(timeout=min(20,budget),max_retries=0).chat.completions.create(
                                     model=route.model_name,
                                     messages=messages,
                                     temperature=temperature
@@ -663,9 +672,14 @@ class LLMGateway:
                     is_transient_overload = any(term in err_lower for term in ["503", "504", "unavailable", "overloaded"])
                     if (is_rate_limit or is_transient_overload) and not is_dead_model and daily_retry_after is None and route.provider_id == "google" and route_attempt < max_route_attempts - 1:
                         backoff_sec = 4.0 if route_attempt == 0 else 8.0
-                        print(f"[LLM Gateway] Lỗi tạm thời trên [{route.model_name}]: {err_desc}. Đang thực hiện Exponential Backoff ({backoff_sec}s)...")
-                        time.sleep(min(backoff_sec,max(0,deadline-time.monotonic())))
-                        continue  # Thử lại trên chính model này sau khi đợi
+                        # Còn tuyến sau thì chỉ thử lại khi vẫn đủ một lượt trọn GEMINI_CALL_TIMEOUT_SEC mà không ăn
+                        # vào phần giờ của tuyến sau: lượt thử lại bị cắt ngắn sẽ tự hủy đúng câu trả lời chậm mà
+                        # 45 giây dành chỗ cho (ADR 0014), lại tốn một lượt trong hạn mức ngày của model.
+                        if not reserve or deadline - time.monotonic() - backoff_sec - reserve >= GEMINI_CALL_TIMEOUT_SEC:
+                            print(f"[LLM Gateway] Lỗi tạm thời trên [{route.model_name}]: {err_desc}. Đang thực hiện Exponential Backoff ({backoff_sec}s)...")
+                            time.sleep(min(backoff_sec,max(0,deadline-time.monotonic())))
+                            continue  # Thử lại trên chính model này sau khi đợi
+                        print(f"[LLM Gateway] Không đủ giờ thử lại [{route.model_name}] mà vẫn chừa {FALLBACK_RESERVE_SEC}s cho tuyến dự phòng.")
 
                     # Nếu lỗi khác hoặc đã hết lần thử backoff: Ghi log và nhảy sang route tiếp theo
                     latency = round(time.time() - attempt_start, 2)
