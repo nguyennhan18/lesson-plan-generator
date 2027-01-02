@@ -10,7 +10,8 @@
  * `content_sha256`, the snapshot against `render_snapshot.sha256`, the links between sources and assets, and what a lesson says it
  * cites against what the pack carries. A source that is not there is reported (`missing`); it is never invented or replaced.
  */
-import { isQuota, openDatabase, SelfStudySaveError, SOURCE_ASSETS } from './selfStudyDb.js';
+import { openDatabase, SelfStudySaveError, SOURCE_ASSETS } from './selfStudyDb.js';
+import { isStorageFull, settle } from './storageFull.js';
 import { SelfStudyDataError } from './selfStudy.js';
 
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -72,12 +73,11 @@ function updateRow(sourceId, change) {
     read.onsuccess = () => {
       try { store.put(change(read.result)); } catch (error) { refusal = error; tx.abort(); }
     };
-    tx.oncomplete = () => { db.close(); resolve(); };
-    tx.onerror = tx.onabort = () => { db.close(); reject(refusal || tx.error || new Error('Không ghi được kho nguồn tài liệu.')); };
+    settle(tx, () => { db.close(); resolve(); }, cause => { db.close(); reject(refusal || cause || new Error('Không ghi được kho nguồn tài liệu.')); });
   }));
 }
 
-const storeFailure = (cause, what, after = '') => (isQuota(cause)
+const storeFailure = (cause, what, after = '') => (isStorageFull(cause)
   ? new SelfStudySaveError('quota', `Bộ nhớ trình duyệt đã đầy nên chưa lưu được ${what}.${after} Dữ liệu đang có không đổi; giải phóng dung lượng rồi thử lại.`)
   : new SelfStudySaveError('unavailable', `Không ghi được ${what} vào trình duyệt.${after} Dữ liệu đang có không đổi.`));
 
@@ -372,8 +372,7 @@ export async function importSources(packs) {
         result.imported += 1;
       };
     }
-    tx.oncomplete = () => { db.close(); resolve(result); };
-    tx.onabort = tx.onerror = () => { db.close(); reject(storeFailure(tx.error, 'bản sao nguồn tài liệu', ' Chưa có Bài học nào được nhập.')); };
+    settle(tx, () => { db.close(); resolve(result); }, cause => { db.close(); reject(storeFailure(cause, 'bản sao nguồn tài liệu', ' Chưa có Bài học nào được nhập.')); });
   });
 }
 

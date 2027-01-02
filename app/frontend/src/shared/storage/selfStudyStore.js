@@ -4,10 +4,11 @@
  * A write never reports success unless the transaction committed (zero-fallback, ADR 0001).
  */
 import { normalizeCourse } from './courseModel.js';
-import { COURSES, isQuota, LESSONS, openDatabase, SelfStudySaveError } from './selfStudyDb.js';
+import { COURSES, LESSONS, openDatabase, SelfStudySaveError } from './selfStudyDb.js';
 import { buildBackupBundle, parseBackupBundle } from './selfStudyBackup.js';
 import { importHistory, loadHistory } from './selfStudyHistory.js';
 import { buildSourcePack, importSources, missingSources, verifySourcePack } from './selfStudySources.js';
+import { isStorageFull, settle } from './storageFull.js';
 import {
   assertFingerprints, assertUserImages, normalizeSelfStudyLesson, sameContent, sealFingerprints, SelfStudyDataError,
 } from './selfStudy.js';
@@ -18,6 +19,17 @@ export { SelfStudySaveError };
 
 const toStored = record => ({ lesson_id: record.lesson.lesson_id, lesson: record.lesson, versions: record.versions });
 const fromStored = ({ lesson, versions }) => ({ lesson, versions });
+
+/** Clearing the browsing data would free space too, but it deletes every saved lesson: the texts below say so. */
+const FREE_DISK = 'giải phóng dung lượng ổ đĩa của máy';
+
+// The editor, the conversion of an old Bài giảng and the multi-lesson run all show this refusal, so it promises only what holds on all three.
+const lessonNotSaved = cause => (isStorageFull(cause)
+  ? new SelfStudySaveError('quota', `Bộ nhớ trình duyệt đã đầy nên Bài học chưa được lưu. Hãy giữ tab này, ${FREE_DISK} rồi thử lại. Đừng xóa dữ liệu duyệt web khi chưa tải bản sao lưu, vì các Bài học đã lưu nằm trong đó.`)
+  : new SelfStudySaveError('unavailable', 'Trình duyệt không ghi được vào kho lưu trữ nên Bài học chưa được lưu. Hãy giữ tab này rồi thử lại.'));
+const courseNotSaved = cause => (isStorageFull(cause)
+  ? new SelfStudySaveError('quota', `Bộ nhớ trình duyệt đã đầy nên thay đổi vừa rồi của Khóa học chưa được lưu. Hãy ${FREE_DISK} rồi làm lại thay đổi đó.`)
+  : new SelfStudySaveError('unavailable', 'Trình duyệt không ghi được vào kho lưu trữ nên thay đổi vừa rồi của Khóa học chưa được lưu. Hãy thử lại.'));
 
 /**
  * Compare-and-write on `lesson.revision`: the stored revision must equal the record's, then the stored
@@ -35,11 +47,7 @@ export async function saveSelfStudyLesson(record) {
   const expected = sealed.lesson.revision;
   const next = { lesson: { ...sealed.lesson, revision: expected + 1 }, versions: sealed.versions };
   let db;
-  try {
-    db = await openDatabase();
-  } catch {
-    throw new SelfStudySaveError('unavailable', 'Không mở được kho lưu trữ của trình duyệt. Dàn ý chưa được lưu; hãy tải bản sao lưu.');
-  }
+  try { db = await openDatabase(); } catch (error) { throw lessonNotSaved(error); }
   return new Promise((resolve, reject) => {
     let failure;
     const tx = db.transaction(STORE, 'readwrite');
@@ -48,7 +56,7 @@ export async function saveSelfStudyLesson(record) {
     read.onsuccess = () => {
       const stored = read.result;
       if ((stored?.lesson?.revision ?? 0) !== expected) {
-        failure = new SelfStudySaveError('conflict', 'Bài học đã được sửa ở tab khác. Dàn ý của bạn chưa được lưu; hãy tải bản sao lưu rồi mở lại Bài học.');
+        failure = new SelfStudySaveError('conflict', 'Bài học đã được sửa ở tab khác nên bản ở tab này chưa được lưu.');
         tx.abort();
         return;
       }
@@ -59,15 +67,29 @@ export async function saveSelfStudyLesson(record) {
         tx.abort();
       }
     };
-    tx.oncomplete = () => { db.close(); resolve(next); };
-    tx.onabort = tx.onerror = () => {
+    settle(tx, () => { db.close(); resolve(next); }, cause => {
       db.close();
-      const cause = failure || tx.error;
-      if (cause instanceof SelfStudySaveError) reject(cause);
-      else if (isQuota(cause)) reject(new SelfStudySaveError('quota', 'Bộ nhớ trình duyệt đã đầy nên chưa lưu được. Dàn ý vẫn còn trên màn hình; hãy tải bản sao lưu rồi giải phóng dung lượng.'));
-      else reject(new SelfStudySaveError('unavailable', 'Không lưu được Dàn ý. Dàn ý vẫn còn trên màn hình; hãy tải bản sao lưu.'));
-    };
+      reject(failure instanceof SelfStudySaveError ? failure : lessonNotSaved(failure || cause));
+    });
   });
+}
+
+/**
+ * The open lesson as a new one with its own IDs, for a write refused because another tab stored a newer copy: both stay on this browser, and one
+ * backup can carry both (a version ID is unique in a file). Content, sources and signed confirmations are the same (a signature covers the content,
+ * not the lesson's ID); the learning history stays with the lesson the copy was made from.
+ */
+export function separateCopy(record) {
+  const copy = structuredClone(record);
+  const lessonId = crypto.randomUUID();
+  const ids = new Map(copy.versions.map(version => [version.version_id, crypto.randomUUID()]));
+  return {
+    lesson: {
+      ...copy.lesson, lesson_id: lessonId, revision: 0, active_version_id: ids.get(copy.lesson.active_version_id),
+      title: `${copy.lesson.title.trim() || 'Bài học chưa đặt tên'} (bản riêng)`,
+    },
+    versions: copy.versions.map(version => ({ ...version, version_id: ids.get(version.version_id), lesson_id: lessonId })),
+  };
 }
 
 async function readAll(storeName = STORE) {
@@ -133,8 +155,10 @@ export async function importSelfStudyBackup(text, { leaveOutOversizedSources = f
   if (courses.length) {
     try {
       result.courses = await importCourses(courses);
-    } catch {
-      throw new SelfStudySaveError('unavailable', 'Bài học đã nhập nhưng chưa ghi được Khóa học vào trình duyệt. Nhập lại cùng tệp để hoàn tất.');
+    } catch (error) {
+      throw isStorageFull(error)
+        ? new SelfStudySaveError('quota', `Bài học đã nhập nhưng bộ nhớ trình duyệt đã đầy nên chưa ghi được Khóa học. Hãy ${FREE_DISK} rồi nhập lại cùng tệp để hoàn tất.`)
+        : new SelfStudySaveError('unavailable', 'Bài học đã nhập nhưng chưa ghi được Khóa học vào trình duyệt. Nhập lại cùng tệp để hoàn tất.');
     }
   }
   const tooLarge = new Set(leftOut.map(entry => entry.source_id));
@@ -174,8 +198,12 @@ async function importLessons(records) {
         }
       };
     }
-    tx.oncomplete = () => { db.close(); resolve(result); };
-    tx.onerror = tx.onabort = () => { db.close(); reject(new SelfStudySaveError('unavailable', 'Không ghi được bản sao lưu vào trình duyệt. Chưa có Bài học nào được nhập.')); };
+    settle(tx, () => { db.close(); resolve(result); }, cause => {
+      db.close();
+      reject(isStorageFull(cause)
+        ? new SelfStudySaveError('quota', `Bộ nhớ trình duyệt đã đầy nên chưa có Bài học nào được nhập. Hãy ${FREE_DISK} rồi nhập lại cùng tệp.`)
+        : new SelfStudySaveError('unavailable', 'Không ghi được bản sao lưu vào trình duyệt. Chưa có Bài học nào được nhập.'));
+    });
   });
 }
 
@@ -194,8 +222,7 @@ async function importCourses(courses) {
         else result.conflicts.push({ course_id: course.course_id, title: course.title });
       };
     }
-    tx.oncomplete = () => { db.close(); resolve(result); };
-    tx.onerror = tx.onabort = () => { db.close(); reject(tx.error || new Error('Không ghi được Khóa học.')); };
+    settle(tx, () => { db.close(); resolve(result); }, cause => { db.close(); reject(cause || new Error('Không ghi được Khóa học.')); });
   });
 }
 
@@ -237,18 +264,14 @@ export async function saveCourse(course) {
     throw error;
   }
   let known;
-  try { known = new Set((await readAll()).map(row => row.lesson_id)); } catch {
-    throw new SelfStudySaveError('unavailable', 'Không đọc được kho Bài học của trình duyệt. Khóa học chưa được lưu.');
-  }
+  try { known = new Set((await readAll()).map(row => row.lesson_id)); } catch (error) { throw courseNotSaved(error); }
   if (clean.lesson_ids.some(id => !known.has(id))) {
     throw new SelfStudySaveError('invalid', 'Khóa học trỏ tới Bài học không có trên máy này nên chưa được lưu. Mở hoặc nhập lại Bài học đó trước.');
   }
   const expected = clean.revision;
   const next = { ...clean, revision: expected + 1 };
   let db;
-  try { db = await openDatabase(); } catch {
-    throw new SelfStudySaveError('unavailable', 'Không mở được kho lưu trữ của trình duyệt. Khóa học chưa được lưu.');
-  }
+  try { db = await openDatabase(); } catch (error) { throw courseNotSaved(error); }
   return new Promise((resolve, reject) => {
     let failure;
     const tx = db.transaction(COURSES, 'readwrite');
@@ -256,20 +279,16 @@ export async function saveCourse(course) {
     const read = store.get(next.course_id);
     read.onsuccess = () => {
       if ((read.result?.revision ?? 0) !== expected) {
-        failure = new SelfStudySaveError('conflict', 'Khóa học đã được sửa ở tab khác. Bản của bạn chưa được lưu và vẫn còn trên màn hình.');
+        failure = new SelfStudySaveError('conflict', 'Khóa học đã được sửa ở tab khác nên thay đổi vừa rồi chưa được lưu. Hãy làm lại thay đổi đó trên bản mới nhất.');
         tx.abort();
         return;
       }
       try { store.put(next); } catch (error) { failure = error; tx.abort(); }
     };
-    tx.oncomplete = () => { db.close(); resolve(next); };
-    tx.onabort = tx.onerror = () => {
+    settle(tx, () => { db.close(); resolve(next); }, cause => {
       db.close();
-      const cause = failure || tx.error;
-      if (cause instanceof SelfStudySaveError) reject(cause);
-      else if (isQuota(cause)) reject(new SelfStudySaveError('quota', 'Bộ nhớ trình duyệt đã đầy nên chưa lưu được Khóa học. Bản đang mở vẫn còn trên màn hình.'));
-      else reject(new SelfStudySaveError('unavailable', 'Không lưu được Khóa học. Bản đang mở vẫn còn trên màn hình.'));
-    };
+      reject(failure instanceof SelfStudySaveError ? failure : courseNotSaved(failure || cause));
+    });
   });
 }
 

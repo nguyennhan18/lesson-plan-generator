@@ -5,6 +5,8 @@
  * never mixed with the current one. Events and attempts are append-only and merged by id on save, so two
  * tabs add to the log instead of one overwriting the other.
  */
+import { isStorageFull, settle } from './storageFull.js';
+
 /**
  * The evidence Learn counts for one question (FF1.2): only what the server answered `valid` for the evidence the question really holds, a machine
  * proof first when both hold. Nothing is decided here about maths: whether a machine proof still belongs to its question is the server's rule alone
@@ -159,11 +161,11 @@ function openDatabase() {
     const request = indexedDB.open(DB_NAME, 1);
     request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: 'key' });
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error || new Error('Không mở được kho lịch sử học.'));
+    request.onerror = () => reject(isStorageFull(request.error)
+      ? new HistorySaveError('quota', 'ổ đĩa của máy đã đầy nên trình duyệt chưa mở được kho lưu trữ.')
+      : request.error || new Error('Không mở được kho lịch sử học.'));
   });
 }
-
-const isQuota = error => error?.name === 'QuotaExceededError' || /quota/i.test(error?.message ?? '');
 
 export async function loadHistory(lessonId, versionId) {
   const db = await openDatabase();
@@ -183,8 +185,11 @@ const mergeById = (stored, mine, idKey, timeKey) => {
 
 /** Merges with what is stored in one transaction and resolves to the merged record. Never reports success unless it committed. */
 export async function saveHistory(history) {
+  const notSaved = cause => (isStorageFull(cause)
+    ? new HistorySaveError('quota', 'Bộ nhớ trình duyệt đã đầy nên lịch sử học chưa được lưu. Bạn vẫn học tiếp được; hãy giải phóng dung lượng ổ đĩa của máy rồi lưu lại.')
+    : new HistorySaveError('unavailable', 'Không lưu được lịch sử học. Bạn vẫn học tiếp được trên màn hình này.'));
   let db;
-  try { db = await openDatabase(); } catch { throw new HistorySaveError('unavailable', 'Không mở được kho lưu lịch sử học của trình duyệt. Nội dung đang học vẫn còn trên màn hình.'); }
+  try { db = await openDatabase(); } catch (error) { throw notSaved(error); }
   return new Promise((resolve, reject) => {
     let merged;
     let failure;
@@ -196,19 +201,13 @@ export async function saveHistory(history) {
       merged = {
         ...history,
         revision: Math.max(stored?.revision ?? 0, history.revision) + 1,
+        position: history.position ?? stored?.position ?? null, // a history that could not be read starts without one: that is not "back to the start"
         events: mergeById(stored?.events ?? [], history.events, 'event_id', 'occurred_at'),
         attempts: mergeById(stored?.attempts ?? [], history.attempts, 'attempt_id', 'submitted_at'),
       };
       try { store.put(merged); } catch (error) { failure = error; tx.abort(); }
     };
-    tx.oncomplete = () => { db.close(); resolve(merged); };
-    tx.onabort = tx.onerror = () => {
-      db.close();
-      const cause = failure || tx.error;
-      reject(isQuota(cause)
-        ? new HistorySaveError('quota', 'Bộ nhớ trình duyệt đã đầy nên lịch sử học chưa được lưu. Bạn vẫn học tiếp được; hãy giải phóng dung lượng.')
-        : new HistorySaveError('unavailable', 'Không lưu được lịch sử học. Bạn vẫn học tiếp được trên màn hình này.'));
-    };
+    settle(tx, () => { db.close(); resolve(merged); }, cause => { db.close(); reject(notSaved(failure || cause)); });
   });
 }
 

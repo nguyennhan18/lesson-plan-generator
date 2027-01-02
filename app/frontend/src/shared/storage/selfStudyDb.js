@@ -3,6 +3,8 @@
  * Stores: `lessons`, `courses` (#81, database version 2) and `source_assets` (#84, version 3). Every upgrade only adds a
  * store, so rows already there are never touched. The history lives in its own database (`selfStudyHistory.js`).
  */
+import { isStorageFull } from './storageFull.js';
+
 export const DB_NAME = 'lessonai-self-study';
 export const LESSONS = 'lessons';
 export const COURSES = 'courses';
@@ -27,8 +29,9 @@ export function openDatabase() {
       if (!db.objectStoreNames.contains(SOURCE_ASSETS)) db.createObjectStore(SOURCE_ASSETS, { keyPath: 'source_id' });
     };
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error || new Error('Không mở được kho lưu trữ của trình duyệt.'));
+    // A full disk also stops Chrome from opening the database; what was stored before is still in it.
+    request.onerror = () => reject(isStorageFull(request.error)
+      ? new SelfStudySaveError('quota', 'ổ đĩa của máy đã đầy nên trình duyệt chưa mở được kho lưu trữ. Những gì đã lưu vẫn còn; hãy giải phóng dung lượng ổ đĩa rồi tải lại trang.')
+      : request.error || new Error('Không mở được kho lưu trữ của trình duyệt.'));
   });
 }
-
-export const isQuota = error => error?.name === 'QuotaExceededError' || /quota/i.test(error?.message ?? '');
