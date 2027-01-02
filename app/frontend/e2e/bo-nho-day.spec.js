@@ -284,6 +284,8 @@ test('ổ đĩa đầy tới mức không mở được kho: nói đúng lý do,
   await page.evaluate(() => sessionStorage.setItem('e2e-full-disk', '1'));
   await page.goto('/');
   await expect(notice(page)).toContainText('Các Bài giảng đã lưu vẫn còn');
+  await expect(savedLessons(page)).toContainText('Chưa đọc được các Bài giảng đã lưu');
+  await expect(savedLessons(page)).not.toContainText('Đang đọc');
   await page.getByRole('button', { name: 'Soạn Dàn ý tự học' }).click();
   await expect(notice(page)).toContainText('ổ đĩa của máy đã đầy nên trình duyệt chưa mở được kho lưu trữ. Những gì đã lưu vẫn còn');
   await expect(page.getByText('Chưa có Bài học tự học nào trên máy này.')).toHaveCount(0);

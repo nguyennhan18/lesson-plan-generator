@@ -49,7 +49,8 @@ function readStoredSettings() {
 
 export const emptyWorkbench = () => ({
   lesson: null,        // Bản soạn đang mở (Bài giảng bản 3 đã chuẩn hóa)
-  lessons: null,       // Bài giảng đã lưu trên máy; null khi chưa đọc xong
+  lessons: null,       // Bài giảng đã lưu trên máy; null khi chưa đọc được lần nào
+  listFailed: false,   // lần đọc danh sách gần nhất thất bại
   legacyCount: 0,      // số dự án bản 2 trên máy
   legacyProjects: [],  // danh sách dự án bản 2 có thể chuyển sang bản 3 (#58)
   saveState: 'saved',  // 'saved' | 'saving' | 'unsaved' (lần lưu gần nhất thất bại)
@@ -135,8 +136,9 @@ export function createWorkbenchActions({ getSession, setSession, download = down
 
   async function refreshLessons() {
     try {
-      patch(await listLessons());
+      patch({ ...await listLessons(), listFailed: false });
     } catch (error) {
+      patch({ listFailed: true });
       report('error', `Không đọc được danh sách Bài giảng: ${storageProblem(error)}${isStorageFull(error) ? '. Các Bài giảng đã lưu vẫn còn; hãy giải phóng dung lượng ổ đĩa của máy rồi tải lại trang.' : ''}`);
     }
   }
