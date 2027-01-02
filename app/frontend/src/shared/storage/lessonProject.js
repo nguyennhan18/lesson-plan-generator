@@ -238,6 +238,12 @@ export function detectElementOverflow(element) {
 }
 
 /**
+ * The words of an element as the class reads them. The key list also applies inside `options`: which option of a question is right, and why, is left
+ * out, so changing only that keeps the votes and the confirmed figures.
+ */
+const wordingOf = element => JSON.stringify(element, ['text', 'items', 'latex', 'headers', 'rows', 'question', 'options', 'label']);
+
+/**
  * Move, resize, or edit an element on a canvas slide (#42, #48).
  * Snaps x, y, w, h to the 20-unit grid within 1600×900, marks overflow when text exceeds minimum font size,
  * increments deck.revision, clears deck.review_token, and marks the slide edited: true. Dàn ý never changes.
@@ -277,17 +283,8 @@ export function updateSlideElement(lesson, slideId, elementId, changes, { snap =
         slideChanged = true;
         touched = true;
         touchedItemId = slide.item_id;
-        for (const k of ['text', 'items', 'latex', 'headers', 'rows', 'question', 'options']) {
-          if (changes[k] !== undefined && JSON.stringify(changes[k]) !== JSON.stringify(el[k])) {
-            contentModified = true;
-          }
-        }
-        if (next.type === 'quiz' && (
-          (changes.question !== undefined && changes.question !== el.question) ||
-          (changes.options !== undefined && JSON.stringify(changes.options) !== JSON.stringify(el.options))
-        )) {
-          quizContentModified = true;
-        }
+        contentModified = wordingOf(next) !== wordingOf(el);
+        quizContentModified = contentModified && next.type === 'quiz';
       }
       return next;
     });

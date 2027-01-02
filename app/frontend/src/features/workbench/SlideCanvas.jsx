@@ -30,6 +30,14 @@ export const ELEMENT_TYPE_LABELS = {
   ...VISUAL_KIND_NAMES,
 };
 
+/** The options of a Câu hỏi trắc nghiệm, read the same way by the slide and by the form that edits them. */
+export const quizOptions = element => (Array.isArray(element.options) ? element.options : []).map((option, i) => ({
+  ...option,
+  label: option.label || String.fromCharCode(65 + i),
+  correct: Boolean(option.correct ?? option.is_correct),
+  why: option.why || option.distractor_rationale || '',
+}));
+
 export function findSlideVisual(lesson, slide, visualId) {
   if (!lesson?.outline?.items || !slide || !visualId) return null;
   const item = lesson.outline.items.find(entry => entry.item_id === slide.item_id);
@@ -126,7 +134,6 @@ function FigureBody({ element, lesson, slide, visual, mode, visibleParts }) {
 
 function QuizBody({ element, lesson, slide, mode, onUpdatePoll }) {
   const [showAnswer, setShowAnswer] = useState(false);
-  const options = Array.isArray(element.options) ? element.options : [];
   const poll = lesson?.polls?.[slide.slide_id] || { A: 0, B: 0, C: 0, D: 0 };
   const totalVotes = ['A', 'B', 'C', 'D'].reduce((sum, k) => sum + Number(poll[k] || 0), 0);
 
@@ -164,13 +171,10 @@ function QuizBody({ element, lesson, slide, mode, onUpdatePoll }) {
         )}
       </div>
       <ul className="wb-s-quiz-opts">
-        {options.map((opt, idx) => {
-          const label = opt.label || ['A', 'B', 'C', 'D'][idx] || 'A';
+        {quizOptions(element).map(({ label, text, correct, why }) => {
           const count = Number(poll[label] || 0);
           const sharePct = totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0;
-          const isCorrect = Boolean(opt.correct ?? opt.is_correct);
-          const highlightCorrect = mode === 'present' && showAnswer && isCorrect;
-          const whyText = opt.why || opt.distractor_rationale || '';
+          const highlightCorrect = mode === 'present' && showAnswer && correct;
           return (
             <li
               key={label}
@@ -180,10 +184,10 @@ function QuizBody({ element, lesson, slide, mode, onUpdatePoll }) {
             >
               <span className="wb-s-quiz-letter">{label}</span>
               <div className="wb-s-quiz-main">
-                <span className="wb-s-quiz-text"><MathText text={opt.text || ''} /></span>
-                {mode === 'present' && showAnswer && whyText && (
+                <span className="wb-s-quiz-text"><MathText text={text || ''} /></span>
+                {mode === 'present' && showAnswer && why && (
                   <p className="wb-s-quiz-why" data-testid={`wb-quiz-why-${label}`}>
-                    <MathText text={whyText} /> ({sharePct}%)
+                    <MathText text={why} /> ({sharePct}%)
                   </p>
                 )}
               </div>
