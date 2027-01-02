@@ -1,6 +1,6 @@
 # AGENTS.md — AI Agent Working Handbook (`LessonAI-5512`)
 
-> **Baseline:** branch `main`, code baseline `e185895`, updated 2026-12-22 (PR #100 merged the provider-expansion and self-study lines). Only the parts that merge touched were updated; the handbook has not been re-reviewed as a whole against this baseline **[VERIFY]**.
+> **Baseline:** branch `main`, code baseline `17d0d73`, updated 2027-01-02 (after PR #118). Re-checked against this baseline: this line and the `api/routes/`, `services/`, `llm/`, `src/features/` and `e2e/` lines of the tree in section 5. Since `e185895` (PR #100, 2026-12-22) each PR updated only the parts it touched; the handbook has not been re-reviewed as a whole against this baseline **[VERIFY]**.
 > Anything marked **[VERIFY]** was carried over without being re-checked against the repo. Verify it before relying on it, and fix this file in the same PR when it is wrong.
 > Run `git rev-parse --short HEAD` at the start of every session. The baseline identifies the code reviewed for this handbook. If HEAD differs, check the diff against the baseline, trust the current code, and report the drift.
 
@@ -69,24 +69,25 @@ Single-context layout with root `GLOSSARY.md` and `docs/adr/`. Before exploring 
 │   │   ├── src/lessonai/
 │   │   │   ├── main.py             # App factory, CORS, local origin & error middlewares
 │   │   │   ├── core/               # config, ingress (16 MiB limit), ownership, render_runtime (Matplotlib lock), signing (confirmation key); imports nothing above it
-│   │   │   ├── api/routes/         # chat, curriculum, exports, geometry, ingest, lesson_plan, math_spec, presentation, quality, slides, system, validation, visuals, web
-│   │   │   ├── services/           # business logic in five groups plus jobs.py (one process per job: spawn, or a SymPy-preloaded forkserver for math.*), uploads.py, analytics.py:
+│   │   │   ├── api/routes/         # chat, curriculum, exports, geometry, ingest, lesson_plan, math_spec, presentation, providers, quality, self_study, self_study_sources, slides, system, validation, visuals, web
+│   │   │   ├── services/           # business logic in six groups plus jobs.py (one process per job: spawn, or a SymPy-preloaded forkserver for math.*), uploads.py, analytics.py, provider_settings.py (ADR 0015):
 │   │   │   │   ├── generation/     #   lesson_plan, outline, outline_contract, slides + the workbench_* variants, content_deepen (ADR 0014)
 │   │   │   │   ├── quality/        #   content_quality, lesson_quality, validation (5512), visual_requirements, expert_confirmation, workbench_quality, acceptance.check_deck, artifact_provenance, content_blocks
 │   │   │   │   ├── visuals/        #   graph_generator, latex_render, geometry_scene (3D + Oxyz), workbench_visuals, rendering
 │   │   │   │   ├── math/           #   math_expression (AST + budget), math_worker (spawn proofs), math_spec (verify contract)
-│   │   │   │   └── assistant/      #   copilot, workbench_assistant
-│   │   │   ├── llm/gateway.py      # Multi-provider LLM router (Gemini, Groq) with fallback
+│   │   │   │   ├── assistant/      #   copilot, workbench_assistant
+│   │   │   │   └── self_study/     #   tasks (durable SQLite tasks), runtime, outline_executor, scenes, prose_math, assessment, confirmations, sources, source_facts, rendering, replay
+│   │   │   ├── llm/                # gateway.py (Gemini/Groq router with fallback), adapters/ (gemini; openai_chat not routed yet), provider_errors (used by self_study), retry_policy (not used at runtime yet), text_cleanup, tracing (Langfuse)
 │   │   │   ├── rag/                # CurriculumRegistry, Math12HybridRetriever, content_units, context_builder
 │   │   │   ├── parsers/ exporters/ # DOCX/PPTX ingestion; DOCX/PPTX/Dual-ZIP export (including the canvas PPTX exporter)
 │   │   │   └── schemas/ prompts/   # Pydantic v2 contracts, including math_spec_schema.py, workbench_outline.py, workbench_slides.py, and system prompts
 │   │   └── tests/                  # Pytest suite + `fixtures/api_contract.json`
 │   └── frontend/
 │       ├── src/App.jsx             # Top-level Bàn làm việc session state container
-│       ├── src/features/           # workbench (Bàn làm việc 3 cột, Canvas 1600x900, Trình chiếu, Đồ thị/BBT/3D, Trợ giảng AI, KHBD 5512, packaged fonts) is the only UI; analytics/ and lesson-plan/ keep one reachable file each. The old studio's 21 orphaned files were deleted after #59
+│       ├── src/features/           # workbench (Bàn làm việc 3 cột, Canvas 1600x900, Trình chiếu, Đồ thị/BBT/3D, Trợ giảng AI, KHBD 5512, packaged fonts) is the default screen; self-study/ (Tự học: Dàn ý, Cảnh, Học, nguồn, Khóa học) replaces it from the sidebar button "Soạn Dàn ý tự học" (`App.jsx`); analytics/ and lesson-plan/ keep one file each, opened from the workbench. The old studio's 21 orphaned files were deleted after #59
 │       ├── src/shared/             # api/client.js, storage/projectStore.js (IndexedDB + v2 preservation), storage/lessonProject.js (Bài giảng bản 3 + chuyển v2->v3), math/, validation/, components/
 │       ├── tests/                  # Node unit/contract tests (`*.test.js`)
-│       └── e2e/                    # Playwright real-backend tests (`ban-lam-viec.spec.js`)
+│       └── e2e/                    # Playwright real-backend tests: 17 specs (`ban-lam-viec`, `bo-nho-day`, `recovery-helper`, 14 `self-study-*`) and helpers `recovery.js`, `serverFigure.js`, `sourceFiles.js`; demo rehearsal lives apart in `e2e-demo/` (`playwright.demo.config.js`)
 ├── docs/                           # adr/ (decisions), agents/, architecture/ (repository.md maps the repo), design/, rag/; requirements/ stays local (ADR 0012)
 ├── project-management/             # PROGRESS.md and archived update log
 ├── reports/                        # Immutable evidence; ignored except directories an ADR or issue cites (ADR 0012)
