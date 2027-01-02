@@ -248,6 +248,31 @@ function Narration({ text, reviewed }) {
   );
 }
 
+/** Asked when "Về workspace" is pressed and the last answers cannot be stored: nothing is dropped until the person says so. "Ở lại" (or Escape) changes nothing. */
+function LeaveUnsaved({ open, status, onStay, onDiscard, onRetry }) {
+  const dialog = useRef(null);
+  useEffect(() => {
+    if (open && !dialog.current.open) dialog.current.showModal();
+    if (!open && dialog.current.open) dialog.current.close();
+  }, [open]);
+  return (
+    <dialog ref={dialog} className="wb-dialog" aria-labelledby="ss-learn-leave-title" onCancel={event => { event.preventDefault(); onStay(); }}>
+      <h2 id="ss-learn-leave-title" className="wb-h3">Phần vừa học chưa được lưu</h2>
+      {open && (
+        <div className="wb-form">
+          <p className="wb-meta">{`Còn ${status.pending} thao tác học (gợi ý, lời giải hoặc câu trả lời) chưa lưu được. Nếu về workspace lúc này, chúng sẽ mất.`}</p>
+          {status.error && <p className="ss-error" role="alert">{messageOf(status.error)}</p>}
+          <div className="wb-form-row">
+            <button type="button" className="wb-btn" onClick={onStay}>Ở lại</button>
+            <button type="button" className="wb-btn" onClick={onDiscard}>Bỏ phần chưa lưu, về workspace</button>
+            <button type="button" className="wb-btn wb-btn--primary" disabled={status.saving} onClick={onRetry}>Lưu lại rồi về workspace</button>
+          </div>
+        </div>
+      )}
+    </dialog>
+  );
+}
+
 export default function SelfStudyLearn({ record, versionId = null, onClose }) {
   const [version] = useState(() => structuredClone(learnVersion(record, versionId)));
   const scenes = version ? learnScenes(version) : [];
@@ -262,11 +287,18 @@ export default function SelfStudyLearn({ record, versionId = null, onClose }) {
   const [proofs, setProofs] = useState({});
   const [approved, setApproved] = useState({}); // scene_id -> the server's check of the teacher's signature for this content (#71)
   const [verifying, setVerifying] = useState(true);
+  const [leaving, setLeaving] = useState(false); // "Về workspace" pressed while something is still not stored: ask before it is dropped
+  const status = useRef(saveStatus); // the newest save status, for an event handler that has waited for a save
   const writer = useRef(null);
   const scroller = useRef(null);
   const toc = useRef(null);
   const startWriter = loaded => {
-    writer.current = historyWriter(loaded, { onChange: setHistory, onStatus: setSaveStatus });
+    const onStatus = next => {
+      status.current = next;
+      setSaveStatus(next);
+      if (!next.error && !next.saving) setLoadError(''); // what came back from the store now holds the earlier history too
+    };
+    writer.current = historyWriter(loaded, { onChange: setHistory, onStatus });
     setHistory(loaded);
   };
 
@@ -331,6 +363,10 @@ export default function SelfStudyLearn({ record, versionId = null, onClose }) {
   }, [ready, pos.sceneIndex, pos.stepIndex]);
   const persist = next => writer.current.persist(next);
   const change = operation => writer.current.change(operation);
+  const leave = async () => {
+    if (needsLeaveWarning(status.current)) await writer.current.flush();
+    if (needsLeaveWarning(status.current)) setLeaving(true); else onClose();
+  };
 
   if (!version) return <div className="wb ss"><main className="ss-main"><p className="ss-error" role="alert">Chỉ học được từ Dàn ý đã xác nhận.</p><button type="button" className="wb-btn" onClick={onClose}>Về workspace</button></main></div>;
   if (!history) return <div className="wb ss"><main className="ss-main"><p className="ss-note" role="status">{loadError || 'Đang mở lịch sử học…'}</p></main></div>;
@@ -351,7 +387,7 @@ export default function SelfStudyLearn({ record, versionId = null, onClose }) {
   return (
     <div className="wb ss ss-learn" aria-label="Học">
       <header className="ss-learn-header">
-        <button type="button" className="ss-learn-back" onClick={onClose}>← Về workspace</button>
+        <button type="button" className="ss-learn-back" onClick={leave}>← Về workspace</button>
         <div className="ss-learn-heading">
           <span className="ss-learn-heading-label">Bài học tự học</span>
           <h1>{record.lesson.title || 'Bài học tự học'}</h1>
@@ -377,6 +413,7 @@ export default function SelfStudyLearn({ record, versionId = null, onClose }) {
         <main className="ss-learn-main" ref={scroller}>
           <div className="ss-learn-notices">
             {note && <p className="ss-note" role="status">{note}</p>}
+            {loadError && <div className="ss-error" role="alert"><p>{`Chưa đọc được lịch sử học đã lưu: ${loadError.replace(/[.\s]+$/, '')}. Những lượt đã lưu trước đây không mất; phần bạn học lúc này sẽ được ghép thêm vào khi lưu được.`}</p></div>}
             {saveStatus.error && <div className="ss-error" role="alert"><p>{messageOf(saveStatus.error)} {saveStatus.pending > 0 ? `Còn ${saveStatus.pending} thao tác học chưa lưu (gợi ý, lời giải hoặc câu trả lời); chúng vẫn còn trên màn hình. ${saveNotice(saveStatus).consequence}` : ''}</p><button type="button" className="wb-btn" onClick={() => writer.current.flush()}>Lưu lại lịch sử học</button></div>}
             {verifyNote && <p className="ss-note" role="status">{verifyNote}</p>}
           </div>
@@ -411,6 +448,7 @@ export default function SelfStudyLearn({ record, versionId = null, onClose }) {
         <span className="ss-learn-footer-position">Bước {stepIndex + 1}/{blocks.length}</span>
         <button type="button" className="ss-learn-nav ss-learn-nav--next" disabled={pos.sceneIndex === scenes.length - 1 && stepIndex >= blocks.length - 1} onClick={next}><span>Tiếp</span> →</button>
       </footer>}
+      <LeaveUnsaved open={leaving} status={saveStatus} onStay={() => setLeaving(false)} onDiscard={onClose} onRetry={leave} />
     </div>
   );
 }
