@@ -1,0 +1,103 @@
+{
+  "provenance": "Ba câu trả lời thật của gemini-3.1-flash-lite cho bước dựng Kế hoạch bài dạy ở Bàn làm việc, ghi ngày 2027-01-02 trong lượt đo token qua Langfuse được chủ dự án yêu cầu (môi trường do-token-bai-giang, mã main 7428a34). Lượt 1 và 2 chạy với model chọn trong Cài đặt (task lesson_plan), lượt 3 với Tự động (content_build, hydrogen lỗi nên sang flash-lite). Cả ba bị trả 503 invalid_ai_output: không goal nào mang tên giai đoạn 5512, và không Hoạt động nào ghi tiêu đề hay ý nào của Dàn ý. outline là Dàn ý đã duyệt, lấy từ prompt đã gửi, bỏ các ý do bước làm giàu thêm vào; slide_count không có trong prompt nên đặt 1, trường này không ảnh hưởng tới Kế hoạch bài dạy. Không có khóa, mã tổ chức hay dữ liệu người dùng. Dùng cho kiểm hồi quy offline; CI không gọi LLM thật.",
+  "outline": {
+    "title": "Bài giảng 45 phút: Cực trị của hàm số (Lớp 12)",
+    "sgk": null,
+    "level": "standard",
+    "items": [
+      {
+        "item_id": "474752f5-3b48-4b89-a1aa-e6562470d5da",
+        "activity": "Khởi động",
+        "kind": "Mở đầu",
+        "title": "Khởi động: Đặt vấn đề về cực trị hàm số",
+        "points": [
+          "Đặt câu hỏi: Khi nào hàm số đạt giá trị lớn nhất hoặc nhỏ nhất trên một khoảng xác định?",
+          "Liệt kê các khái niệm cần nhớ: cực trị, điểm tới hạn, đạo hàm bằng 0, kiểm tra dấu đạo hàm"
+        ],
+        "slide_count": 1,
+        "minutes": 5,
+        "visuals": []
+      },
+      {
+        "item_id": "b98b6462-64da-4f8d-b5fc-2acb09dd712f",
+        "activity": "Hình thành kiến thức",
+        "kind": "Kiến thức trọng tâm",
+        "title": "Cực trị hàm số: Định nghĩa, điều kiện và công thức",
+        "points": [
+          "Định nghĩa: Điểm x₀ là cực đại cục bộ của hàm y=f(x) nếu ∃δ>0 sao cho ∀x∈(x₀-δ,x₀+δ) f(x)≤f(x₀).",
+          "Định nghĩa: Điểm x₀ là cực tiểu cục bộ nếu ∀x∈(x₀-δ,x₀+δ) f(x)≥f(x₀).",
+          "Điều kiện cần: Nếu f có đạo hàm tại x₀ và x₀ là điểm cực trị, thì f'(x₀)=0 (điểm tới hạn).",
+          "Điều kiện đủ (định lý kiểm tra thứ nhất): Nếu f'(x) đổi dấu từ dương sang âm tại x₀ thì x₀ là cực đại cục bộ; đổi dấu từ âm sang dương thì x₀ là cực tiểu cục bộ.",
+          "Kiểm tra thứ hai (đạo hàm bậc hai): Nếu f''(x₀)>0 thì x₀ là cực tiểu cục bộ; nếu f''(x₀)<0 thì x₀ là cực đại cục bộ.",
+          "Công thức đạo hàm: f'(x)=lim_{Δx→0}\\frac{Δy}{Δx}"
+        ],
+        "slide_count": 1,
+        "minutes": 15,
+        "visuals": []
+      },
+      {
+        "item_id": "909f151c-220d-401c-b20c-4bf62bc5b3ab",
+        "activity": "Luyện tập",
+        "kind": "Bài luyện tập",
+        "title": "Bài tập thực hành xác định cực trị",
+        "points": [
+          "Bài 1: Tìm các điểm cực trị của hàm f(x)=2x^3-9x^2+12x+1.",
+          "Bài 2: Xác định cực trị của hàm f(x)=\\frac{x^2-4}{x-1}, x\\neq1.",
+          "Bài 3: Cho hàm f(x)=\\sin x + \\cos 2x, tìm các giá trị x trong [0,2π] tại đó f có cực đại hoặc cực tiểu."
+        ],
+        "slide_count": 1,
+        "minutes": 15,
+        "visuals": []
+      },
+      {
+        "item_id": "7baa624b-3823-47d7-b3ac-b0d2c49ca3ca",
+        "activity": "Vận dụng",
+        "kind": "Tổng kết",
+        "title": "Tổng kết và ứng dụng cực trị trong thực tế",
+        "points": [
+          "Tóm tắt lại các bước xác định cực trị: (1) Tính f'(x), (2) Giải f'(x)=0 để tìm điểm tới hạn, (3) Kiểm tra dấu f' hoặc tính f'' để xác định loại cực trị.",
+          "Ứng dụng: Tối ưu chi phí sản xuất, tìm chiều dài tối ưu của hình chữ nhật có diện tích cố định, v.v.",
+          "Câu hỏi phản ánh: Trong một bài toán thực tế, tại sao việc xác định cực đại hoặc cực tiểu lại quan trọng?"
+        ],
+        "slide_count": 1,
+        "minutes": 10,
+        "visuals": []
+      }
+    ]
+  },
+  "responses": [
+    {
+      "model": "google/gemini-3.1-flash-lite",
+      "call": "khbd-1",
+      "task": "lesson_plan",
+      "usage": {
+        "input": 1295,
+        "output": 1434,
+        "total": 2729
+      },
+      "raw": "{\n  \"lesson_title\": \"Bài 1: Cực trị của hàm số\",\n  \"subject\": \"Toán học\",\n  \"grade\": 12,\n  \"knowledge_goals\": [\n    \"Hiểu rõ định nghĩa điểm cực đại, cực tiểu của hàm số.\",\n    \"Nắm vững điều kiện cần và đủ để hàm số đạt cực trị.\",\n    \"Biết cách sử dụng đạo hàm bậc nhất và bậc hai để tìm cực trị.\"\n  ],\n  \"competency_goals\": [\n    \"Năng lực tư duy và lập luận toán học thông qua việc phân tích sự biến thiên của hàm số.\",\n    \"Năng lực giải quyết vấn đề toán học trong các bài toán tối ưu thực tế.\"\n  ],\n  \"skills_goals\": [\n    \"Thực hiện thành thạo các bước tính đạo hàm, giải phương trình đạo hàm bằng 0, lập bảng xét dấu.\",\n    \"Phân biệt được điểm cực trị và điểm tới hạn.\"\n  ],\n  \"character_goals\": [\n    \"Rèn luyện tính cẩn thận, chính xác trong tính toán.\",\n    \"Phát triển tư duy logic và khả năng làm việc khoa học.\"\n  ],\n  \"teaching_equipment\": [\n    \"Bảng, phấn, máy chiếu (nếu có).\",\n    \"Phiếu học tập chứa bài tập trắc nghiệm và tự luận.\"\n  ],\n  \"activities\": [\n    {\n      \"activity_number\": 1,\n      \"time_minutes\": 5,\n      \"goal\": \"HS nhận diện được khái niệm cực trị thông qua hình ảnh đồ thị và thảo luận về các khái niệm liên quan như điểm tới hạn và dấu của đạo hàm.\",\n      \"expected_product\": \"HS nêu được ý nghĩa trực quan của điểm cực trị là điểm nhô cao nhất hoặc thấp nhất của đồ thị trong một lân cận.\",\n      \"execution\": {\n        \"step_1_assign\": \"GV treo hình ảnh đồ thị hàm số y=x^3-3x và hỏi: Tại sao điểm (-1, 2) lại gọi là điểm cực đại và (1, -2) là điểm cực tiểu?\",\n        \"step_2_excute\": \"HS quan sát hình vẽ, thảo luận nhóm đôi về sự thay đổi của giá trị hàm số xung quanh các điểm này.\",\n        \"step_3_report\": \"Đại diện nhóm trình bày ý kiến: Tại điểm cực đại, hàm số chuyển từ tăng sang giảm; đạo hàm tại đó bằng 0.\",\n        \"step_4_conclusion\": \"GV chốt: Cực trị liên quan đến sự đổi dấu của đạo hàm tại các điểm tới hạn nơi đạo hàm bằng 0 hoặc không xác định.\"\n      }\n    },\n    {\n      \"activity_number\": 2,\n      \"time_minutes\": 15,\n      \"goal\": \"HS hiểu và phát biểu được định nghĩa, định lý 1 (quy tắc dấu f') và định lý 2 (quy tắc f'').\",\n      \"expected_product\": \"HS ghi nhớ: f'(x) đổi dấu từ dương sang âm thì x0 là cực đại; f''(x0) < 0 thì x0 là cực đại.\",\n      \"execution\": {\n        \"step_1_assign\": \"GV yêu cầu HS đọc SGK, tìm hiểu định nghĩa cực đại/tiểu cục bộ và hai định lý về điều kiện đủ.\",\n        \"step_2_excute\": \"HS làm việc cá nhân, tóm tắt các điều kiện vào vở: Nếu f'(x0)=0 và f''(x0)<0 thì x0 là cực đại; nếu f'(x0)=0 và f''(x0)>0 thì x0 là cực tiểu.\",\n        \"step_3_report\": \"HS lên bảng trình bày sơ đồ tư duy về các bước tìm cực trị.\",\n        \"step_4_conclusion\": \"GV nhấn mạnh: Điểm tới hạn là nơi f'(x)=0 hoặc không tồn tại. Hàm số y=|x| tại x=0 là ví dụ về cực trị tại điểm đạo hàm không xác định.\"\n      }\n    },\n    {\n      \"activity_number\": 3,\n      \"time_minutes\": 15,\n      \"goal\": \"HS áp dụng quy tắc tìm cực trị để giải các hàm đa thức, phân thức và lượng giác.\",\n      \"expected_product\": \"Lời giải chi tiết cho 3 bài tập: f(x)=2x^3-9x^2+12x+1 có cực đại tại x=1, cực tiểu tại x=2; hàm phân thức tìm được các điểm cực trị; hàm lượng giác tìm được các điểm trong [0, 2pi].\",\n      \"execution\": {\n        \"step_1_assign\": \"GV chia lớp thành 3 nhóm, giao mỗi nhóm giải một bài tập cụ thể.\",\n        \"step_2_excute\": \"Các nhóm tính đạo hàm, tìm nghiệm f'(x)=0, lập bảng xét dấu và kết luận cực trị.\",\n        \"step_3_report\": \"Các nhóm ghi kết quả lên bảng và giải thích cách xét dấu đạo hàm.\",\n        \"step_4_conclusion\": \"GV nhận xét, sửa lỗi sai phổ biến như quên điều kiện xác định hoặc sai sót trong đạo hàm của hàm hợp.\"\n      }\n    },\n    {\n      \"activity_number\": 4,\n      \"time_minutes\": 10,\n      \"goal\": \"Tổng kết quy trình tìm cực trị và hiểu ý nghĩa thực tiễn của bài toán tối ưu.\",\n      \"expected_product\": \"HS liệt kê được quy trình 3 bước: 1. Tính f'(x), 2. Giải f'(x)=0, 3. Lập bảng xét dấu hoặc tính f''(x) để kết luận.\",\n      \"execution\": {\n        \"step_1_assign\": \"GV đặt câu hỏi: Tại sao trong sản xuất, việc tìm cực tiểu của hàm chi phí lại quan trọng?\",\n        \"step_2_excute\": \"HS suy nghĩ và trả lời: Giúp doanh nghiệp tối ưu hóa nguồn lực và lợi nhuận.\",\n        \"step_3_report\": \"HS trình bày một ví dụ thực tế về việc tìm kích thước tối ưu của hình chữ nhật để diện tích lớn nhất.\",\n        \"step_4_conclusion\": \"GV chốt: Cực trị không chỉ là bài toán lý thuyết mà là công cụ để giải quyết các bài toán tối ưu trong kinh tế, kỹ thuật và đời sống.\"\n      }\n    }\n  ]\n}"
+    },
+    {
+      "model": "google/gemini-3.1-flash-lite",
+      "call": "khbd-2",
+      "task": "lesson_plan",
+      "usage": {
+        "input": 1292,
+        "output": 1443,
+        "total": 2735
+      },
+      "raw": "{\n  \"lesson_title\": \"Bài giảng 45 phút: Cực trị của hàm số (Lớp 12)\",\n  \"subject\": \"Toán học\",\n  \"grade\": 12,\n  \"knowledge_goals\": [\n    \"Nắm vững định nghĩa điểm cực đại, cực tiểu của hàm số.\",\n    \"Hiểu rõ điều kiện cần và đủ để hàm số đạt cực trị.\",\n    \"Vận dụng thành thạo đạo hàm bậc nhất và bậc hai để tìm cực trị của hàm số.\"\n  ],\n  \"competency_goals\": [\n    \"Năng lực tư duy và lập luận toán học thông qua việc phân tích sự biến thiên của hàm số.\",\n    \"Năng lực giải quyết vấn đề bằng cách áp dụng cực trị vào các bài toán thực tế.\"\n  ],\n  \"skills_goals\": [\n    \"Kỹ năng tính đạo hàm và giải phương trình đạo hàm bằng 0.\",\n    \"Kỹ năng lập bảng biến thiên và xét dấu đạo hàm chính xác.\",\n    \"Kỹ năng biện luận loại cực trị dựa trên đạo hàm bậc hai.\"\n  ],\n  \"character_goals\": [\n    \"Tính cẩn thận, chính xác trong tính toán.\",\n    \"Ý thức trách nhiệm và sự kiên trì khi giải quyết các bài toán khó.\"\n  ],\n  \"teaching_equipment\": [\n    \"Sách giáo khoa Toán 12, bảng phụ, phấn, thước kẻ.\",\n    \"Máy tính cầm tay, phiếu học tập số 1, số 2.\"\n  ],\n  \"activities\": [\n    {\n      \"activity_number\": 1,\n      \"time_minutes\": 5,\n      \"goal\": \"HS nhận diện được khái niệm trực quan về cực trị qua hình ảnh và đặt vấn đề về sự thay đổi của hàm số.\",\n      \"expected_product\": \"HS hiểu rằng cực trị là điểm mà tại đó hàm số chuyển từ tăng sang giảm hoặc ngược lại.\",\n      \"execution\": {\n        \"step_1_assign\": \"GV đặt câu hỏi: Quan sát đồ thị hàm số y = x^2, tại sao điểm (0,0) lại đặc biệt? Khi nào hàm số đạt giá trị cao nhất hoặc thấp nhất cục bộ?\",\n        \"step_2_excute\": \"HS quan sát đồ thị, thảo luận nhóm đôi về các điểm quay đầu của đồ thị.\",\n        \"step_3_report\": \"Đại diện HS nêu nhận xét về sự thay đổi hướng của đồ thị tại điểm cực trị.\",\n        \"step_4_conclusion\": \"GV chốt: Cực trị là nơi hàm số đổi chiều biến thiên, liên quan đến đạo hàm triệt tiêu hoặc không xác định tại đó.\"\n      }\n    },\n    {\n      \"activity_number\": 2,\n      \"time_minutes\": 15,\n      \"goal\": \"HS nắm vững định nghĩa, các định lý điều kiện cần và đủ để tìm cực trị.\",\n      \"expected_product\": \"HS phát biểu được: Điểm x0 là cực đại nếu f(x) <= f(x0) trong lân cận; điều kiện đủ f'(x) đổi dấu từ dương sang âm tại x0.\",\n      \"execution\": {\n        \"step_1_assign\": \"GV trình bày định nghĩa cực đại, cực tiểu, định lý điều kiện cần (f'(x0)=0) và định lý điều kiện đủ (đạo hàm đổi dấu hoặc f''(x0) khác 0).\",\n        \"step_2_excute\": \"HS ghi chép các công thức: f'(x0) = 0 và f''(x0) < 0 thì x0 là cực đại; f''(x0) > 0 thì x0 là cực tiểu.\",\n        \"step_3_report\": \"HS lấy ví dụ minh họa cho hàm số y = x^3 - 3x và kiểm tra cực trị bằng đạo hàm bậc hai.\",\n        \"step_4_conclusion\": \"GV hệ thống hóa: Các bước tìm cực trị gồm: Tìm tập xác định, tính f'(x), giải f'(x)=0, lập bảng biến thiên hoặc dùng đạo hàm bậc hai.\"\n      }\n    },\n    {\n      \"activity_number\": 3,\n      \"time_minutes\": 15,\n      \"goal\": \"HS giải thành thạo 3 dạng bài tập: đa thức, phân thức hữu tỉ và lượng giác.\",\n      \"expected_product\": \"Kết quả bài 1: x=1 (cực đại), x=2 (cực tiểu); bài 2: x=1±√2; bài 3: các điểm cực trị trong [0, 2π].\",\n      \"execution\": {\n        \"step_1_assign\": \"GV giao phiếu học tập với 3 bài toán: 1) f(x)=2x^3-9x^2+12x+1; 2) f(x)=(x^2-4)/(x-1); 3) f(x)=sin(x)+cos(2x).\",\n        \"step_2_excute\": \"HS làm việc cá nhân, tính đạo hàm, giải phương trình đạo hàm bằng 0 và xét dấu.\",\n        \"step_3_report\": \"HS lên bảng trình bày lời giải chi tiết cho 3 bài toán.\",\n        \"step_4_conclusion\": \"GV nhận xét, sửa lỗi sai về cách trình bày bảng biến thiên và kết luận các điểm cực trị.\"\n      }\n    },\n    {\n      \"activity_number\": 4,\n      \"time_minutes\": 10,\n      \"goal\": \"Tổng kết kiến thức và liên hệ thực tiễn về bài toán tối ưu hóa.\",\n      \"expected_product\": \"HS nêu được ví dụ: tối ưu chi phí sản xuất, diện tích hình chữ nhật tối đa khi chu vi cố định.\",\n      \"execution\": {\n        \"step_1_assign\": \"GV đặt câu hỏi: Tại sao trong kinh tế, việc tìm cực đại lợi nhuận lại quan trọng?\",\n        \"step_2_excute\": \"HS thảo luận về ứng dụng của cực trị trong đời sống (tối ưu hóa diện tích, chi phí).\",\n        \"step_3_report\": \"HS trình bày ý kiến cá nhân về tầm quan trọng của việc tìm cực trị.\",\n        \"step_4_conclusion\": \"GV chốt: Cực trị là công cụ đắc lực để giải quyết các bài toán tối ưu, giúp con người đạt hiệu quả cao nhất với nguồn lực hạn chế.\"\n      }\n    }\n  ]\n}"
+    },
+    {
+      "model": "google/gemini-3.1-flash-lite",
+      "call": "khbd-3",
+      "task": "content_build",
+      "usage": {
+        "input": 1292,
+        "output": 1252,
+        "total": 2544
+      },
+      "raw": "{\n  \"lesson_title\": \"Bài 1: Cực trị của hàm số\",\n  \"subject\": \"Toán học\",\n  \"grade\": 12,\n  \"knowledge_goals\": [\n    \"Nắm vững định nghĩa điểm cực đại, điểm cực tiểu của hàm số.\",\n    \"Hiểu và vận dụng thành thạo điều kiện cần và đủ để hàm số đạt cực trị.\",\n    \"Biết cách sử dụng đạo hàm cấp 1 và cấp 2 để tìm các điểm cực trị.\"\n  ],\n  \"competency_goals\": [\n    \"Năng lực tư duy và lập luận toán học thông qua việc phân tích dấu của đạo hàm.\",\n    \"Năng lực giải quyết vấn đề bằng cách áp dụng cực trị vào các bài toán tối ưu thực tế.\"\n  ],\n  \"skills_goals\": [\n    \"Thành thạo kỹ năng tính đạo hàm và giải phương trình đạo hàm bằng 0.\",\n    \"Kỹ năng lập bảng biến thiên để biện luận cực trị.\"\n  ],\n  \"character_goals\": [\n    \"Phát triển tư duy logic, tính cẩn thận và kiên trì trong tính toán.\"\n  ],\n  \"teaching_equipment\": [\n    \"Sách giáo khoa Toán 12, bảng phụ, phấn, thước kẻ, máy tính cầm tay.\"\n  ],\n  \"activities\": [\n    {\n      \"activity_number\": 1,\n      \"time_minutes\": 5,\n      \"goal\": \"HS nhận diện được sự thay đổi của hàm số thông qua đồ thị và đặt vấn đề về điểm cực trị.\",\n      \"expected_product\": \"HS nhận ra các vị trí đồ thị chuyển từ tăng sang giảm hoặc ngược lại.\",\n      \"execution\": {\n        \"step_1_assign\": \"GV trình chiếu đồ thị một hàm số bậc 3, yêu cầu HS quan sát các điểm 'đỉnh' và 'lõm' của đồ thị.\",\n        \"step_2_excute\": \"HS quan sát, thảo luận cặp đôi về đặc điểm của các điểm đó.\",\n        \"step_3_report\": \"Đại diện HS nêu nhận xét về sự thay đổi chiều biến thiên tại các điểm đó.\",\n        \"step_4_conclusion\": \"GV chốt: Các điểm đó gọi là điểm cực trị, nơi hàm số đạt giá trị cao nhất hoặc thấp nhất trong một vùng lân cận.\"\n      }\n    },\n    {\n      \"activity_number\": 2,\n      \"time_minutes\": 15,\n      \"goal\": \"HS nắm vững định nghĩa, điều kiện cần và đủ để tìm cực trị.\",\n      \"expected_product\": \"HS thuộc công thức f'(x)=0 và các bước xét dấu đạo hàm.\",\n      \"execution\": {\n        \"step_1_assign\": \"GV giới thiệu định nghĩa cực trị bằng lân cận (x₀-δ, x₀+δ) và định lý về đạo hàm cấp 1, cấp 2.\",\n        \"step_2_excute\": \"HS ghi chép các công thức: f'(x)=0, bảng xét dấu f'(x), và quy tắc f''(x₀) < 0 (cực đại) hoặc f''(x₀) > 0 (cực tiểu).\",\n        \"step_3_report\": \"HS lên bảng giải thích tại sao hàm không có đạo hàm vẫn có thể có cực trị.\",\n        \"step_4_conclusion\": \"GV nhấn mạnh: Điểm tới hạn là điểm đạo hàm bằng 0 hoặc không xác định, nhưng phải đổi dấu thì mới là cực trị.\"\n      }\n    },\n    {\n      \"activity_number\": 3,\n      \"time_minutes\": 15,\n      \"goal\": \"HS áp dụng quy trình tìm cực trị cho các dạng hàm số khác nhau.\",\n      \"expected_product\": \"Lời giải chi tiết cho 3 bài tập: Tìm cực trị hàm bậc 3, hàm phân thức và hàm lượng giác.\",\n      \"execution\": {\n        \"step_1_assign\": \"GV chia nhóm làm 3 bài tập: 1. f(x)=2x³-9x²+12x+1; 2. f(x)=(x²-4)/(x-1); 3. f(x)=sin x + cos 2x.\",\n        \"step_2_excute\": \"Các nhóm tính đạo hàm, giải f'(x)=0, lập bảng biến thiên.\",\n        \"step_3_report\": \"Các nhóm trình bày bảng biến thiên và kết luận điểm cực trị.\",\n        \"step_4_conclusion\": \"GV nhận xét, sửa lỗi sai về việc quên điều kiện xác định của hàm phân thức.\"\n      }\n    },\n    {\n      \"activity_number\": 4,\n      \"time_minutes\": 10,\n      \"goal\": \"Hệ thống hóa kiến thức và thấy được ứng dụng thực tế.\",\n      \"expected_product\": \"Sơ đồ tư duy về các bước tìm cực trị và ví dụ bài toán diện tích tối ưu.\",\n      \"execution\": {\n        \"step_1_assign\": \"GV yêu cầu HS tóm tắt quy trình tìm cực trị và nêu ví dụ về bài toán tối ưu diện tích.\",\n        \"step_2_excute\": \"HS thảo luận về ứng dụng: Tại sao cần tìm cực trị trong quản lý chi phí sản xuất?\",\n        \"step_3_report\": \"HS phát biểu ý kiến cá nhân về tầm quan trọng của việc tối ưu hóa.\",\n        \"step_4_conclusion\": \"GV tổng kết: Cực trị là công cụ mạnh mẽ để tìm giá trị tối ưu trong sản xuất và kinh tế.\"\n      }\n    }\n  ]\n}"
+    }
+  ]
+}
