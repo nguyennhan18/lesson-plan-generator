@@ -20,7 +20,7 @@ import {
 } from '../src/shared/storage/lessonProject.js';
 import { convertLessonToSelfStudy } from '../src/shared/storage/legacyLesson.js';
 import { assertLegacyProject, restoreProject, saveProject } from '../src/shared/storage/projectStore.js';
-import { createWorkbenchActions, emptyWorkbench, exportFileName } from '../src/features/workbench/workbenchActions.js';
+import { createWorkbenchActions, emptyWorkbench, exportFileName, proposedChanges } from '../src/features/workbench/workbenchActions.js';
 import { installFakeIndexedDB } from './helpers/fakeIndexedDB.js';
 
 // projectStore remembers the versions this tab has seen, so every test uses its own Bài giảng IDs.
@@ -709,6 +709,37 @@ test('Bản soạn chưa lưu được thì «Áp dụng» báo là chưa áp d�
   await desk.actions.retrySave();
   assert.equal(await apply(proposal), true);
   assert.deepEqual([title().text, title().x], ['Luyện tập nhanh', 200]);
+});
+
+test('đề xuất của Trợ giảng AI chỉ nêu phần chữ sẽ đổi so với slide lúc này, theo tên các ô của biểu mẫu sửa (#45)', () => {
+  const options = ['A', 'B', 'C', 'D'].map((label, i) => ({ label, text: `$x = ${i - 2}$`, correct: label === 'B', why: 'Lời giải thích cũ' }));
+  const slide = { elements: [
+    { element_id: 'title', type: 'title', text: 'Luyện tập', items: null },
+    { element_id: 'steps', type: 'steps', items: ['Tập xác định', 'Đạo hàm', 'Kết luận'] },
+    { element_id: 'formula', type: 'formula', latex: 'x^2' },
+    { element_id: 'table', type: 'table', headers: ['x', 'y'], rows: [['0', '1'], ['1', '-1']] },
+    { element_id: 'quiz', type: 'quiz', question: 'Cực đại tại đâu?', options },
+  ] };
+  const rowsOf = diffs => proposedChanges(slide, diffs).map(row => [row.part, row.before, row.after]);
+  const changes = (element_id, after, before) => rowsOf([{ element_id, before, after }]);
+
+  assert.deepEqual(changes('title', { text: 'Luyện tập nhanh' }), [['', 'Luyện tập', 'Luyện tập nhanh']]);
+  assert.deepEqual(changes('steps', { items: ['Tập xác định', 'Xét dấu đạo hàm', 'Kết luận', 'Vẽ đồ thị'] }), [['Dòng 2', 'Đạo hàm', 'Xét dấu đạo hàm'], ['Dòng 4', '', 'Vẽ đồ thị']]);
+  assert.deepEqual(changes('steps', { items: ['Tập xác định', 'Đạo hàm'] }), [['Dòng 3', 'Kết luận', '']]);
+  assert.deepEqual(changes('table', { headers: ['x', "y'"], rows: [['0', '1'], ['2', '-1']] }), [['Tiêu đề cột 2', 'y', "y'"], ['Hàng 2, cột 1', '1', '2']]);
+  assert.deepEqual(changes('quiz', { question: 'Cực tiểu tại đâu?', options }), [['', 'Cực đại tại đâu?', 'Cực tiểu tại đâu?']]);
+  const corrected = options.map(option => ({ ...option, correct: option.label === 'C', text: option.label === 'D' ? '$x = 5$' : option.text, why: option.label === 'B' ? 'Lời giải thích mới' : option.why }));
+  assert.deepEqual(changes('quiz', { question: 'Cực đại tại đâu?', options: corrected }), [
+    ['Phương án D', '$x = 1$', '$x = 5$'], ['Đáp án đúng', 'B', 'C'], ['Giải thích B', 'Lời giải thích cũ', 'Lời giải thích mới'],
+  ]);
+  // The teacher rewrote the formula after asking: what «Áp dụng» replaces is what stands on the slide now, not what the AI read.
+  assert.deepEqual(changes('formula', { latex: 'x^3' }, { latex: 'x' }), [['', 'x^2', 'x^3']]);
+  assert.deepEqual(changes('formula', { latex: 'x^2' }, { latex: 'x' }), []);
+  assert.deepEqual(changes('đã xóa khỏi slide', { text: 'Luyện tập nhanh' }), []);
+  // The AI can change one element twice; the later answer already holds the earlier one, and the rows follow the slide from top to bottom.
+  assert.deepEqual(rowsOf([
+    { element_id: 'quiz', after: { question: 'Cực tiểu tại đâu?', options } }, { element_id: 'quiz', after: { question: 'Cực tiểu tại đâu?', options: corrected } }, { element_id: 'title', after: { text: 'Luyện tập nhanh' } },
+  ]).map(([part]) => part), ['', '', 'Phương án D', 'Đáp án đúng', 'Giải thích B']);
 });
 
 test('thêm và xóa phần tử trên canvas tăng revision, xóa review_token và đánh dấu slide đã sửa tay (#48)', () => {

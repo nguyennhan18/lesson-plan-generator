@@ -14,6 +14,7 @@ import SlideCanvas, { ELEMENT_TYPE_LABELS, findSlideVisual, quizOptions } from '
 import WorkbenchPresenter from './WorkbenchPresenter.jsx';
 import { AddVisualForm, VisualConfirmCard } from './WorkbenchVisuals.jsx';
 import WorkbenchProviderSettings from './WorkbenchProviderSettings.jsx';
+import { proposedChanges } from './workbenchActions.js';
 import AnalyticsScreen from '../analytics/AnalyticsScreen.jsx';
 import LessonPlanEditor from '../lesson-plan/LessonPlanEditor.jsx';
 import MathText from '../../shared/math/MathText';
@@ -652,7 +653,7 @@ function AddItem({ actions, onSelect, disabled }) {
   </form>;
 }
 
-function AssistantPanel({ activeSlide, actions, disabled }) {
+function AssistantPanel({ slides, activeSlide, actions, disabled }) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -676,6 +677,11 @@ function AssistantPanel({ activeSlide, actions, disabled }) {
       setBusy(false);
     }
   };
+
+  // The slide that was asked about, which need not be the one now open.
+  const target = proposal && slides.find(slide => slide.slide_id === proposal.slide_id);
+  const numberOf = slide => slides.indexOf(slide) + 1;
+  const changes = target ? proposedChanges(target, proposal.diffs) : [];
 
   const handleApply = async () => {
     if (!await actions.applyAssistantPatch(proposal)) return;
@@ -704,15 +710,26 @@ function AssistantPanel({ activeSlide, actions, disabled }) {
         </fieldset>
       </form>
       {error && <p role="alert" className="wb-error-text">{error}</p>}
-      {proposal && (
+      {target && (
         <div className="wb-assistant-proposal" data-testid="wb-assistant-proposal">
-          <p><strong>Phản hồi AI:</strong> {proposal.ai_response}</p>
-          {proposal.diffs?.length > 0 ? (
-            <ul className="wb-points">
-              {proposal.diffs.map(diff => (
-                <li key={diff.element_id}>
-                  <strong>{ELEMENT_TYPE_LABELS[diff.type] || diff.type}:</strong>{' '}
-                  <code>{JSON.stringify(diff.before)}</code> → <code>{JSON.stringify(diff.after)}</code>
+          <h4 className="wb-h3">Đề xuất cho Slide {numberOf(target)}</h4>
+          {target !== activeSlide && (
+            <p className="wb-review-mark">Bạn đang mở Slide {numberOf(activeSlide)}; «Áp dụng» sẽ sửa Slide {numberOf(target)}.</p>
+          )}
+          <p><strong>Phản hồi AI:</strong> <MathText text={proposal.ai_response} /></p>
+          {changes.length > 0 ? (
+            <ul className="wb-changes">
+              {changes.map(({ element_id, type, part, before, after }) => (
+                <li key={`${element_id}/${part}`}>
+                  <strong>{ELEMENT_TYPE_LABELS[type] || type}{part && `: ${part}`}</strong>
+                  <dl>
+                    {[['Trước', before], ['Sau', after]].map(([when, words]) => (
+                      <React.Fragment key={when}>
+                        <dt>{when}</dt>
+                        <dd>{words ? <MathText text={words} block={type === 'formula'} /> : '(không có)'}</dd>
+                      </React.Fragment>
+                    ))}
+                  </dl>
                 </li>
               ))}
             </ul>
@@ -1594,7 +1611,7 @@ export default function Workbench({ session, actions, onOpenSelfStudy }) {
             )}
           </div>
           {rightTab === 'assistant' && activeSlide ? (
-            <AssistantPanel activeSlide={activeSlide} actions={actions} disabled={disabled} />
+            <AssistantPanel key={lesson.project_id} slides={slides} activeSlide={activeSlide} actions={actions} disabled={disabled} />
           ) : (
             <>
               {selectedElement ? (

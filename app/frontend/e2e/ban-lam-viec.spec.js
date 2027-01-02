@@ -910,6 +910,60 @@ test('«Áp dụng» đề xuất của Trợ giảng AI theo cùng quy tắc s�
   expect(problems).toEqual([]);
 });
 
+test('đề xuất của Trợ giảng AI: chỉ nêu phần đổi, công thức hiện như trên slide, ghi rõ của slide nào và không theo sang bài khác (#45)', async ({ page }) => {
+  const problems = watch(page);
+  // As the server answers: on the question, another right option with a formula wider than the column; on the slide before it, another formula.
+  await page.route('**/api/v1/chat/workbench/assistant', route => {
+    const { slide } = route.request().postDataJSON(), element = slide.elements.at(-1);
+    const wide = '$x = \\frac{(2^3 - 3 \\cdot 2^2 + 2) + (3^3 - 3 \\cdot 3^2 + 2) + (4^3 - 3 \\cdot 4^2 + 2) + \\sqrt{16}}{4}$';
+    const [before, after] = element.type === 'quiz'
+      ? [element.options, element.options.map(option => ({ ...option, correct: option.label === 'C', text: option.label === 'C' ? wide : option.text }))].map(options => ({ question: element.question, options }))
+      : [{ latex: element.latex }, { latex: "f'(x) = 3(x^2 - 1)" }];
+    return route.fulfill({ json: {
+      ai_response: "Đã sửa theo yêu cầu, $f'(x)$ giữ nguyên.", slide_id: slide.slide_id,
+      diffs: [{ element_id: element.element_id, type: element.type, before, after }],
+      patched_slide: { ...slide, edited: true, elements: [...slide.elements.slice(0, -1), { ...element, ...after }] },
+    } });
+  });
+  const { props } = await openQuestion(page, ['B']);
+  const canvas = page.getByTestId('wb-canvas'), proposal = props.getByTestId('wb-assistant-proposal'), rows = proposal.getByRole('listitem');
+  const openSlide = n => page.getByRole('region', { name: 'Dải slide' }).getByRole('button', { name: `Slide ${n}` }).click();
+  const ask = async () => {
+    await props.getByLabel('Yêu cầu cho slide đang chọn').fill('Xem lại giúp tôi');
+    await props.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+  };
+  await props.getByRole('tab', { name: 'Trợ giảng AI' }).click();
+  await ask();
+  await expect(proposal.getByRole('heading')).toHaveText('Đề xuất cho Slide 3');
+  await expect(proposal.getByRole('paragraph').filter({ hasText: 'Phản hồi AI' }).locator('.katex')).toHaveCount(1);
+  await expect(rows).toHaveCount(2); // not the question and the other options, which stay as they are
+  await expect(rows.nth(0)).toContainText('Câu hỏi trắc nghiệm: Phương án C');
+  await expect(rows.nth(0).locator('.katex')).toHaveCount(2);
+  await expect(rows.nth(1)).toHaveText('Câu hỏi trắc nghiệm: Đáp án đúngTrướcBSauC');
+  expect(await proposal.evaluate(box => box.scrollWidth - box.clientWidth)).toBe(0);
+
+  // The proposal stays while another slide is open, and still says which slide it changes.
+  await openSlide(1);
+  await expect(proposal.getByRole('heading')).toHaveText('Đề xuất cho Slide 3');
+  await expect(proposal).toContainText('Bạn đang mở Slide 1; «Áp dụng» sẽ sửa Slide 3.');
+  const slide1 = await canvas.innerText();
+  await proposal.getByRole('button', { name: 'Áp dụng' }).click();
+  await expect(proposal).toHaveCount(0);
+  expect(await canvas.innerText()).toBe(slide1);
+  await openSlide(3);
+  await expect(canvas.locator('[data-quiz-option="C"] .katex .sqrt')).toBeVisible();
+
+  // Another lesson can hold slides with the same ids: a copy, or an older version of this file.
+  await openSlide(2);
+  await ask();
+  await expect(proposal.getByRole('heading')).toHaveText('Đề xuất cho Slide 2');
+  await expect(rows.locator('.katex')).toHaveCount(2); // the formula before and after, drawn as on the slide
+  await importLesson(page, { ...lessonFileWithSlides(), project_id: 'e2e-bai-khac', title: 'Bài giảng khác' });
+  await expect(page.getByRole('navigation', { name: 'Đường dẫn' })).toContainText('Bài giảng khác');
+  await expect(proposal).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
 test('«Kiểm tra bài» nói rõ đẳng thức nào sai, ở slide nào khi khóa nút Xác nhận chuyên môn, sửa xong thì nút mở (#49)', async ({ page }) => {
   const problems = watch(page), file = lessonFileWithSlides();
   file.deck.slides[1].elements[1].items[1] = 'Bước 2: $2 + 2 = 5$';
