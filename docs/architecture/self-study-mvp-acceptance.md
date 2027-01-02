@@ -72,13 +72,13 @@ Final Code Review ngày 2026-12-06 tìm được lỗi đã tái hiện làm m�
 | 21 Tiếp quản sau restart, giữ bài đã xong | T05.1, T12, kịch bản 3 | Đạt | |
 | 22 Thấy giới hạn lượt và lý do tạm dừng | T05.2, T12 | Đạt | |
 | 23 Duyệt đúng nội dung hiện tại, thu hồi khi đổi | T09 | Đạt, có giới hạn | Chưa cấu hình khóa công khai giáo viên của chủ dự án, chưa có thu hồi thủ công mà không sửa nội dung. |
-| 24 Mở, xuất hoặc chuyển Bài giảng v2/v3 giữ bản gốc | T13 (#75) | Một phần | Mở/xuất bản cũ không đổi; chuyển tạo bản sao mới kèm báo cáo, kho cũ chỉ đọc. **MISSING**: dữ liệu giáo viên thật ẩn danh; quota và nhiều tab mới thử bằng IndexedDB giả. |
+| 24 Mở, xuất hoặc chuyển Bài giảng v2/v3 giữ bản gốc | T13 (#75) | Một phần | Mở/xuất bản cũ không đổi; chuyển tạo bản sao mới kèm báo cáo, kho cũ chỉ đọc. Từ 2027-01-02, bộ nhớ đầy và nhiều tab đã thử trên Chrome thật với dữ liệu tổng hợp (`e2e/bo-nho-day.spec.js`). **MISSING**: dữ liệu giáo viên thật ẩn danh. |
 
 ## 4. Còn MISSING và quyết định cần chủ dự án
 
 - Cổng người thật vẫn mở và không được đánh PASS ở đây: M1–M5, giáo viên ký toán/sư phạm, nghiệm thu thiết bị thật, người duyệt nguồn RAG.
 - Mẫu thật: DOCX Toán có ảnh nổi/neo, PDF có lớp chữ kèm hình, Bài giảng v2/v3 giáo viên đã ẩn danh. Thiếu mẫu nên AC05 của T10.2/T13 chạy trên tệp tổng hợp.
-- Số đo của mô hình thật (token, độ trễ, lỗi, chi phí) và hồ sơ đường cơ sở Đợt 0: chưa có.
+- Số đo của mô hình thật (token, độ trễ, lỗi, chi phí): mới có vài lượt từ 2026-12-20 (ghi ở PROGRESS), quá ít để kết luận. Hồ sơ đường cơ sở Đợt 0: chưa có.
 - Khóa học có thứ tự/tiên quyết (US5): UI bài tiên quyết có từ 2026-12-27; còn chờ chủ dự án dùng thử và xếp lại trạng thái. (Dựng Dàn ý từ tài liệu đã có từ #82, chạy trên tệp tổng hợp.)
 - *Đã làm sau bản đầu của hồ sơ này:* nguồn tài liệu và lịch sử học nay nằm trong gói sao lưu JSON (#83 lịch sử và Khóa học, #84 nguồn và học liệu, trần 24 MiB mỗi nguồn và 48 MiB toàn gói từ W11, báo `too_large` và hỏi xác nhận trước khi ghi gói không đầy đủ; từ FF2 gói cũ có nguồn vượt trần nhập được phần còn lại sau khi xác nhận, nguồn bị bỏ được báo rõ). Còn lại: nguồn quá lớn không có cách vào gói; mất cả thư mục nguồn của máy chủ lẫn gói thì ảnh nguồn không mở được (UI báo lỗi, không dựng ảnh giả).
 - Bộ đếm bền riêng cho lượt sinh ảnh AI: chủ dự án quyết (T03/ADR 0016) **không** đặt bộ đếm bền độc lập; #76 phải kiểm zero lượt ảnh AI trên mọi đường tự học bằng chặn `image_generation_blocked` và biên mạng.
@@ -119,7 +119,7 @@ Bốn nhóm, không trộn. Không nhóm nào là nghiệm thu thực tế.
 ### 6.2 Đã triển khai nhưng chỉ kiểm bằng dữ liệu tổng hợp, chưa nghiệm thu thực tế
 - Trích xuất DOCX/PPTX/PDF (số mũ, chữ quanh hình, hình, vị trí) trên tệp tổng hợp; chưa có DOCX Toán thật (ảnh nổi/neo, style nâng/hạ), PDF thật có lớp chữ kèm hình, và PDF thật thứ hai cho ngưỡng #94. **AC03 #77, AC05 #72/#75, #94: `MISSING`.**
 - Chuyển Bài giảng v2/v3 (#75) chạy trên IndexedDB giả hoặc dữ liệu tổng hợp; chưa có dữ liệu giáo viên thật ẩn danh.
-- Mọi hành vi của mô hình thật (chất lượng Cảnh, token, độ trễ, chi phí, tỉ lệ câu Đánh giá/Luyện tập/Bị chặn sau FF1/FF1.1): chưa đo, chưa gọi LLM thật ở bất kỳ phiên nào. Kế hoạch đo tỉ lệ câu ở mục 2.1.
+- Mọi hành vi của mô hình thật (chất lượng Cảnh, token, độ trễ, chi phí, tỉ lệ câu Đánh giá/Luyện tập/Bị chặn sau FF1/FF1.1): chưa nghiệm thu. LLM thật mới được gọi vài lượt từ 2026-12-20 (ghi ở PROGRESS), quá ít để kết luận. Kế hoạch đo tỉ lệ câu ở mục 2.1, chưa chạy.
 - Trần sao lưu 24/48 MiB chưa đo trên tài liệu giáo viên thật.
 
 ### 6.3 Cổng người thật: vẫn `MISSING`
