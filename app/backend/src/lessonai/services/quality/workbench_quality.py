@@ -211,7 +211,7 @@ def evaluate_workbench_deck(payload: dict[str, Any]) -> dict[str, Any]:
                             "slide_index": s_idx,
                             "field": path,
                             "severity": "error",
-                            "message": res["reason"],
+                            "message": f"Slide {s_idx}: đẳng thức ${' '.join(formula.split()).strip('$ ')}$ không đúng.",
                         })
 
     issues.append({

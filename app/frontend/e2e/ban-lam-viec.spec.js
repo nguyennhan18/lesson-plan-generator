@@ -910,6 +910,56 @@ test('«Áp dụng» đề xuất của Trợ giảng AI theo cùng quy tắc s�
   expect(problems).toEqual([]);
 });
 
+test('«Kiểm tra bài» nói rõ đẳng thức nào sai, ở slide nào khi khóa nút Xác nhận chuyên môn, sửa xong thì nút mở (#49)', async ({ page }) => {
+  const problems = watch(page), file = lessonFileWithSlides();
+  file.deck.slides[1].elements[1].items[1] = 'Bước 2: $2 + 2 = 5$';
+  file.deck.slides[1].elements[2].latex = '\\frac{1}{2} = 0.6';
+  await openWorkbench(page);
+  await importLesson(page, file);
+  const dialog = page.getByRole('dialog', { name: 'Kiểm tra bài & Xác nhận chuyên môn' });
+  const errors = dialog.getByRole('region', { name: 'Lỗi phải sửa trước khi xác nhận' }), save = dialog.getByRole('button', { name: 'Lưu Xác nhận chuyên môn' });
+  const locked = dialog.getByText('Nút này còn khóa');
+  // The server proves the equalities in its own worker, so the report can take as long as a figure it computes.
+  const acknowledge = () => dialog.getByLabel('Tôi đã đối chiếu đề, điều kiện, lời giải, nguồn và tiến trình của phiên bản này').check({ timeout: SERVER_FIGURE_TIMEOUT });
+  const check = () => page.getByRole('banner').getByRole('button', { name: 'Kiểm tra bài' }).click();
+  await check();
+  await acknowledge();
+  await expect(errors.getByRole('heading')).toHaveText('Lỗi phải sửa trước khi xác nhận (2)');
+  await expect(errors.getByRole('listitem')).toHaveCount(2);
+  for (const line of await errors.getByRole('listitem').all()) {
+    await expect(line).toContainText('Slide 2: đẳng thức');
+    await expect(line.locator('.katex')).toHaveCount(1);
+  }
+  await expect(save).toBeDisabled();
+  await expect(locked).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  const props = page.getByRole('complementary', { name: 'Thuộc tính' }), canvas = page.getByTestId('wb-canvas');
+  await page.getByRole('region', { name: 'Dải slide' }).getByRole('button', { name: 'Slide 2' }).click();
+  for (const [element, field, value] of [
+    ['e2-steps', 'Các dòng (mỗi dòng một ý)', 'Bước 1: Tìm tập xác định\nBước 2: $2 + 2 = 4$\nBước 3: Vẽ đồ thị'],
+    ['e2-formula', 'Công thức LaTeX', '\\frac{1}{2} = 0.5'],
+  ]) {
+    await canvas.locator(`[data-element-id="${element}"]`).click();
+    await props.getByLabel(field).fill(value);
+    await props.getByRole('button', { name: 'Lưu nội dung phần tử' }).click();
+  }
+  // While the corrected lesson is being checked, the list of the version before it is gone.
+  let answer;
+  const held = new Promise(resolve => { answer = resolve; });
+  await page.route('**/api/v1/quality/workbench/check', async route => { await held; await route.continue(); });
+  await check();
+  await expect(dialog.getByText('Đang kiểm tra Bộ slide…')).toBeVisible();
+  await expect(errors).toHaveCount(0);
+  answer();
+  await acknowledge();
+  await expect(errors).toHaveCount(0);
+  await expect(locked).toHaveCount(0);
+  await save.click();
+  await expect(page.getByRole('banner').getByText('Đã xác nhận chuyên môn', { exact: true })).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
 test('Kiểm tra bài, Xác nhận chuyên môn, nhắc trước khi chiếu, Trợ giảng AI, Kế hoạch bài dạy và Xuất PPTX (#44, #45, #49, #50)', async ({ page }) => {
   const problems = watch(page);
   await openWorkbench(page);

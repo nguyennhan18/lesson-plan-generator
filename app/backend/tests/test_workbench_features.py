@@ -128,6 +128,22 @@ def test_quality_check_names_each_question_without_exactly_one_right_answer(api)
     assert approve(warnings) == 200
 
 
+def test_quality_check_says_which_equality_is_wrong_and_on_which_slide(api):
+    payload = _sample_lesson_payload()
+    payload["deck"]["slides"][0]["elements"][1]["latex"] = r"\frac{1}{2} = 0.6"
+    payload["deck"]["slides"][1]["elements"].append({
+        "element_id": "e6", "type": "steps", "x": 100, "y": 200, "w": 560, "h": 400, "items": ["Kiểm tra: $10 - 4 = 6$", "Vậy $2 + 2\n= 5$ nên $x^2 = 4$"],
+    })
+    report = api.post("/api/v1/quality/workbench/check", json=payload).json()
+    assert report["status"] == "blocked"
+    assert [(issue["slide_id"], issue["message"]) for issue in report["issues"] if issue["severity"] == "error"] == [
+        ("s1", r"Slide 1: đẳng thức $\frac{1}{2} = 0.6$ không đúng."),
+        ("s2", "Slide 2: đẳng thức $2 + 2 = 5$ không đúng."),
+    ]
+    refused = api.post("/api/v1/quality/workbench/approve", json={**payload, "acknowledged": True, "content_fingerprint": report["content_fingerprint"]})
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (409, "content_blocked")
+
+
 def test_pptx_export_from_workbench_canvas_omml_table_visuals_and_draft_stamp(api):
     payload = _sample_lesson_payload()
     # 1. Export without expert confirmation and with unconfirmed visual -> has Bản nháp stamp, no picture for unconfirmed graph

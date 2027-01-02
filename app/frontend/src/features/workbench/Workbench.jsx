@@ -1077,9 +1077,11 @@ export default function Workbench({ session, actions, onOpenSelfStudy }) {
   };
 
   const unclearQuestions = (qualityReport?.issues || []).filter(issue => issue.code === 'quiz_answer_unclear');
+  const blockingErrors = (qualityReport?.issues || []).filter(issue => issue.severity === 'error');
 
   const openQualityModal = async () => {
     setQualityOpen(true);
+    setQualityReport(null); // never show what was found in an earlier version as if it still stood
     setQualityAck(false);
     setQualityError('');
     qualityDialog.current?.showModal?.();
@@ -1294,6 +1296,14 @@ export default function Workbench({ session, actions, onOpenSelfStudy }) {
             {qualityError && <p role="alert" className="wb-error-text">{qualityError}</p>}
             {qualityReport && (
               <>
+                {blockingErrors.length > 0 && (
+                  <section aria-label="Lỗi phải sửa trước khi xác nhận">
+                    <h3 className="wb-label">Lỗi phải sửa trước khi xác nhận ({blockingErrors.length})</h3>
+                    <ul className="wb-points">
+                      {blockingErrors.map(issue => <li key={issue.issue_id}><MathText text={issue.message} /></li>)}
+                    </ul>
+                  </section>
+                )}
                 <section aria-label="Hình chưa xác nhận dữ kiện">
                   <h3 className="wb-label">Hình chưa xác nhận dữ kiện ({qualityReport.unconfirmed_visuals?.length || 0})</h3>
                   {qualityReport.unconfirmed_visuals?.length > 0 ? (
@@ -1361,6 +1371,9 @@ export default function Workbench({ session, actions, onOpenSelfStudy }) {
                       Đóng kiểm tra
                     </button>
                   </div>
+                  {blockingErrors.length > 0 && (
+                    <p className="wb-error-text">Nút này còn khóa vì có {blockingErrors.length} lỗi phải sửa, ghi ở đầu bảng. Sửa xong, bấm «Kiểm tra bài» lại.</p>
+                  )}
                 </form>
               </>
             )}
