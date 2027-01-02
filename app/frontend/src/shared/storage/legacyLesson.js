@@ -162,7 +162,9 @@ export async function convertLessonToSelfStudy(lesson, { v2Images = new Map(), v
     const glued = new Set(); // blocks that stay with the block before them when a long slide is split
     for (const [elementAt, element] of (slide.elements ?? []).entries()) {
       if (element?.type === 'image') {
-        const origin = legacyOrigin({ schema_version: 3, project_id: lesson.project_id, slide_id: slide.slide_id, element_id: element.element_id, source_path: `/deck/slides/${slideAt}/elements/${elementAt}` });
+        const origin = legacyOrigin(v2ProjectId // then `lesson` is a copy of the v2 project in memory: only the v2 record can be looked up
+          ? { schema_version: 2, project_id: v2ProjectId, slide_id: slide.slide_id, source_path: element.source_path }
+          : { schema_version: 3, project_id: lesson.project_id, slide_id: slide.slide_id, element_id: element.element_id, source_path: `/deck/slides/${slideAt}/elements/${elementAt}` });
         const image = await convertImage({ src: element.src, alt: element.alt, origin }, budget);
         absorb(image, { problems, blocks, slide: title, slide_id: slide.slide_id, element_id: element.element_id });
         continue;

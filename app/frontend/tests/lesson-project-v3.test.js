@@ -18,6 +18,7 @@ import {
   updateSlideElement,
   updateSlidePoll,
 } from '../src/shared/storage/lessonProject.js';
+import { convertLessonToSelfStudy } from '../src/shared/storage/legacyLesson.js';
 import { assertLegacyProject, restoreProject, saveProject } from '../src/shared/storage/projectStore.js';
 import { createWorkbenchActions, emptyWorkbench, exportFileName } from '../src/features/workbench/workbenchActions.js';
 import { installFakeIndexedDB } from './helpers/fakeIndexedDB.js';
@@ -762,6 +763,11 @@ test('chuyển dự án bản 2 sang Bài giảng bản 3 giữ nguyên bản 2 
   assert.ok(rawList.legacyProjects.some(p => p.project_id === 'du-an-ban-2-goc'));
 });
 
+const PICTURE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+// Slides of the old studio, in the middle of a deck that has an opening and a closing slide.
+const convert = slides => convertLegacyProjectToV3({ schema_version: 2, project_id: 'cu', title: 'Bài cũ', deck: { slides } });
+const converted = slides => convert(slides).lesson.deck.slides;
+const boxesOf = ({ elements }) => elements.map(({ x, y, w, h }) => [x, y, w, h]);
 // How far a list runs out of its box, with the sizes of workbench.css, all in em: line height 1.42, the circle around the number of a step, the space after an entry.
 const runsOver = ({ type, w, h, items }, fontSize) => {
   const [bullet, circle, gap] = type === 'steps' ? [84, 1.53, 0.53] : [52, 0, 0.444];
@@ -783,6 +789,231 @@ test('bước giải: vòng tròn đánh số và khoảng cách được tính 
     }
   }
   assert.deepEqual(measureElementTextFit({ type: 'steps', w: 1400, h: 400, items: ['Tập xác định', 'Đạo hàm', 'Bảng biến thiên', 'Đồ thị'] }), { fontSize: 34, overflow: false });
+});
+
+// 840: below it the PPTX export prints the «Bản nháp» line of a deck that is not confirmed yet.
+test('chuyển dự án bản 2: không ô nào đè lên ô khác hay ra ngoài slide, dù slide cũ có những phần nào', () => {
+  const lines = size => Array.from({ length: size * 3 }, (_, i) => `Ý ${i + 1}: ${'hàm số đồng biến '.repeat(size)}`);
+  const parts = size => [
+    { subtitle: 'Toán 12, Chương I, Bài 4' },
+    { bullet_points: lines(size) },
+    { worked_solution_steps: lines(size) },
+    { main_definition_latex: "y' = 3x^2 - 3" },
+    { question: 'Đạo hàm của $x^3$ là?' },
+    { quiz_options: ['A', 'B', 'C', 'D'].map((label, i) => ({ label, text: `$${i + 1}x^2$`, is_correct: i === 2 })) },
+    { chart_spec: { kind: 'function_plot', expression: 'x^3 - 3*x' } },
+    { has_3d: true, polyhedron_type: 'cube' },
+    { blocks: [{ type: 'text', text: 'Nhận xét' }, { type: 'image', data_url: PICTURE, alt: 'Ảnh' }], table_data: { rows: [['x', 'y'], [0, 1]] } },
+  ];
+  const clash = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const figures = new Set(['graph', 'solid', 'image']);
+  for (const size of [1, 4]) {
+    for (let chosen = 0; chosen < 2 ** parts(size).length; chosen += 1) { // every combination of those parts, with short and with long text
+      const content = Object.assign({}, ...parts(size).filter((_, i) => chosen & (1 << i)));
+      const slides = converted(['TITLE_SLIDE', 'CONCEPT_SLIDE', 'SUMMARY_SLIDE'].map((type, i) => ({ slide_id: `s${i}`, type, title: 'Khảo sát hàm số', ...content })));
+      for (const { layout, elements } of slides) {
+        const where = `${layout}, ${size === 1 ? 'ngắn' : 'dài'}: ${elements.map(element => element.type).join(', ')}`;
+        assert.deepEqual(elements.flatMap((a, i) => elements.slice(i + 1).filter(b => clash(a, b)).map(b => `${a.type} đè ${b.type}`)), [], where);
+        assert.ok(elements.every(({ x, y, w, h }) => x >= 0 && y >= 0 && x + w <= 1600 && y + h <= 840 && h >= (elements.length <= 7 ? 60 : 20)), `${where}: ${JSON.stringify(boxesOf({ elements }))}`);
+        const column = elements.filter(element => !figures.has(element.type) && element.type !== 'steps').map(element => element.y);
+        assert.deepEqual(column, [...column].sort((a, b) => a - b), `${where}: đọc từ trên xuống`);
+        const quiz = elements.find(element => element.type === 'quiz');
+        assert.ok(!quiz || (quiz.w >= 1360 && quiz === elements.filter(element => !figures.has(element.type)).at(-1)), `${where}: câu trắc nghiệm đủ bề ngang, nằm dưới cùng`);
+        assert.ok(elements.every(element => !figures.has(element.type) || (element.w >= 260 && element.h >= 140)), `${where}: hình còn đủ lớn để xem`);
+        if (size === 1 && elements.length <= 7 && !(quiz && elements.some(element => figures.has(element.type)))) assert.ok(!elements.some(element => measureElementTextFit(element).overflow), `${where}: nội dung ngắn không bị báo tràn chữ`);
+      }
+    }
+  }
+});
+
+test('chuyển dự án bản 2: slide có nhiều phần hơn mức xếp nổi vẫn chuyển được, không bỏ phần nào', () => {
+  const many = (count, part) => Array.from({ length: count }, (_, i) => part(i));
+  const images = count => many(count, i => ({ type: 'image', data_url: PICTURE, alt: `Ảnh ${i}` }));
+  for (const more of [{}, { worked_solution_steps: ['Kết luận'] }, { blocks: images(20) }, { blocks: images(9), quiz_options: many(4, i => ({ text: `${i}`, is_correct: !i })) }]) {
+    const [slide] = converted([{ slide_id: 's1', type: 'CONCEPT_SLIDE', title: 'Bảng công thức', bullet_points: ['Ghi nhớ'], math_formulas: many(30, i => `x^{${i}}`), table_data: [['x'], ['1']], ...more }]);
+    assert.equal(slide.elements.filter(element => element.type === 'formula').length, 30);
+    assert.ok(slide.elements.every(({ x, y, w, h }) => x >= 0 && y >= 0 && w >= 20 && h >= 20 && x + w <= 1600 && y + h <= 840));
+    assert.ok(boxesOf(slide).flat().every(Number.isInteger), 'máy chủ chỉ nhận số nguyên khi xuất PPTX');
+  }
+});
+
+test('chuyển dự án bản 2: chữ không vừa ô thì ô được nới, không thu nhỏ hay tràn xuống phần bên dưới khi slide còn chỗ', () => {
+  const [, slide] = converted([
+    { slide_id: 's1', type: 'TITLE_SLIDE', title: 'Mở đầu' },
+    { slide_id: 's2', type: 'CONCEPT_SLIDE', title: 'Bảy bước', worked_solution_steps: Array.from({ length: 7 }, (_, i) => `Bước ${i + 1}: xét dấu`), main_definition_latex: "y'" },
+    { slide_id: 's3', type: 'SUMMARY_SLIDE', title: 'Hết' },
+  ]);
+  const steps = slide.elements.find(element => element.type === 'steps');
+  assert.deepEqual(measureElementTextFit(steps), { fontSize: 34, overflow: false });
+  assert.ok(runsOver(steps, 34) <= 0, `bảy vòng tròn đánh số tràn ${runsOver(steps, 34)} px`);
+});
+
+test('chuyển dự án bản 2: còn đủ chỗ ở cỡ chữ nhỏ nhất thì danh sách không tràn xuống phần bên dưới', () => {
+  const entries = (count, length) => Array.from({ length: count }, () => 'x'.repeat(length));
+  for (const figure of [{}, { chart_spec: { kind: 'function_plot', expression: 'x^3' } }]) {
+    for (const length of [10, 40, 80]) {
+      for (let count = 1; count <= 12; count += 1) {
+        for (const lists of [{ bullet_points: entries(count, length) }, { worked_solution_steps: entries(count, length) }]) {
+          const slide = converted([{ slide_id: 's1', type: 'CONCEPT_SLIDE', title: 'Khảo sát', subtitle: 'Toán 12', main_definition_latex: "y' = 3x^2 - 3", ...lists, ...figure }])[0];
+          const list = slide.elements.find(element => element.items);
+          const { fontSize, overflow } = measureElementTextFit(list);
+          const needed = runsOver({ ...list, h: 0 }, 24) + 60 + 60 + 2 * 20; // at the smallest font, with a subtitle and a formula of 60 px
+          if (needed <= 640 - 20) assert.ok(!overflow && runsOver(list, fontSize) < 20, `${count} × ${length} chữ ${list.type}${figure.chart_spec ? ' cạnh hình' : ''}: ô cao ${list.h}, cỡ ${fontSize}, tràn ${runsOver(list, fontSize)} px`);
+        }
+      }
+    }
+  }
+});
+
+test('chuyển dự án bản 2: thiếu chỗ thì các ý và lời giải cùng nhỏ lại, không dồn hết cho một phần', () => {
+  const entries = Array.from({ length: 3 }, () => 'Xét dấu đạo hàm trên từng khoảng xác định');
+  const [slide] = converted([{ slide_id: 's1', type: 'CONCEPT_SLIDE', title: 'Ví dụ', bullet_points: entries, worked_solution_steps: entries, chart_spec: { kind: 'function_plot', expression: 'x^3' } }]);
+  const [points, steps] = slide.elements.filter(element => element.items).map(element => measureElementTextFit(element).fontSize);
+  assert.ok(points < 36 && steps < 34 && Math.abs(points - steps) <= 4, `các ý cỡ ${points}, lời giải cỡ ${steps}`);
+});
+
+test('chuyển dự án bản 2: câu trắc nghiệm đủ chỗ cho cả lời giải thích lúc hiện đáp án; thiếu chỗ thì chữ quanh nó nhỏ lại trước', () => {
+  const quiz = (bullet_points, more) => converted([{
+    slide_id: 's1', type: 'EXERCISE_SLIDE', title: 'Câu hỏi', subtitle: 'Mức độ vận dụng', bullet_points,
+    question: 'Một chất điểm chuyển động theo một quy luật cho trước. Sau bao nhiêu giây thì vận tốc lớn nhất?',
+    quiz_options: ['A', 'B', 'C', 'D'].map((label, i) => ({ label, text: `${i + 1} giây`, is_correct: i === 1, distractor_rationale: 'Sai dấu khi đạo hàm' })), ...more,
+  }])[0].elements;
+  const closed = 2 * 52 + 24 + 2 * 88 + 18, open = closed + 2 * 32; // two lines of question, two rows of options; the explanations add a line to each row
+  const fits = quiz(['Làm cá nhân trong 3 phút']);
+  assert.deepEqual(fits.slice(1).map(element => measureElementTextFit(element).fontSize), [38, 36, null]);
+  assert.ok(fits.at(-1).h >= open, `ô câu hỏi cao ${fits.at(-1).h}, cần ${open} khi hiện đáp án`);
+  const crowded = quiz(Array.from({ length: 4 }, () => 'Đọc kĩ đề bài rồi tóm tắt dữ kiện vào vở trước khi tính'));
+  assert.ok(crowded.at(-1).h >= closed, `slide kín chữ: ô câu hỏi cao ${crowded.at(-1).h}, cần ${closed}`);
+  assert.ok(measureElementTextFit(crowded[2]).fontSize < 36 && !measureElementTextFit(crowded[2]).overflow);
+  const withGraph = quiz(['Quan sát đồ thị bên'], { chart_spec: { kind: 'function_plot', expression: 'x^3' } });
+  const [question, graph] = ['quiz', 'graph'].map(type => withGraph.find(element => element.type === type));
+  assert.ok(question.h >= closed && graph.h >= 300 && graph.y + graph.h < question.y, `đồ thị cao ${graph.h} ở trên, câu hỏi cao ${question.h} ở dưới`);
+});
+
+test('chuyển dự án bản 2: đề và lời giải nằm hai cột như giao diện cũ; có hình thì cả hai nằm bên trái hình', () => {
+  const example = { slide_id: 's2', type: 'CONCEPT_SLIDE', title: 'Ví dụ', bullet_points: ['Khảo sát hàm số', 'Vẽ đồ thị'], worked_solution_steps: ['Tập xác định', 'Đạo hàm'] };
+  const between = slide => converted([{ slide_id: 's1', type: 'TITLE_SLIDE', title: 'Mở đầu' }, slide, { slide_id: 's3', type: 'SUMMARY_SLIDE', title: 'Hết' }])[1];
+  assert.deepEqual(boxesOf(between(example)), [[100, 80, 1400, 100], [100, 200, 680, 140], [820, 200, 680, 140]]);
+  assert.deepEqual(boxesOf(between({ ...example, chart_spec: { kind: 'function_plot', expression: 'x^3' } })), [[100, 80, 560, 100], [100, 200, 560, 140], [100, 360, 560, 140], [700, 140, 820, 680]]);
+});
+
+test('chuyển dự án bản 2: câu hỏi và mọi phương án đều còn trên slide, dù bản cũ có mấy phương án', () => {
+  const question = 'Tìm điểm cực đại của hàm số $y = x^3 - 3x^2$.';
+  const options = count => Array.from({ length: count }, (_, i) => ({ label: 'ABCDEF'[i], text: `đáp số thứ ${i + 1}`, is_correct: i === 1, distractor_rationale: i === 1 ? null : `nhầm ở bước ${i + 1}` }));
+  for (const more of [{}, { worked_solution_steps: ['Tính đạo hàm', 'Xét dấu đạo hàm'] }, { chart_spec: { kind: 'function_plot', expression: 'x^3' } }, { layout: 'QUIZ_OPTION' }]) {
+    for (let count = 0; count <= 6; count += 1) {
+      const { lesson, noticeMessage } = convert([{ slide_id: 's1', type: 'EXERCISE_SLIDE', title: 'Luyện tập', question, quiz_options: options(count), ...more }, { slide_id: 's2', type: 'SUMMARY_SLIDE', title: 'Hết' }]);
+      const [slide] = lesson.deck.slides, [item] = lesson.outline.items;
+      const where = `${count} phương án, ${Object.keys(more)}`;
+      const shown = JSON.stringify(slide.elements);
+      assert.ok(shown.includes(question), `${where}: còn câu hỏi`);
+      assert.ok(item.points.includes(question), `${where}: Dàn ý có câu hỏi để AI sinh lại slide`);
+      options(count).forEach(({ text }) => assert.ok(shown.includes(text), `${where}: còn «${text}»`));
+      assert.ok(slide.elements.every(({ items, parts }) => !items || parts === items.length), `${where}: danh sách nào cũng hiện đủ ý (mỗi bước một ý)`);
+      const quiz = slide.elements.find(element => element.type === 'quiz');
+      assert.equal(Boolean(quiz), count >= 2 && count <= 4, where);
+      assert.equal(item.kind, quiz ? 'Câu hỏi trắc nghiệm' : more.worked_solution_steps && !more.layout && !count ? 'Ví dụ' : 'Bài luyện tập', where);
+      if (quiz) {
+        assert.deepEqual(quiz.options.map(option => option.label), ['A', 'B', 'C', 'D'].slice(0, count), where);
+        assert.deepEqual(quiz.options.map(option => option.correct), options(count).map(option => option.is_correct), where);
+      } else if (count) {
+        assert.match(slide.notes, count > 1 ? /Đáp án ghi trong bản cũ: B\./ : /chưa đánh dấu đáp án đúng/, where);
+        assert.match(slide.notes, /A: nhầm ở bước 1/, where);
+        assert.match(noticeMessage, /trắc nghiệm.*Luyện tập/, `${where}: nói rõ slide nào`);
+      } else assert.doesNotMatch(noticeMessage, /trắc nghiệm/, where);
+    }
+  }
+});
+
+test('chuyển dự án bản 2: không tự chọn đáp án thay giáo viên khi bản cũ không đánh dấu đúng một đáp án', () => {
+  const quiz = (marked, why) => {
+    const { lesson, noticeMessage } = convert([{
+      slide_id: 's1', type: 'EXERCISE_SLIDE', title: 'Kiểm tra nhanh', question: 'Chọn khẳng định đúng.',
+      quiz_options: ['A', 'B', 'C', 'D'].map((label, i) => ({ label, text: `khẳng định ${i + 1}`, is_correct: marked.includes(i), distractor_rationale: why })),
+    }]);
+    return { options: lesson.deck.slides[0].elements.find(element => element.type === 'quiz').options, noticeMessage };
+  };
+  for (const marked of [[], [2], [0, 3]]) {
+    const { options, noticeMessage } = quiz(marked, null);
+    assert.deepEqual(options.flatMap((option, i) => (option.correct ? [i] : [])), marked);
+    assert.equal(/đáp án.*Kiểm tra nhanh/.test(noticeMessage), marked.length !== 1, `${marked.length} đáp án được đánh dấu: ${noticeMessage}`);
+    assert.deepEqual(options.map(option => option.why), marked.length === 1
+      ? ['Phương án sai.', 'Phương án sai.', 'Đáp án đúng.', 'Phương án sai.']
+      : Array(4).fill('Bản cũ không ghi lời giải thích.'));
+  }
+  assert.deepEqual(quiz([1], 'Nhầm dấu').options.map(option => option.why), Array(4).fill('Nhầm dấu'));
+});
+
+test('chuyển dự án bản 2: nhập lại tệp cũ để thay bài đã chuyển thì vẫn được báo những slide cần kiểm tra', async () => {
+  installFakeIndexedDB();
+  const desk = workbench();
+  const file = JSON.stringify({ schema_version: 2, project_id: 'nhap-lai', title: 'Bài cũ', deck: { slides: [{ slide_id: 's1', type: 'EXERCISE_SLIDE', title: 'Câu chưa có đáp án', question: 'Chọn khẳng định đúng.', quiz_options: ['một', 'hai', 'ba', 'bốn'].map(text => ({ text })) }] } });
+  await desk.actions.importFile(file);
+  assert.match(desk.session.notice.message, /Câu chưa có đáp án/);
+  await saveLesson({ ...desk.session.lesson, title: 'Bài chuyển từ trước' });
+  await desk.actions.importFile(file);
+  assert.equal(desk.session.notice.kind, 'conflict');
+  await desk.actions.replaceStored();
+  assert.equal((await loadLesson('nhap-lai-v3')).title, 'Bài cũ');
+  assert.match(desk.session.notice?.message ?? '', /Câu chưa có đáp án/);
+});
+
+test('chuyển dự án bản 2: đề bài nằm trong ý duy nhất thì là câu hỏi trắc nghiệm, không lặp lại tiêu đề; đề ghi ở hai chỗ thì chỉ hiện một lần', () => {
+  const quiz = (bullet_points, question) => converted([{ slide_id: 's1', type: 'EXERCISE_SLIDE', title: 'Luyện tập', bullet_points, question, quiz_options: ['A', 'B', 'C', 'D'].map((label, i) => ({ label, text: `${i}`, is_correct: !i })) }])[0].elements.slice(1);
+  assert.deepEqual(quiz(['Giá trị cực đại của hàm số là?']).map(({ type, question }) => [type, question]), [['quiz', 'Giá trị cực đại của hàm số là?']]);
+  assert.deepEqual(quiz(['Cho hàm số $y = x^3$.', 'Giá trị cực đại là?']).map(({ type, items, question }) => [type, items ?? question]), [['text', ['Cho hàm số $y = x^3$.', 'Giá trị cực đại là?']], ['quiz', 'Luyện tập']]);
+  assert.deepEqual(quiz(['Cho hàm số $y = x^3$.', 'Giá trị cực đại là?'], 'Giá trị cực đại là?').map(({ type, items, question }) => [type, items ?? question]), [['text', ['Cho hàm số $y = x^3$.']], ['quiz', 'Giá trị cực đại là?']]);
+  const exercise = question => converted([{ slide_id: 's1', type: 'EXERCISE_SLIDE', title: 'Tìm cực trị', bullet_points: ['Làm vào vở'], question }])[0].elements.map(({ text, items }) => text ?? items);
+  for (const question of ['Tìm cực trị', 'Làm vào vở']) assert.deepEqual(exercise(question), ['Tìm cực trị', ['Làm vào vở']]);
+});
+
+test('chuyển dự án bản 2: mọi công thức, khối chữ, bảng, ảnh và nguồn đều được giữ; công thức trùng chỉ vào một lần', () => {
+  const { lesson, noticeMessage } = convert([{
+    slide_id: 's1', type: 'CONCEPT_SLIDE', title: 'Tích phân', bullet_points: ['Định nghĩa'], teacher_note: 'Nhắc lại nguyên hàm',
+    worked_solution_steps: ['Bước một', { text: 'Bước hai' }, { explanation: 'Bước ba' }],
+    main_definition_latex: '\\int_a^b f(x)\\,dx', math_formulas: ['$\\int_a^b f(x)\\,dx$', 'F(b) - F(a)'],
+    blocks: [
+      { type: 'text', text: 'Điều kiện: $f$ liên tục trên $[a; b]$' }, { type: 'formula', latex: 'F(b)-F(a)' }, { type: 'formula', latex: "F'(x) = f(x)" },
+      { type: 'table', data: { rows: [['x', 1], ['y', 2.5]] } }, { type: 'image', data_url: PICTURE, alt: 'Miền phẳng' }, { type: 'image', data_url: 'https://example.org/a.png', alt: 'Ảnh mạng' },
+    ],
+    table_data: [['Hàm', 'Nguyên hàm'], ['$x$', '$x^2/2$']],
+    source_refs: [{ title: 'SGK Toán 12 tập hai', id: 'T12-C4' }, { topic: 'Diện tích hình phẳng' }],
+  }]);
+  const [{ elements, notes }] = lesson.deck.slides, of = type => elements.filter(element => element.type === type);
+  assert.deepEqual(of('formula').map(element => element.latex), ['\\int_a^b f(x)\\,dx', 'F(b) - F(a)', "F'(x) = f(x)"]);
+  assert.deepEqual(of('steps')[0].items, ['Bước một', 'Bước hai', 'Bước ba']);
+  assert.deepEqual(of('paragraph').map(element => element.text), ['Điều kiện: $f$ liên tục trên $[a; b]$']);
+  assert.deepEqual(of('table').map(({ headers, rows }) => ({ headers, rows })), [{ headers: ['x', '1'], rows: [['y', '2.5']] }, { headers: ['Hàm', 'Nguyên hàm'], rows: [['$x$', '$x^2/2$']] }]);
+  assert.deepEqual(of('image').map(({ src, alt }) => [src, alt]), [[PICTURE, 'Miền phẳng']]);
+  assert.match(notes, /^Nhắc lại nguyên hàm\n/);
+  assert.match(notes, /Nguồn ghi trong bản cũ: SGK Toán 12 tập hai \(T12-C4\); Diện tích hình phẳng/);
+  assert.match(noticeMessage, /ảnh.*Tích phân/i, 'nói rõ slide có ảnh không đọc được');
+  assert.ok(lesson.outline.items[0].points.includes('Điều kiện: $f$ liên tục trên $[a; b]$'));
+  assert.equal(new Set(elements.map(element => element.element_id)).size, elements.length);
+  assert.deepEqual(converted([{ slide_id: 's1', type: 'CONCEPT_SLIDE', title: 'Bảng trống', table_data: [[], []] }])[0].elements.map(element => element.type), ['title']);
+  assert.equal(converted([{ slide_id: 's1', type: 'CONCEPT_SLIDE', title: 'Nguồn trống', source_refs: [{}, null] }])[0].notes, '');
+});
+
+test('chuyển dự án bản 2: ảnh trong khối sang Bài học tự học mang đúng nguồn, là bản 2 khi chuyển thẳng và Bài giảng bản 3 khi chuyển từ bài đã lưu', async () => {
+  const { lesson } = convert([
+    { slide_id: 's1', type: 'SUMMARY_SLIDE', activity_type: 'tong_ket', title: 'Hết' },
+    { slide_id: 's2', type: 'TITLE_SLIDE', title: 'Mở đầu', blocks: [{ type: 'text', text: 'Xem hình' }, { type: 'image', data_url: PICTURE, alt: 'Miền phẳng' }] },
+  ]);
+  const originOf = async options => (await convertLessonToSelfStudy(lesson, options)).record.versions[0].scenes.flatMap(scene => scene.blocks).find(block => block.kind === 'user_image').legacy_origin;
+  assert.deepEqual(await originOf({ v2ProjectId: 'cu' }), { schema_version: 2, project_id: 'cu', slide_id: 's2', element_id: null, source_path: '/deck/slides/1/blocks/1/data_url' });
+  const at = lesson.deck.slides.findIndex(slide => slide.slide_id === 's2'), image = lesson.deck.slides[at].elements.findIndex(element => element.type === 'image');
+  assert.deepEqual(await originOf(), { schema_version: 3, project_id: lesson.project_id, slide_id: 's2', element_id: 's2-image', source_path: `/deck/slides/${at}/elements/${image}` });
+});
+
+test('chuyển dự án bản 2: slide không có ô đè nhau và đủ chỗ cho chữ thì giữ đúng chỗ của Bố cục mẫu', () => {
+  const [opening, subtitled, concept] = [
+    converted([{ slide_id: 's1', type: 'TITLE_SLIDE', title: 'Mở đầu' }])[0],
+    converted([{ slide_id: 's1', type: 'TITLE_SLIDE', title: 'Mở đầu', subtitle: 'Toán 12, Chương I' }])[0],
+    converted([{ slide_id: 's1', type: 'TITLE_SLIDE', title: 'Mở đầu' }, { slide_id: 's2', type: 'CONCEPT_SLIDE', title: 'Sơ đồ', bullet_points: ['Tập xác định'], main_definition_latex: "y'" }, { slide_id: 's3', type: 'SUMMARY_SLIDE', title: 'Hết' }])[1],
+  ];
+  assert.deepEqual(boxesOf(opening), [[120, 280, 1360, 220]]);
+  assert.deepEqual(boxesOf(subtitled), [[120, 280, 1360, 220], [120, 540, 1200, 120]]);
+  assert.deepEqual(boxesOf(concept), [[100, 80, 1400, 100], [100, 240, 1400, 320], [100, 660, 1400, 140]]);
 });
 
 test('tên tệp xuất không mang dấu tiếng Việt hay ký hiệu công thức', () => {

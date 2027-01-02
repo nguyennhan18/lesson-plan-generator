@@ -216,14 +216,26 @@ test('Bàn làm việc là giao diện mặc định duy nhất và tự động
           bullet_points: ['Dãy số'],
           chart_spec: { kind: 'arithmetic_sequence', first_term: 1, common_difference: 2, count: 5 },
         },
+        {
+          slide_id: 'v2-s4',
+          type: 'EXERCISE_SLIDE',
+          layout: 'QUIZ_OPTION',
+          title: 'Câu hỏi năm phương án',
+          question: 'Hàm số nào có đúng một cực trị?',
+          quiz_options: ['bậc nhất', 'bậc hai', 'bậc ba', 'phân thức', 'mũ'].map((text, i) => ({ text, is_correct: i === 1 })),
+        },
       ],
     },
   });
 
   await expect(page.getByRole('alert')).toContainText('Đã chuyển dự án bản 2 sang Bài giảng bản 3');
   await expect(page.getByRole('alert')).toContainText('Slide cấp số cộng cũ');
-  await expect(outlineTree(page).getByRole('listitem')).toHaveCount(3);
+  await expect(page.getByRole('alert')).toContainText('Câu hỏi năm phương án');
+  await expect(outlineTree(page).getByRole('listitem')).toHaveCount(4);
   await expect(page.getByTestId('wb-canvas')).toContainText('Mở đầu bản 2');
+  await page.getByRole('region', { name: 'Dải slide' }).getByRole('button', { name: 'Slide 4' }).click();
+  await expect(page.getByTestId('wb-canvas')).toContainText('Hàm số nào có đúng một cực trị?');
+  await expect(page.getByTestId('wb-canvas').locator('.wb-s-list li')).toHaveText(['A. bậc nhất', 'B. bậc hai', 'C. bậc ba', 'D. phân thức', 'E. mũ']);
   expect(problems).toEqual([]);
 });
 

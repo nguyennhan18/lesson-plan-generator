@@ -224,7 +224,7 @@ export function createWorkbenchActions({ getSession, setSession, download = down
       return;
     }
     if (stored.state === 'different') {
-      patch({ notice: { kind: 'conflict', lesson: incoming,
+      patch({ notice: { kind: 'conflict', lesson: incoming, migrationNotice,
         message: `Trên máy đã có Bài giảng «${stored.title}» cùng mã với tệp vừa nhập nhưng nội dung khác. Thay bản trên máy bằng bản trong tệp?` } });
       return;
     }
@@ -239,7 +239,9 @@ export function createWorkbenchActions({ getSession, setSession, download = down
 
   async function replaceStored() {
     const incoming = pendingImport();
-    if (incoming) await persist(incoming);
+    if (!incoming) return;
+    afterSave = getSession().notice.migrationNotice;
+    await persist(incoming);
   }
 
   async function keepStored() {

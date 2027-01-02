@@ -551,6 +551,138 @@ export function placeVisualOnItemSlide(lesson, visualId, targetSlideId) {
   });
 }
 
+const BODY_BOTTOM = 840; // the PPTX export prints the «Bản nháp» line right below
+const COLUMN_GAP = 40;
+const LEAST_HEIGHT = { graph: 300, bbt: 300, oxyz: 300, solid: 300, image: 200 };
+
+const boxesOverlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const isPicture = ({ type }) => FIGURE_TYPES.has(type) || type === 'image';
+const sumOf = values => values.reduce((sum, value) => sum + value, 0);
+
+/** The sizes of workbench.css for what is drawn at one size only. With `open`, the explanations a question shows while presenting («Hiện đáp án») count too. */
+function fixedHeight({ type, w, headers, rows, question, options }, open) {
+  if (type === 'table') {
+    const cell = w / Math.max(headers.length, ...rows.map(row => row.length)) - 36;
+    return sumOf([headers, ...rows].filter(row => row.length).map(row => Math.max(...row.map(text => linesOf(text, cell, 28))) * 38 + 28));
+  }
+  const words = (w - 28) / 2 - 260; // between the letter and the count of votes
+  const option = Math.max(...options.map(({ text, why }) => Math.max(48, linesOf(text, words, 32) * 42 + (open ? 6 + linesOf(`${why} (100%)`, words, 24) * 32 : 0)))) + 40;
+  const optionRows = Math.ceil(options.length / 2);
+  return linesOf(question, w - 240, 40) * 52 + 24 + optionRows * option + (optionRows - 1) * 18;
+}
+
+/** Heights on the grid: the least one that shows all of the element, and the one it wants, where its text keeps the usual size. */
+function heightsOf(element) {
+  const onGrid = height => Math.max(60, Math.ceil(height / SNAP_GRID) * SNAP_GRID);
+  if (isPicture(element)) return { least: LEAST_HEIGHT[element.type], wanted: 680 };
+  if (element.type === 'table' || element.type === 'quiz') return { least: onGrid(fixedHeight(element)), wanted: onGrid(fixedHeight(element, true)) };
+  const full = measureElementTextFit({ ...element, h: Infinity }).fontSize;
+  const first = fits => { let h = 60; while (!fits(measureElementTextFit({ ...element, h }))) h += SNAP_GRID; return h; };
+  return { least: first(fit => !fit.overflow), wanted: first(fit => fit.fontSize === full) };
+}
+
+/** Shares `room` among parts placed one under another: everyone gets the least height, then, as for the slides the server generates, the tightest grows first. */
+function shareHeight(parts, room) {
+  const heights = parts.map(({ least }) => least);
+  const free = () => room - SNAP_GRID * (parts.length - 1) - sumOf(heights);
+  while (free() < 0 && Math.max(...heights) > SNAP_GRID) heights[heights.indexOf(Math.max(...heights))] -= SNAP_GRID; // too much at any font size
+  while (free() >= SNAP_GRID && heights.some((height, i) => height < parts[i].wanted)) {
+    const filled = heights.map((height, i) => height / parts[i].wanted);
+    heights[filled.indexOf(Math.min(...filled))] += SNAP_GRID;
+  }
+  return heights;
+}
+
+const columnHeights = (elements, w) => {
+  const parts = elements.map(element => heightsOf({ ...element, w }));
+  const total = name => sumOf(parts.map(part => part[name])) + SNAP_GRID * (parts.length - 1);
+  return { parts, least: total('least'), wanted: total('wanted') };
+};
+
+/** Elements one under another, from `top` down to `bottom`; should there be more of them than fit at any height, the last ones share the last place. */
+function placeColumn(elements, { x, w, top, bottom }) {
+  let y = top;
+  return shareHeight(columnHeights(elements, w).parts, bottom - top).map((h, i) => {
+    const placed = { ...elements[i], x, y: Math.min(y, bottom - h), w, h };
+    y += h + SNAP_GRID;
+    return placed;
+  });
+}
+
+/** The same for rows of such columns side by side. */
+function placeRows(rows, { x, w, top, bottom }) {
+  const widthOf = row => (w - COLUMN_GAP * (row.length - 1)) / row.length;
+  const parts = rows.map(row => {
+    const columns = row.map(elements => columnHeights(elements, widthOf(row)));
+    return { least: Math.max(...columns.map(({ least }) => least)), wanted: Math.max(...columns.map(({ wanted }) => wanted)) };
+  });
+  let y = top;
+  return shareHeight(parts, bottom - top).flatMap((h, i) => {
+    const width = widthOf(rows[i]), from = Math.min(y, bottom - h);
+    const placed = rows[i].flatMap((elements, n) => placeColumn(elements, { x: x + n * (width + COLUMN_GAP), w: width, top: from, bottom: from + h }));
+    y += h + SNAP_GRID;
+    return placed;
+  });
+}
+
+/**
+ * A slide of the old studio can hold more than its Bố cục mẫu has room for. When boxes overlap or a text does not fit its box, everything under the title
+ * is laid out again in reading order, as on the old screen: the đề (`given`) on the left of the lời giải, all text on the left of a picture, and a
+ * question with options as wide as the slide, under both.
+ */
+function makeRoom(elements, given) {
+  const [title, ...rest] = elements;
+  const clash = elements.some((a, i) => elements.slice(i + 1).some(b => boxesOverlap(a, b)));
+  if (!clash && rest.every(element => isPicture(element) || heightsOf(element).wanted <= element.h)) return elements;
+  const pictures = rest.filter(isPicture);
+  if (pictures.length) {
+    const quiz = rest.filter(({ type }) => type === 'quiz');
+    const words = rest.filter(element => !isPicture(element) && !quiz.includes(element));
+    const left = { x: 100, w: 560, top: 200, bottom: BODY_BOTTOM }, right = { x: 700, w: 820, top: 140, bottom: 820 };
+    if (!quiz.length) return [title, ...placeColumn(words, left), ...placeColumn(pictures, right)];
+    const above = Math.max(LEAST_HEIGHT.graph, left.top - right.top + columnHeights(words, left.w).least);
+    const top = BODY_BOTTOM - shareHeight([{ least: above, wanted: above }, heightsOf({ ...quiz[0], w: 1400 })], BODY_BOTTOM - right.top)[1];
+    const width = Math.floor((right.w - SNAP_GRID * (pictures.length - 1)) / pictures.length);
+    return [
+      title,
+      ...placeColumn(words, { ...left, bottom: top - SNAP_GRID }),
+      ...pictures.map((picture, i) => ({ ...picture, x: right.x + i * (width + SNAP_GRID), y: right.top, w: width, h: top - SNAP_GRID - right.top })),
+      { ...quiz[0], x: 100, y: top, w: 1400, h: BODY_BOTTOM - top },
+    ];
+  }
+  const beside = rest.some(({ type }) => type === 'steps') ? given : [];
+  const rows = rest.filter(element => !beside.includes(element)).map(element => (element.type === 'steps' && beside.length ? [beside, [element]] : [[element]]));
+  const body = title.hero ? { x: 120, w: 1360, top: 240 } : { x: 100, w: 1400, top: 200 };
+  return [title.hero ? { ...title, y: 80, h: 140 } : title, ...placeRows(rows, { ...body, bottom: BODY_BOTTOM })];
+}
+
+// Fields of an old slide. A step could also be { text } or { explanation }.
+const textOf = value => (isRecord(value) ? textOf(value.text ?? value.explanation) : String(value ?? '').trim());
+const textsOf = value => (Array.isArray(value) ? value.map(textOf).filter(Boolean) : []);
+const withoutRepeats = latexes => latexes.filter((latex, i) => latexes.findIndex(other => other.replace(/[$\s]/g, '') === latex.replace(/[$\s]/g, '')) === i);
+
+/** The options of an old slide as it recorded them: which one is right is never guessed. A quiz of the Bàn làm việc has 2 to 4 options, each with a text. */
+function legacyOptions(slide) {
+  const options = (Array.isArray(slide.quiz_options) ? slide.quiz_options : []).map((option, i) => ({
+    label: String.fromCharCode(65 + i), text: textOf(option), correct: Boolean(option?.is_correct ?? option?.correct), why: textOf(option?.distractor_rationale ?? option?.why),
+  }));
+  return { options, isQuiz: options.length >= 2 && options.length <= 4 && options.every(({ text }) => text), keyKnown: options.filter(({ correct }) => correct).length === 1 };
+}
+
+const legacySource = source => {
+  const { title, topic, id } = isRecord(source) ? source : { title: source };
+  const name = textOf(title) || textOf(topic);
+  return name && textOf(id) ? `${name} (${textOf(id)})` : name || textOf(id);
+};
+
+/** Rows of an old table (a list, or { rows, headers? }). Without headers of its own, the first row takes that place. */
+function legacyTable(data) {
+  const cells = row => (Array.isArray(row) ? row : isRecord(row) ? Object.values(row) : [row]).map(textOf);
+  const rows = (Array.isArray(data) ? data : Array.isArray(data?.rows) ? data.rows : []).map(cells).filter(row => row.length);
+  const [headers = [], ...body] = Array.isArray(data?.headers) ? [cells(data.headers), ...rows] : rows;
+  return body.length ? { headers, rows: body } : headers.length ? { headers: [], rows: [headers] } : null;
+}
+
 /**
  * Convert a legacy schema_version: 2 project into a valid schema_version: 3 Bài giảng (#58).
  * Preserves the original v2 project_id untouched in IndexedDB by assigning a distinct v3 project_id.
@@ -566,12 +698,12 @@ export function convertLegacyProjectToV3(record) {
       : [];
 
   let hadVisualsToReconfirm = false;
-  const droppedDiscreteSlides = [];
+  const droppedDiscreteSlides = [], questionsAsText = [], keysToCheck = [], lostPictures = [];
 
   const mapSlideRole = (s, idx, total) => {
     const stype = String(s.type || '').toUpperCase();
     const actRaw = String(s.activity_type || '').toLowerCase();
-    const hasQuiz = stype === 'QUIZ_SLIDE' || s.layout === 'QUIZ_OPTION' || (Array.isArray(s.quiz_options) && s.quiz_options.length === 4);
+    const { options, isQuiz } = legacyOptions(s);
     const hasSteps = Array.isArray(s.worked_solution_steps) && s.worked_solution_steps.length > 0;
     if (idx === 0 && (stype === 'TITLE_SLIDE' || s.layout === 'TITLE_ONLY')) {
       return { activity: 'Khởi động', kind: 'Mở đầu', layout: 'Mở đầu' };
@@ -582,8 +714,11 @@ export function convertLegacyProjectToV3(record) {
     if (stype === 'SUMMARY_SLIDE' || actRaw.includes('van_dung') || actRaw.includes('vận dụng') || actRaw.includes('tong_ket') || idx === total - 1) {
       return { activity: 'Vận dụng', kind: 'Tổng kết', layout: 'Tổng kết' };
     }
-    if (hasQuiz) {
+    if (isQuiz) {
       return { activity: 'Luyện tập', kind: 'Câu hỏi trắc nghiệm', layout: 'Câu hỏi trắc nghiệm' };
+    }
+    if (stype === 'QUIZ_SLIDE' || s.layout === 'QUIZ_OPTION' || options.length > 0) {
+      return { activity: 'Luyện tập', kind: 'Bài luyện tập', layout: 'Nội dung' };
     }
     if (stype === 'EXERCISE_SLIDE' || actRaw.includes('luyen_tap') || actRaw.includes('luyện tập')) {
       return { activity: 'Luyện tập', kind: hasSteps ? 'Ví dụ' : 'Bài luyện tập', layout: hasSteps ? 'Ví dụ (đề và lời giải)' : 'Nội dung' };
@@ -616,13 +751,20 @@ export function convertLegacyProjectToV3(record) {
     const itemId = `m-v2-${orderIdx + 1}`;
     const slideId = s.slide_id || `s-v2-${orderIdx + 1}`;
     const title = (typeof s.title === 'string' && s.title.trim()) ? s.title.trim() : `Mục ${orderIdx + 1}`;
-    const bullets = Array.isArray(s.bullet_points) ? s.bullet_points.filter(b => typeof b === 'string' && b.trim()) : [];
-    const steps = Array.isArray(s.worked_solution_steps) ? s.worked_solution_steps.filter(st => typeof st === 'string' && st.trim()) : [];
-    const formulas = [
-      ...(typeof s.main_definition_latex === 'string' && s.main_definition_latex.trim() ? [s.main_definition_latex.trim()] : []),
-      ...(Array.isArray(s.math_formulas) ? s.math_formulas.filter(f => typeof f === 'string' && f.trim()) : []),
-    ];
-    const points = [...bullets, ...steps, ...formulas.map(f => (f.startsWith('$') ? f : `$${f}$`))];
+    const { options, isQuiz, keyKnown } = legacyOptions(s);
+    let bullets = textsOf(s.bullet_points), question = textOf(s.question);
+    if (isQuiz && !question && bullets.length === 1) [question] = bullets; // the old prompt put the đề of a quiz there
+    if (isQuiz) bullets = bullets.filter(bullet => bullet !== question);
+    else if ([title, ...bullets].includes(question)) question = ''; // shown already
+    const steps = textsOf(s.worked_solution_steps);
+    const blocks = Array.isArray(s.blocks) ? s.blocks.filter(isRecord) : [];
+    const blockTexts = blocks.filter(({ type }) => type === 'text').map(textOf).filter(Boolean);
+    const formulas = withoutRepeats([textOf(s.main_definition_latex), ...textsOf(s.math_formulas), ...blocks.filter(({ type }) => type === 'formula').map(({ latex, text }) => textOf(latex ?? text))].filter(Boolean));
+    const tables = [...blocks.filter(({ type }) => type === 'table').map(({ rows, data }) => legacyTable(rows ?? data)), legacyTable(s.table_data)].filter(Boolean);
+    const pictures = blocks.flatMap(({ type, data_url: src, alt }, i) => (type === 'image' ? [{ src, alt: textOf(alt), source_path: `/deck/slides/${entry.idx}/blocks/${i}/data_url` }] : []));
+    const readable = pictures.filter(({ src }) => /^data:image\/(png|jpeg);base64,/.test(src));
+    if (readable.length < pictures.length) lostPictures.push(title);
+    const points = [...bullets, ...(question ? [question] : []), ...blockTexts, ...steps, ...formulas.map(f => (f.startsWith('$') ? f : `$${f}$`))];
     const minutes = Math.min(LESSON_MINUTES, baseMin + (remMin > 0 ? (remMin--, 1) : 0));
 
     const visuals = [];
@@ -662,6 +804,8 @@ export function convertLegacyProjectToV3(record) {
       layout = 'Chữ trái, hình phải';
     }
 
+    if (readable.length) layout = 'Chữ trái, hình phải';
+
     items.push({
       item_id: itemId,
       activity,
@@ -674,105 +818,40 @@ export function convertLegacyProjectToV3(record) {
       needs_review: false,
     });
 
-    const hasVisual = visuals.length > 0;
-    const textW = hasVisual ? 560 : 1400;
-    const elements = [
-      {
-        element_id: `${slideId}-title`,
-        type: 'title',
-        hero: layout === 'Mở đầu',
-        x: layout === 'Mở đầu' ? 120 : 100,
-        y: layout === 'Mở đầu' ? 280 : 80,
-        w: layout === 'Mở đầu' ? 1360 : textW,
-        h: layout === 'Mở đầu' ? 220 : 100,
-        reveal: 0,
-        parts: 1,
-        text: title,
-      },
-    ];
-
-    if (typeof s.subtitle === 'string' && s.subtitle.trim()) {
-      elements.push({
-        element_id: `${slideId}-sub`,
-        type: 'paragraph',
-        x: 100,
-        y: 200,
-        w: textW,
-        h: 120,
-        reveal: 0,
-        parts: 1,
-        text: s.subtitle.trim(),
-      });
+    const opening = layout === 'Mở đầu';
+    const elements = [];
+    const add = (name, element) => {
+      elements.push({ element_id: `${slideId}-${name}`, x: 100, y: 200, w: visuals.length + readable.length > 0 ? 560 : 1400, h: 120, reveal: 0, parts: 1, ...element });
+      return elements.at(-1);
+    };
+    const numbered = (name, i) => (i ? `${name}-${i + 1}` : name);
+    const given = [];
+    add('title', { type: 'title', hero: opening, text: title, ...(opening ? { x: 120, y: 280, w: 1360, h: 220 } : { y: 80, h: 100 }) });
+    if (textOf(s.subtitle)) add('sub', { type: 'paragraph', text: textOf(s.subtitle), ...(opening && { x: 120, y: 540, w: 1200 }) });
+    if (bullets.length) given.push(add('bullets', { type: 'text', items: bullets, y: 240, h: 320, reveal: 1, parts: bullets.length }));
+    if (question && !isQuiz) given.push(add('question', { type: 'paragraph', text: question }));
+    if (options.length && !isQuiz) given.push(add('options', { type: 'text', items: options.map(({ label, text }) => `${label}. ${text}`), y: 340, h: 320, reveal: 1, parts: options.length }));
+    blockTexts.forEach((text, i) => given.push(add(numbered('text', i), { type: 'paragraph', text })));
+    if (steps.length) add('steps', { type: 'steps', items: steps, y: bullets.length ? 480 : 240, h: 300, reveal: 1, parts: steps.length });
+    formulas.forEach((latex, i) => add(numbered('formula', i), { type: 'formula', latex, y: 660, h: 140, reveal: 1 }));
+    tables.forEach((table, i) => add(numbered('table', i), { type: 'table', ...table, y: 240, h: 460 }));
+    if (isQuiz) {
+      const noReason = option => (!keyKnown ? 'Bản cũ không ghi lời giải thích.' : option.correct ? 'Đáp án đúng.' : 'Phương án sai.');
+      add('quiz', { type: 'quiz', question: question || title, options: options.map(option => ({ ...option, why: option.why || noReason(option) })), w: 1400, h: 640 });
     }
+    readable.forEach((picture, i) => add(numbered('image', i), { type: 'image', ...picture, x: 700, y: 140, w: 820, h: 680 }));
 
-    if (bullets.length > 0) {
-      elements.push({
-        element_id: `${slideId}-bullets`,
-        type: 'text',
-        x: 100,
-        y: 240,
-        w: textW,
-        h: 320,
-        reveal: 1,
-        parts: bullets.length,
-        items: bullets,
-      });
-    }
-
-    if (steps.length > 0) {
-      elements.push({
-        element_id: `${slideId}-steps`,
-        type: 'steps',
-        x: 100,
-        y: bullets.length > 0 ? 480 : 240,
-        w: textW,
-        h: 300,
-        reveal: 1,
-        parts: steps.length,
-        items: steps,
-      });
-    }
-
-    if (formulas.length > 0) {
-      elements.push({
-        element_id: `${slideId}-formula`,
-        type: 'formula',
-        x: 100,
-        y: 660,
-        w: textW,
-        h: 140,
-        reveal: 1,
-        parts: 1,
-        latex: formulas[0],
-      });
-    }
-
-    if (Array.isArray(s.quiz_options) && s.quiz_options.length === 4) {
-      const normalizedOpts = ['A', 'B', 'C', 'D'].map((lbl, i) => {
-        const rawOpt = s.quiz_options[i] || {};
-        return {
-          label: lbl,
-          text: String(rawOpt.text || `Phương án ${lbl}`),
-          correct: Boolean(rawOpt.is_correct ?? rawOpt.correct ?? (i === 0)),
-          why: String(rawOpt.distractor_rationale || rawOpt.why || 'Giải thích phương án'),
-        };
-      });
-      if (normalizedOpts.filter(o => o.correct).length !== 1) {
-        normalizedOpts.forEach((o, i) => { o.correct = i === 0; });
-      }
-      elements.push({
-        element_id: `${slideId}-quiz`,
-        type: 'quiz',
-        x: 100,
-        y: 200,
-        w: 1400,
-        h: 640,
-        reveal: 0,
-        parts: 1,
-        question: String(s.question || title),
-        options: normalizedOpts,
-      });
-    }
+    if (options.length && !isQuiz) questionsAsText.push(title);
+    if (isQuiz && !keyKnown) keysToCheck.push(title);
+    const sources = (Array.isArray(s.source_refs) ? s.source_refs : []).map(legacySource).filter(Boolean);
+    const notes = [
+      textOf(s.teacher_note),
+      ...(options.length && !isQuiz ? [
+        options.some(({ correct }) => correct) ? `Đáp án ghi trong bản cũ: ${options.filter(({ correct }) => correct).map(({ label }) => label).join(', ')}.` : 'Bản cũ chưa đánh dấu đáp án đúng.',
+        ...options.filter(({ why }) => why).map(({ label, why }) => `${label}: ${why}`),
+      ] : []),
+      ...(sources.length ? [`Nguồn ghi trong bản cũ: ${sources.join('; ')}.`] : []),
+    ].filter(Boolean).join('\n');
 
     visuals.forEach((v, vIdx) => {
       elements.push({
@@ -792,8 +871,8 @@ export function convertLegacyProjectToV3(record) {
       slide_id: slideId,
       item_id: itemId,
       layout,
-      notes: typeof s.teacher_note === 'string' ? s.teacher_note : '',
-      elements,
+      notes,
+      elements: makeRoom(elements, given),
     });
   });
 
@@ -822,6 +901,15 @@ export function convertLegacyProjectToV3(record) {
   }
   if (droppedDiscreteSlides.length > 0) {
     notices.push(`Đã lược bỏ hình dãy số cộng / hệ bất phương trình không còn hỗ trợ ở các slide: ${droppedDiscreteSlides.join(', ')}.`);
+  }
+  if (questionsAsText.length > 0) {
+    notices.push(`Câu trắc nghiệm không có từ 2 đến 4 phương án đủ chữ được giữ thành đoạn chữ, đáp án nằm trong ghi chú của slide: ${questionsAsText.join(', ')}.`);
+  }
+  if (keysToCheck.length > 0) {
+    notices.push(`Bản cũ không đánh dấu đúng một đáp án, phần mềm giữ nguyên chứ không chọn thay; hãy kiểm tra trước khi chiếu slide: ${keysToCheck.join(', ')}.`);
+  }
+  if (lostPictures.length > 0) {
+    notices.push(`Có ảnh không đọc được nên không chuyển sang ở các slide: ${lostPictures.join(', ')}.`);
   }
 
   return {
